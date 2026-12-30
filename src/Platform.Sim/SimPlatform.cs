@@ -77,7 +77,8 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public IReadOnlyList<DisplayState> Capture() => [_display];
     public bool Apply(DisplayState state) { _display = state; return true; }
 
-    public Guid? ActivePlan { get; private set; } = new Guid("381b4222-f694-41f0-9685-ff5bb260df2e");
+    // Not the ID of any real Windows power plan.
+    public Guid? ActivePlan { get; private set; } = new Guid("51000000-0000-4000-8000-000000000001");
     public bool SetActivePlan(Guid plan) { ActivePlan = plan; return true; }
     /// <summary>The simulator must never touch the machine it runs on, so this only records the request.</summary>
     public void Perform(PowerAction action) => LastPowerAction = action;

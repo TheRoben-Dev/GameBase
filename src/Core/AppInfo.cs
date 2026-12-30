@@ -22,6 +22,10 @@ public sealed class AppPaths(string root)
     public string Root { get; } = root;
     public string Config => Path.Combine(Root, "config.json");
     public string WindowRules => Path.Combine(Root, "window-rules.json");
+    public string Snapshot => Path.Combine(Root, "session-snapshot.json");
+    /// <summary>Kept apart, so that a real session never restores a simulated one.</summary>
+    public string SimSnapshot => Path.Combine(Root, "session-snapshot.sim.json");
+    public string InstanceLock => Path.Combine(Root, "host.lock");
     public string Logs => Path.Combine(Root, "logs");
     public string Cache => Path.Combine(Root, "cache");
 

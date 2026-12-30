@@ -6,6 +6,7 @@ using App.Core.Platform;
 using Microsoft.Win32;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Security;
 
 namespace App.Platform.Windows;
 
@@ -76,8 +77,27 @@ public sealed class NetworkStatus : INetworkStatus
     public bool IsOnline => _online;
 }
 
+public static class Elevation
+{
+    /// <summary>
+    /// True when this process holds the elevated half of a UAC split token, so it has more rights than the desktop.
+    /// An account without a split token (standard user, or UAC turned off) is not elevated in this sense.
+    /// </summary>
+    public static unsafe bool IsElevated()
+    {
+        if (!PInvoke.OpenProcessToken(PInvoke.GetCurrentProcess_SafeHandle(), TOKEN_ACCESS_MASK.TOKEN_QUERY, out var token)) return false;
+        using (token)
+        {
+            TOKEN_ELEVATION_TYPE type;
+            return PInvoke.GetTokenInformation(token, TOKEN_INFORMATION_CLASS.TokenElevationType, &type, sizeof(TOKEN_ELEVATION_TYPE), out _)
+                && type == TOKEN_ELEVATION_TYPE.TokenElevationTypeFull;
+        }
+    }
+}
+
 public static class WindowsPlatform
 {
     public static PlatformServices Create(string dataFolder) => new("windows", new ForegroundGuard(), new ProcessTracker(), new SteamRuntime(),
-        new ShellController(), new DisplayController(), new PowerController(), new SecretStore(Path.Combine(dataFolder, "secrets")), new NetworkStatus());
+        new ShellController(), new DisplayController(), new PowerController(), new SecretStore(Path.Combine(dataFolder, "secrets")), new NetworkStatus())
+    { Elevated = Elevation.IsElevated() };
 }

@@ -59,9 +59,7 @@ public sealed class ForegroundTests : IDisposable
         var thief = Open("FocusThief", "--steals", "0");
         Assert.SkipUnless(_guard.TakeFocus(thief.Handle, _methods).Success, "The popup could not be brought to the front first");
         var attempt = _guard.TakeFocus(game.Handle, [method]);
-        // CI prints this file, so the log shows which methods the runner's Windows build permits.
-        if (Environment.GetEnvironmentVariable("FOCUS_REPORT") is { Length: > 0 } report)
-            File.AppendAllText(report, $"focus method {method}: {(attempt.Success ? "worked" : "refused")}{Environment.NewLine}");
+        Support.Report($"focus method {method}: {(attempt.Success ? "worked" : "refused")}");
         // Windows decides which method is allowed at a given moment. What must hold is that the result is honest.
         Assert.Equal(attempt.Success, _guard.Foreground == game.Handle);
     }

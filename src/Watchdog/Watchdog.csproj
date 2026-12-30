@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- No console window, and no Ctrl+C from a console it shares with the Host. -->
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(WindowsTfm)</TargetFramework>
+    <RootNamespace>App.Watchdog</RootNamespace>
+    <AssemblyName>$(ProductName).Watchdog</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Deliberately nothing but the core logic and the Windows calls. -->
+    <ProjectReference Include="../Core/Core.csproj" />
+    <ProjectReference Include="../Platform.Windows/Platform.Windows.csproj" />
+  </ItemGroup>
+</Project>

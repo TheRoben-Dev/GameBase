@@ -182,7 +182,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     }
 
     private static SessionChanged ToMessage(SessionView v) => new(Camel(v.State), v.GameId, v.Phase is { } p ? Camel(p) : null,
-        v.LaunchTimedOut, v.Online, [.. v.Attention.Select(a => new AttentionDto(a.Id, a.Process, a.Title, a.Reason))], v.LastError);
+        v.LaunchTimedOut, v.Online, [.. v.Attention.Select(a => new AttentionDto(a.Id, a.Process, a.Title, a.Reason))], v.LastError, v.Guarded);
 
     private static string Camel<T>(T value) where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
 }

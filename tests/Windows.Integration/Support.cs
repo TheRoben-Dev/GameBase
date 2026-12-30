@@ -16,6 +16,14 @@ public static class Support
     public static string DummyApp(string name) =>
         Path.GetFullPath(Path.Combine(Meta("DummyApps"), name, "bin", Meta("Configuration"), Meta("Tfm"), name + ".exe"));
 
+    public static string HostProgram(string name) => Path.GetFullPath(Path.Combine(Meta("HostFolder"), $"{App.Core.AppInfo.Name}.{name}.exe"));
+
+    /// <summary>CI prints this file, so the log shows what this Windows build really did.</summary>
+    public static void Report(string line)
+    {
+        if (Environment.GetEnvironmentVariable("CI_REPORT") is { Length: > 0 } report) File.AppendAllText(report, line + Environment.NewLine);
+    }
+
     public static T? WaitFor<T>(Func<T?> probe, double seconds = 15) where T : class
     {
         var watch = Stopwatch.StartNew();

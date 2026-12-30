@@ -2,6 +2,7 @@ using App.Core.Config;
 using App.Core.Diagnostics;
 using App.Core.Focus;
 using App.Core.Platform;
+using App.Core.Safety;
 using App.Core.Session;
 using App.Platform.Sim;
 
@@ -28,15 +29,25 @@ public sealed class SimRig : IDisposable
     /// <summary>Longest time without our UI, the game or a required dialog in front, while in a session.</summary>
     public double WorstStolenMs { get; private set; }
 
-    public SimRig(Dictionary<string, string>? flags = null)
+    public string Home { get; } = Directory.CreateTempSubdirectory("gm-sim-").FullName;
+    public SnapshotStore Snapshot { get; }
+    public PlatformServices Os { get; }
+
+    /// <param name="safety">Builds another safety net than the direct one.</param>
+    public SimRig(Dictionary<string, string>? flags = null, bool safeMode = false, bool elevated = false,
+        Func<SimRig, ISafetyNet>? safety = null, bool enter = true)
     {
         World = new(Time);
         Store = new(World);
-        Engine = new(SimPlatform.Create(World), new(flags), new(WindowClassifier.BuiltInRules()), Time, NullLog.Instance);
+        Snapshot = new(Path.Combine(Home, "snapshot.json"));
+        Os = SimPlatform.Create(World) with { Elevated = elevated };
+        Engine = new(Os, safety?.Invoke(this) ?? new DirectSafetyNet(Snapshot, Os, NullLog.Instance), new("test", safeMode),
+            new(flags), new(WindowClassifier.BuiltInRules()), Time, NullLog.Instance);
         Engine.Changed += History.Add;
         var ui = World.StartProcess("ui");
         Ui = World.OpenWindow(ui.Pid, "UI").Handle;
         Engine.SetUiWindow(Ui, ui.Pid);
+        if (!enter) return;
         Engine.Enter();
         Run(100);
     }
@@ -44,10 +55,10 @@ public sealed class SimRig : IDisposable
     public SessionView View => Engine.View;
     public string FrontProcess => World.Processes.FirstOrDefault(p => World.Windows.Any(w => w.Handle == World.Foreground && w.Pid == p.Pid))?.Name ?? "none";
 
-    public void Launch(string scenario)
+    public void Launch(string scenario, bool keepExplorer = false)
     {
         Store.ForcedScenario = scenario;
-        var game = SimStore.Library[0];
+        var game = SimStore.Library[0] with { KeepExplorer = keepExplorer };
         // Completed synchronously on manual time, so that the test does not depend on the thread pool.
         var session = Store.LaunchAsync(game, default).Result;
         var ready = new ManualResetEventSlim();
@@ -72,5 +83,9 @@ public sealed class SimRig : IDisposable
         }
     }
 
-    public void Dispose() => Engine.Dispose();
+    public void Dispose()
+    {
+        Engine.Dispose();
+        Directory.Delete(Home, recursive: true);
+    }
 }

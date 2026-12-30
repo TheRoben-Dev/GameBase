@@ -7,12 +7,16 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/Platform.Windows/Platform.Windows.csproj" />
+    <ProjectReference Include="../../src/Protocol/Protocol.csproj" />
+    <!-- The real Host and Watchdog programs, started by the tests as separate processes. -->
+    <ProjectReference Include="../../src/Host/Host.csproj" ReferenceOutputAssembly="false" SetTargetFramework="TargetFramework=$(WindowsTfm)" />
     <!-- Built next to the tests, but not referenced as libraries. -->
     <ProjectReference Include="../DummyApps/*/*.csproj" ReferenceOutputAssembly="false" />
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
   </ItemGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="HostFolder" Value="$(MSBuildThisFileDirectory)../../src/Host/bin/$(Configuration)/$(WindowsTfm)" />
     <AssemblyMetadata Include="DummyApps" Value="$(MSBuildThisFileDirectory)../DummyApps" />
     <AssemblyMetadata Include="Configuration" Value="$(Configuration)" />
     <AssemblyMetadata Include="Tfm" Value="$(TargetFramework)" />

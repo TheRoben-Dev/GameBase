@@ -68,8 +68,9 @@ public sealed record LibraryData(IReadOnlyList<GameDto> Games) : HostMessage;
 public sealed record GameDto(string Id, string Store, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed);
 /// <param name="State">desktop, entering, home, launching, inGame, overlay or exiting.</param>
 /// <param name="Phase">starting, running, exitPending or exited; null without a game.</param>
+/// <param name="Guarded">False in safe mode, and after the session had to stop changing the system.</param>
 public sealed record SessionChanged(string State, string? GameId, string? Phase, bool LaunchTimedOut, bool Online,
-    IReadOnlyList<AttentionDto> Attention, string? Error) : HostMessage;
+    IReadOnlyList<AttentionDto> Attention, string? Error, bool Guarded) : HostMessage;
 public sealed record AttentionDto(string Id, string Process, string Title, string Reason);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

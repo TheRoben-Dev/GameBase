@@ -122,4 +122,11 @@ public sealed record PlatformServices(
     IDisplayController Display,
     IPowerController Power,
     ISecretStore Secrets,
-    INetworkStatus Network);
+    INetworkStatus Network)
+{
+    /// <summary>
+    /// True when this process has more rights than the user's desktop. A shell started from here would run with
+    /// those rights too, so sessions then leave the shell alone.
+    /// </summary>
+    public bool Elevated { get; init; }
+}

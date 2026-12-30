@@ -2,45 +2,124 @@ using App.Core;
 using App.Core.Config;
 using App.Core.Diagnostics;
 using App.Core.Focus;
+using App.Core.Platform;
+using App.Core.Safety;
 using App.Core.Session;
+using App.Core.Stores;
 using App.Host;
 using App.Platform.Sim;
+using App.Protocol;
+using System.Runtime.InteropServices;
+
+const string Usage = """
+    Options:
+      --simulate     Run against a simulated Windows with a fake library. Works on macOS and Linux.
+      --safe-mode    Never close Explorer or change system settings.
+      --restore      Put the desktop back as it was before the last session, then exit.
+      --pipe NAME    Use another pipe name.
+      --version      Print the version.
+    """;
 
 if (args.Contains("--version")) { Console.WriteLine($"{AppInfo.Name} {AppInfo.Version}"); return 0; }
+if (args.Contains("--help")) { Console.WriteLine(Usage); return 0; }
 
-if (!args.Contains("--simulate"))
-{
-    Console.Error.WriteLine($"Usage: {AppInfo.Name}.Host --simulate [--pipe NAME]");
-    Console.Error.WriteLine("Real Windows sessions are enabled together with the Watchdog, so that no session can start without one.");
-    return 2;
-}
-
+var simulate = args.Contains("--simulate");
 var pipeIndex = Array.IndexOf(args, "--pipe");
 var pipeName = pipeIndex >= 0 && pipeIndex + 1 < args.Length ? args[pipeIndex + 1] : AppInfo.PipeName();
 var paths = AppPaths.Default();
 var sessionId = Guid.NewGuid().ToString("N")[..12];
 using var log = JsonLog.ToFile(paths.Logs, "host", sessionId);
 var flags = FeatureFlags.Load(paths.Config, w => log.Warn("config", ("message", w)));
-using var focusFile = new StreamWriter(Path.Combine(paths.Logs, $"focus-{sessionId}.jsonl")) { AutoFlush = true };
+
+var world = simulate ? new SimWorld(TimeProvider.System) : null;
+var os = world is not null ? SimPlatform.Create(world) : HostPlatform.Create(paths);
+if (os is null)
+{
+    Console.Error.WriteLine("Real sessions need Windows. On this system, use --simulate.");
+    return 2;
+}
+var store = new SnapshotStore(world is null ? paths.Snapshot : paths.SimSnapshot);
+
+if (args.Contains("--restore"))
+{
+    var had = store.Exists;
+    var report = SystemRestorer.RestoreAndClear(store, os.Shell, os.Display, os.Power, log);
+    Console.WriteLine(had ? "Restored the state from before the last session." : "No session state was left behind. Made sure the desktop is running.");
+    Console.WriteLine($"Desktop: {Word(report.Shell)}   Display: {Word(report.Display)}   Power plan: {Word(report.Power)}");
+    return report.Shell ? 0 : 1;
+}
+
+// One Host per user. A second one would restore the system under the first one's session.
+FileStream instance;
+try
+{
+    Directory.CreateDirectory(paths.Root);
+    instance = new FileStream(paths.InstanceLock + (simulate ? ".sim" : ""), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+}
+catch (IOException)
+{
+    Console.Error.WriteLine($"{AppInfo.Name} is already running.");
+    return 3;
+}
+using var instanceLock = instance;
+
+if (store.Exists)
+{
+    // The last session did not end cleanly and nothing has restored the system since.
+    log.Warn("startup.leftover-snapshot");
+    SystemRestorer.RestoreAndClear(store, os.Shell, os.Display, os.Power, log);
+}
 
 using var stop = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) => { e.Cancel = true; stop.Cancel(); };
+// Ctrl+C, a closed console, logoff and kill requests all end the session properly.
+using var signals = new SignalHandlers(stop.Cancel);
 
-var world = new SimWorld(TimeProvider.System);
-var platform = SimPlatform.Create(world);
-using var engine = new SessionEngine(platform, flags, WindowClassifier.Load(paths.WindowRules, w => log.Warn("rules", ("message", w))),
-    TimeProvider.System, log, new FocusTimeline(focusFile));
-var server = new HostServer(pipeName, sessionId, platform.Name, engine, [new SimStore(world)], log, _ =>
+using var safety = world is null ? HostPlatform.CreateSafetyNet(store, os, sessionId, log) : new DirectSafetyNet(store, os, log);
+using var focusFile = new StreamWriter(Path.Combine(paths.Logs, $"focus-{sessionId}.jsonl")) { AutoFlush = true };
+using var engine = new SessionEngine(os, safety, new(sessionId, args.Contains("--safe-mode")), flags,
+    WindowClassifier.Load(paths.WindowRules, w => log.Warn("rules", ("message", w))), TimeProvider.System, log, new FocusTimeline(focusFile));
+
+IReadOnlyList<IStoreProvider> stores = world is null ? [] : [new SimStore(world)];
+// The simulator can't see real windows, so it gives the UI a window in its own world.
+Func<Hello, (WindowHandle, int)>? mapUi = world is null ? null : _ =>
 {
     var ui = world.StartProcess("ui");
     return (world.OpenWindow(ui.Pid, AppInfo.Name, "UI").Handle, ui.Pid);
-});
+};
+var server = new HostServer(pipeName, sessionId, os.Name, engine, stores, log, mapUi);
 
-log.Info("host.started", ("version", AppInfo.Version), ("platform", platform.Name));
+if (world is null)
+{
+    // A real session is over when the desktop is back. The Host then ends, and the UI closes with it.
+    var entered = false;
+    engine.Changed += view =>
+    {
+        if (view.State != SessionState.Desktop) entered = true;
+        else if (entered) stop.CancelAfter(TimeSpan.FromSeconds(1));
+    };
+}
+
+log.Info("host.started", ("version", AppInfo.Version), ("platform", os.Name), ("elevated", os.Elevated));
 await server.LoadLibraryAsync(stop.Token);
-Console.WriteLine($"Simulator host ready on pipe '{pipeName}'. Press Ctrl+C to stop.");
+Console.WriteLine($"{(simulate ? "Simulator host" : "Host")} ready on pipe '{pipeName}'. Press Ctrl+C to stop.");
 
-var loop = SessionLoop.RunAsync(engine, world.Step, stop.Token);
-await Task.WhenAll(server.RunAsync(stop.Token), loop);
+await Task.WhenAll(server.RunAsync(stop.Token), SessionLoop.RunAsync(engine, world is null ? null : world.Step, stop.Token));
+// However the Host was stopped, the desktop goes back first.
+engine.Shutdown("host-stopping");
 log.Info("host.stopped");
 return 0;
+
+static string Word(bool ok) => ok ? "ok" : "FAILED";
+
+internal sealed class SignalHandlers : IDisposable
+{
+    private readonly List<PosixSignalRegistration> _registrations = [];
+
+    public SignalHandlers(Action stop)
+    {
+        foreach (var signal in (PosixSignal[])[PosixSignal.SIGINT, PosixSignal.SIGTERM, PosixSignal.SIGHUP, PosixSignal.SIGQUIT])
+            _registrations.Add(PosixSignalRegistration.Create(signal, context => { context.Cancel = true; stop(); }));
+    }
+
+    public void Dispose() => _registrations.ForEach(r => r.Dispose());
+}

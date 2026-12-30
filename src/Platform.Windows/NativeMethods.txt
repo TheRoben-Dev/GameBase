@@ -42,6 +42,10 @@ JOBOBJECT_BASIC_PROCESS_ID_LIST
 ResumeThread
 TerminateProcess
 CloseHandle
+GetCurrentProcess
+OpenProcessToken
+GetTokenInformation
+TOKEN_ELEVATION_TYPE
 RmStartSession
 RmRegisterResources
 RmShutdown

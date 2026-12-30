@@ -4,6 +4,7 @@ using App.Core.Diagnostics;
 using App.Core.Focus;
 using App.Core.Games;
 using App.Core.Platform;
+using App.Core.Safety;
 using App.Core.Stores;
 
 namespace App.Core.Session;
@@ -13,12 +14,16 @@ public enum LaunchChoice { KeepWaiting, ShowWindows, Cancel }
 public sealed record AttentionItem(string Id, string Process, string Title, string Reason);
 
 /// <summary>What the UI needs to know about the session. Replaced as a whole whenever something changes.</summary>
+/// <param name="Guarded">False in safe mode, and when the session had to stop changing the system.</param>
 public sealed record SessionView(
     SessionState State, string? GameId, GamePhase? Phase, bool LaunchTimedOut,
-    bool Online, IReadOnlyList<AttentionItem> Attention, string? LastError)
+    bool Online, IReadOnlyList<AttentionItem> Attention, string? LastError, bool Guarded)
 {
     public bool SameAs(SessionView o) => this with { Attention = o.Attention } == o && Attention.SequenceEqual(o.Attention);
 }
+
+/// <param name="SafeMode">Never close Explorer or change system settings.</param>
+public sealed record SessionOptions(string SessionId, bool SafeMode = false);
 
 /// <summary>
 /// The heart of the host. All state is owned by the thread that calls <see cref="Step"/>; every other thread only
@@ -29,12 +34,17 @@ public sealed class SessionEngine : IDisposable
 {
     private static readonly TimeSpan LaunchPoll = TimeSpan.FromMilliseconds(200);
     private static readonly TimeSpan GamePoll = TimeSpan.FromMilliseconds(500);
+    private static readonly TimeSpan SafetyPoll = TimeSpan.FromSeconds(2);
 
     private readonly PlatformServices _os;
     private readonly FeatureFlags _flags;
     private readonly WindowClassifier _classifier;
     private readonly TimeProvider _time;
     private readonly ILog _log;
+    private readonly ISafetyNet _safety;
+    private readonly SessionOptions _options;
+    private readonly string _closeMethod;
+    private readonly int _recloseLimit;
     private readonly FocusPolicy _policy;
     private readonly string[] _takeMethods;
     private readonly ConcurrentQueue<Action> _commands = new();
@@ -46,7 +56,11 @@ public sealed class SessionEngine : IDisposable
     private SessionState _state = SessionState.Desktop;
     private string? _error;
     private Launch? _launch;
-    private DateTimeOffset _nextPoll;
+    private DateTimeOffset _nextPoll, _nextSafetyCheck;
+    private bool _guarded;      // The safety net is armed, so this session may change the shell.
+    private bool _shellClosed;  // The session wants Explorer closed.
+    private bool _keepingShell; // The running game needs Explorer.
+    private int _recloses;
 
     private sealed class Launch(Game game, Task<LaunchSession> task, CancellationTokenSource cancel, GameLifetime lifetime)
     {
@@ -62,10 +76,13 @@ public sealed class SessionEngine : IDisposable
         public bool ShowWindows;
     }
 
-    public SessionEngine(PlatformServices os, FeatureFlags flags, WindowClassifier classifier, TimeProvider time,
-        ILog log, FocusTimeline? timeline = null)
+    public SessionEngine(PlatformServices os, ISafetyNet safety, SessionOptions options, FeatureFlags flags,
+        WindowClassifier classifier, TimeProvider time, ILog log, FocusTimeline? timeline = null)
     {
-        (_os, _flags, _classifier, _time, _log) = (os, flags, classifier, time, log);
+        (_os, _safety, _flags, _classifier, _time, _log) = (os, safety, flags, classifier, time, log);
+        _options = options with { SafeMode = options.SafeMode || flags.IsOn(FeatureFlags.SafeMode) };
+        _closeMethod = flags.Get(FeatureFlags.ExplorerClose);
+        _recloseLimit = flags.GetInt(FeatureFlags.ExplorerRecloseLimit);
         _policy = new(flags);
         _takeMethods = flags.GetList(FeatureFlags.TakeMethods);
         Timeline = timeline ?? new();
@@ -92,35 +109,138 @@ public sealed class SessionEngine : IDisposable
         if (_state is not SessionState.Desktop and not SessionState.InGame) Take(window, "ui-ready");
     });
 
+    /// <summary>
+    /// The UI calls this once its fullscreen window is showing, so the desktop never flashes when Explorer goes.
+    /// </summary>
     public void Enter() => Post(() =>
     {
         if (!Move(SessionTrigger.Enter)) return;
         _policy.Reset();
-        _os.Foreground.Start();
-        var method = _flags.Get(FeatureFlags.ExplorerClose);
-        var result = _os.Shell.Close(method);
-        _log.Write(result.Closed ? LogLevel.Info : LogLevel.Warn, "shell.closed", ("method", result.Method), ("error", result.Error));
+        _error = null;
+        (_guarded, _shellClosed, _keepingShell, _recloses) = (false, false, false, 0);
+        try { _os.Foreground.Start(); }
+        catch (Exception e) { _log.Error("guard.start-failed", ("error", e)); }
+
+        var unguarded = _options.SafeMode ? "safe-mode" : _os.Elevated ? "elevated" : null;
+        if (unguarded is null)
+        {
+            if (_os.Foreground.Describe(_uiWindow) is not { Visible: true }) _log.Warn("enter.ui-not-visible");
+            // Order matters: the snapshot is on disk and the guard is confirmed alive before anything changes.
+            var snapshot = SessionSnapshot.Capture(_options.SessionId, _os, Now,
+                (what, e) => _log.Warn("snapshot.capture-failed", ("what", what), ("error", e)));
+            if (_safety.Arm(snapshot))
+            {
+                _guarded = true;
+                CloseShell("enter");
+            }
+            else unguarded = "watchdog-failed";
+        }
+        if (unguarded is not null)
+        {
+            _log.Warn("session.unguarded", ("reason", unguarded));
+            if (!_options.SafeMode) _error = unguarded;
+        }
         Move(SessionTrigger.Entered);
+        _nextSafetyCheck = Now + SafetyPoll;
         Take(_uiWindow, "enter");
     });
 
-    public void Exit(string reason) => Post(() =>
+    public void Exit(string reason) => Post(() => ExitNow(reason));
+
+    /// <summary>Ends the session on the calling thread. Only for use after the stepping thread has stopped.</summary>
+    public void Shutdown(string reason)
     {
+        ExitNow(reason);
+        Publish();
+    }
+
+    private void ExitNow(string reason)
+    {
+        if (_state == SessionState.Desktop) return;
         _log.Info("session.exit", ("reason", reason));
         Move(SessionTrigger.Exit);
         _launch?.Cancel.Cancel();
         _launch = null;
         _attention.Clear();
-        _os.Foreground.Stop();
-        if (!_os.Shell.Restore()) _log.Error("shell.restore-failed");
+        try { _os.Foreground.Stop(); }
+        catch (Exception e) { _log.Error("guard.stop-failed", ("error", e)); }
+        if (_guarded)
+        {
+            RestoreReport report;
+            try { report = _safety.Disarm(); }
+            catch (Exception e)
+            {
+                _log.Error("safety.disarm-failed", ("error", e));
+                report = SystemRestorer.Restore(null, _os.Shell, _os.Display, _os.Power, _log);
+            }
+            _log.Write(report.Complete ? LogLevel.Info : LogLevel.Error, "session.restored",
+                ("shell", report.Shell), ("display", report.Display), ("power", report.Power));
+            if (!report.Complete) _error = "restore-incomplete";
+        }
+        (_guarded, _shellClosed, _keepingShell) = (false, false, false);
         Move(SessionTrigger.Exited);
-    });
+    }
+
+    private void CloseShell(string reason)
+    {
+        _shellClosed = true;
+        var result = _safety.CloseShell(_closeMethod);
+        _log.Write(result.Closed ? LogLevel.Info : LogLevel.Warn, "shell.close",
+            ("reason", reason), ("closed", result.Closed), ("method", result.Method), ("error", result.Error));
+    }
+
+    private void CheckSafety()
+    {
+        if (!_guarded || Now < _nextSafetyCheck || _state is SessionState.Desktop or SessionState.Entering or SessionState.Exiting) return;
+        _nextSafetyCheck = Now + SafetyPoll;
+        if (!_safety.Armed)
+        {
+            // Someone ran the restore command. The system is theirs again, so stop changing it.
+            Unguard("restored-externally");
+            return;
+        }
+        if (!_safety.Heartbeat())
+        {
+            _log.Warn("watchdog.lost");
+            if (!_safety.Rearm())
+            {
+                // Without a guard nothing may stay changed. Put everything back and carry on as in safe mode.
+                _safety.Disarm();
+                Unguard("watchdog-lost");
+                return;
+            }
+            _log.Info("watchdog.replaced");
+        }
+        if (_os.Shell.State != ShellState.Running) return;
+        // Explorer comes back when an app opens a folder. Close it again, but never fight it in a loop.
+        if (_shellClosed && !_keepingShell && _recloses < _recloseLimit)
+        {
+            _recloses++;
+            CloseShell("returned");
+        }
+        else _os.Shell.SetTaskbarVisible(false);
+    }
+
+    private void Unguard(string reason)
+    {
+        (_guarded, _shellClosed, _keepingShell) = (false, false, false);
+        _error = reason;
+        _log.Warn("session.unguarded", ("reason", reason));
+    }
 
     public void StartGame(Game game, Func<CancellationToken, Task<LaunchSession>> launch) => Post(() =>
     {
         if (!Move(SessionTrigger.Launch)) return;
         _error = null;
         _policy.Reset();
+        _recloses = 0;
+        if (_guarded && game.KeepExplorer)
+        {
+            // Packaged apps and some launchers need the shell. It runs for this game, with the taskbar hidden.
+            _keepingShell = true;
+            if (_os.Shell.State != ShellState.Running && !_safety.RestoreShell()) _log.Warn("shell.restore-for-game-failed");
+            _os.Shell.SetTaskbarVisible(false);
+        }
         var cancel = new CancellationTokenSource();
         // Task.Run keeps a slow or throwing store away from the session thread.
         var task = Task.Run(() => launch(cancel.Token), cancel.Token);
@@ -195,9 +315,22 @@ public sealed class SessionEngine : IDisposable
     /// <summary>Processes everything that is due. Never blocks for long and never throws for a failing store.</summary>
     public void Step()
     {
-        while (_commands.TryDequeue(out var command)) command();
-        while (_windowEvents.TryDequeue(out var e)) HandleWindow(e);
-        UpdateLaunch();
+        while (_commands.TryDequeue(out var command)) Guarded("command", command);
+        while (_windowEvents.TryDequeue(out var e)) Guarded("window-event", () => HandleWindow(e));
+        Guarded("launch", UpdateLaunch);
+        Guarded("safety", CheckSafety);
+        Publish();
+    }
+
+    // One failing step must not take the session thread down with it: the exit commands run on this thread.
+    private void Guarded(string what, Action step)
+    {
+        try { step(); }
+        catch (Exception e) { _log.Error("engine.step-failed", ("what", what), ("error", e.ToString())); }
+    }
+
+    private void Publish()
+    {
         var view = Snapshot();
         if (view.SameAs(View)) return;
         View = view;
@@ -268,6 +401,11 @@ public sealed class SessionEngine : IDisposable
         _log.Info("game.ended", ("game", _launch?.Game.Id), ("reason", reason));
         _launch = null;
         Move(SessionTrigger.GameEnded);
+        if (_keepingShell)
+        {
+            _keepingShell = false;
+            if (_guarded) CloseShell("game-ended");
+        }
         Take(_uiWindow, "game-ended");
     }
 
@@ -341,7 +479,7 @@ public sealed class SessionEngine : IDisposable
     private static List<ProcessKey> Keys(Launch launch) => [.. launch.Processes.Select(p => p.Key)];
 
     private SessionView Snapshot() => new(_state, _launch?.Game.Id, _launch?.Lifetime.Phase, _launch?.Lifetime.TimedOut ?? false,
-        _os.Network.IsOnline, [.. _attention.Values], _error);
+        _os.Network.IsOnline, [.. _attention.Values], _error, _guarded);
 
     public void Dispose()
     {

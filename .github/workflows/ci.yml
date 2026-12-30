@@ -12,12 +12,14 @@ env:
   DOTNET_NOLOGO: true
   DOTNET_CLI_TELEMETRY_OPTOUT: true
   TESTINGPLATFORM_TELEMETRY_OPTOUT: true
+  CI_REPORT: ${{ github.workspace }}/ci-report.txt
+  CI_LOGS: ${{ runner.temp }}/gm-logs
 jobs:
   portable:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-26.04, macos-26]
+        os: [ubuntu-26.04, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     steps:
@@ -36,10 +38,18 @@ jobs:
         if: success() || failure()
       - name: Windows integration tests
         if: success() || failure()
-        run: dotnet test --project tests/Windows.Integration --no-build --output Detailed
-        env:
-          FOCUS_REPORT: ${{ runner.temp }}\focus-report.txt
-      - name: Focus method report
+        run: dotnet test --project tests/Windows.Integration --no-build --output Detailed --filter-not-trait "Category=Shell"
+      - name: Explorer and Watchdog tests
+        if: success() || failure()
+        run: dotnet test --project tests/Windows.Integration --no-build --output Detailed --filter-trait "Category=Shell"
+      - name: What this Windows build did
         if: success() || failure()
         shell: bash
-        run: cat "$RUNNER_TEMP/focus-report.txt" || true
+        run: cat "$CI_REPORT" || true
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-logs
+          path: ${{ runner.temp }}/gm-logs/
+          if-no-files-found: ignore

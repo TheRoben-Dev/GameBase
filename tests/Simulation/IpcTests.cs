@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using App.Core;
 using App.Core.Diagnostics;
 using App.Core.Focus;
+using App.Core.Safety;
 using App.Core.Session;
 using App.Host;
 using App.Platform.Sim;
@@ -14,6 +15,7 @@ public sealed class IpcTests : IAsyncLifetime
 {
     private readonly string _pipe = "gm-test-" + Guid.NewGuid().ToString("N")[..8];
     private readonly CancellationTokenSource _stop = new();
+    private readonly string _home = Directory.CreateTempSubdirectory("gm-ipc-").FullName;
     private Task _host = Task.CompletedTask;
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -21,7 +23,9 @@ public sealed class IpcTests : IAsyncLifetime
     {
         var world = new SimWorld(TimeProvider.System);
         var platform = SimPlatform.Create(world);
-        var engine = new SessionEngine(platform, new(), new(WindowClassifier.BuiltInRules()), TimeProvider.System, NullLog.Instance);
+        var store = new SnapshotStore(Path.Combine(_home, "snapshot.json"));
+        var engine = new SessionEngine(platform, new DirectSafetyNet(store, platform, NullLog.Instance), new("test"), new(),
+            new(WindowClassifier.BuiltInRules()), TimeProvider.System, NullLog.Instance);
         var server = new HostServer(_pipe, "test", platform.Name, engine, [new SimStore(world)], NullLog.Instance, _ =>
         {
             var ui = world.StartProcess("ui");
@@ -35,6 +39,7 @@ public sealed class IpcTests : IAsyncLifetime
     {
         await _stop.CancelAsync();
         await _host.WaitAsync(TimeSpan.FromSeconds(10));
+        Directory.Delete(_home, recursive: true);
     }
 
     private Task<HostClient> Connect(Action<HostMessage>? received = null) =>

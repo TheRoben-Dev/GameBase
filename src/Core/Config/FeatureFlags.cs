@@ -32,9 +32,16 @@ public sealed class FeatureFlags
     public static readonly FlagDefinition ExplorerClose = new("explorer.closeMethod", "auto",
         "auto tries Restart Manager, then taskkill. hide only hides the taskbar.", "auto", "restart-manager", "taskkill", "hide");
 
+    public static readonly FlagDefinition ExplorerRecloseLimit = new("explorer.recloseLimit", "3",
+        "How often Explorer is closed again when it returns during a session. After that only the taskbar is hidden.");
+    public static readonly FlagDefinition HeartbeatTimeoutMs = new("watchdog.heartbeatTimeoutMs", "20000",
+        "The Watchdog restores the desktop when the Host is silent for this long. 0 turns this off.");
+    public static readonly FlagDefinition SafeMode = new("session.safeMode", "off",
+        "Never close Explorer or change system settings. Same as starting with --safe-mode.", "on", "off");
+
     public static IReadOnlyList<FlagDefinition> All { get; } =
         [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
-         TakeMethods, GuardEnabled, BlockKeys, ExplorerClose];
+         TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode];
 
     private readonly Dictionary<string, string> _values;
 
