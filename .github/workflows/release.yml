@@ -1,0 +1,50 @@
+name: Release
+# A tag like v0.1.0 runs every check that CI runs, including installing, updating and uninstalling the very
+# packages that will be published, and publishes them only when all of it passed.
+on:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+    with:
+      release: true
+  publish:
+    needs: checks
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: artifacts
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOTNET_NOLOGO: true
+          DOTNET_CLI_TELEMETRY_OPTOUT: true
+        run: |
+          product=$(sed -n 's:.*<ProductName>\(.*\)</ProductName>.*:\1:p' Directory.Build.props)
+          version=$(sed -n 's:.*<Version>\([0-9][^<]*\)</Version>.*:\1:p' Directory.Build.props | head -1)
+          tag=$GITHUB_REF_NAME
+          test "v$version" = "$tag" || { echo "The tag $tag does not match version $version in Directory.Build.props."; exit 1; }
+          notes=docs/releases/$tag.md
+          test -s "$notes" || { echo "There are no release notes at $notes."; exit 1; }
+          ls -la artifacts/release artifacts/demo
+          test -s "artifacts/release/$product.App-$version-full.nupkg"
+          # Versions below 1.0 are previews. The program looks for updates among pre-releases as long as it is one itself.
+          name="$product $version"; pre=()
+          case "$version" in 0.*) name="$name (preview)"; pre=(--pre) ;; esac
+          dotnet tool install -g vpk --version 1.2.161
+          # vpk uploads what belongs to this version and the release list that the updater reads. The release stays a
+          # draft until the demo packages and the notes are on it.
+          "$HOME/.dotnet/tools/vpk" upload github -o artifacts/release -c win --repoUrl "https://github.com/$GITHUB_REPOSITORY" \
+            --token "$GH_TOKEN" --tag "$tag" --releaseName "$name" "${pre[@]}"
+          gh release upload "$tag" artifacts/demo/*.zip --repo "$GITHUB_REPOSITORY"
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$notes" --draft=false
+          gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets -q '.url, .isPrerelease, (.assets[] | "\(.name)  \(.size)")'

@@ -3,6 +3,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # The release workflow runs all of this on the tagged commit before it publishes anything.
+  workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -110,6 +116,15 @@ jobs:
           dotnet tool install -g vpk --version 1.2.161
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
           which xvfb-run zip zstd || (sudo apt-get update -q && sudo apt-get install -y -q xvfb zip zstd)
+      - name: Fetch the last release, so that a small update package can be made from it
+        if: inputs.release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p artifacts/release
+          vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --pre --channel win -o artifacts/release --token "$GH_TOKEN" \
+            || echo "No earlier release to build on. Updating to this one downloads the whole package."
+          ls -la artifacts/release
       - name: Build the packages
         run: tools/package.sh
       - name: Run the packaged Linux demo through its scripted tours

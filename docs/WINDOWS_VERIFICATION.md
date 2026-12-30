@@ -10,7 +10,7 @@ Do these in order on a real Windows 11 PC and stop at the first step that fails.
 `GameMode.Host.exe` is in `%LOCALAPPDATA%\GameMode.App\current` after installing; open a terminal there for the commands.
 
 1. **Know the way out.** Read [RECOVERY.md](RECOVERY.md). Try the manual way once: Ctrl+Shift+Esc, **Run new task**, `explorer.exe`. A second Explorer window opens. Close it.
-2. **Install.** Run the installer from the releases page ([TRY-IT.md](TRY-IT.md) has the steps). Expected: after the SmartScreen warning it installs without an administrator prompt and the UI opens, with "SAFE MODE" next to the name (WV-026).
+2. **Install.** Run the installer from the releases page ([TRY-IT.md](TRY-IT.md) has the steps). Expected: after the SmartScreen warning it installs without an administrator prompt and the UI opens, with "safe mode" next to the name (WV-026).
 3. **Safe mode session.** Move around, answer the update question either way, open the demo and start a few of its games. Leave with Esc, Enter. Expected: your desktop was never changed, and the taskbar is where it was (WV-021, WV-023).
 4. **The way out by keyboard and controller.** Start GameMode again and press Ctrl+Alt+Backspace. Start it again and hold Back+Start for 3 seconds. Expected: the desktop is back both times (WV-010, WV-011).
 5. **Restore command, with nothing to restore.** Run `GameMode.Host.exe --restore`. Expected: it reports `Desktop: ok` and nothing visible changes. If nothing is printed at all, see WV-029 and go on.
@@ -28,6 +28,15 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 
 | Behavior | Status | Test |
 |---|---|---|
+| The installer installs silently for the current user: program, Watchdog, UI, Start menu entry, uninstall entry, no administrator prompt | VERIFIED-CI | `tools/test-installed.ps1` |
+| The installed copy passes `--self-test --with-explorer`: Explorer closed and restored by the installed Watchdog | VERIFIED-CI | `tools/test-installed.ps1` |
+| The installed Host starts the installed UI, which draws (without a graphics card) and saves screenshots; a preview starts in safe mode | VERIFIED-CI | `tools/test-installed.ps1` |
+| The answer "no" to the update question is saved and nothing is looked up | VERIFIED-CI | `tools/test-installed.ps1` |
+| The demo opens from the installed copy and runs the whole scripted tour, launch transition and quick menu included | VERIFIED-CI | `tools/test-installed.ps1` |
+| An update whose content does not match its checksum is refused and the installed version stays | VERIFIED-CI | `tools/test-installed.ps1` |
+| A good update is found, downloaded, checked, installed only after the Host ended, keeps the settings and does not start the program | VERIFIED-CI | `tools/test-installed.ps1` |
+| Uninstalling removes the program, its settings and logs, the UI's folder, the Start menu entry and the uninstall entry | VERIFIED-CI | `tools/test-installed.ps1` |
+| The Host restarts a UI that ends early and gives up after five starts in a minute | VERIFIED-CI | `UiSupervisorTests` |
 | A job object follows the game after its launcher exits | VERIFIED-CI | `ProcessTrackerTests.Job_follows_the_game_after_its_launcher_exits` |
 | A game that restarts itself is not declared closed | VERIFIED-CI | `ProcessTrackerTests.A_self_restarting_game_is_not_declared_closed` |
 | A close request ends a game; a forced close never hits a reused PID | VERIFIED-CI | `ProcessTrackerTests` |

@@ -188,6 +188,8 @@ if (Test-Path $data) { Get-ChildItem $data -Recurse -Force | ForEach-Object { Wr
 Check (-not (Test-Path $data)) "the data folder with settings and logs is gone"
 if (Test-Path $roaming) { Get-ChildItem $roaming -Recurse -Force | ForEach-Object { Write-Host "  left behind: $($_.FullName)" } }
 Check (-not (Test-Path $roaming)) "the UI's own folder is gone"
+$toolLog = Join-Path $env:LOCALAPPDATA "velopack\velopack_$product.App.log"
+Check (WaitUntil { -not (Test-Path $toolLog) } 60) "the installer tool's own log is gone too"
 Check (@(Running).Count -eq 0) "none of its processes is running"
 Check (@(Get-Process explorer -ErrorAction SilentlyContinue).Count -gt 0) "Explorer is running"
-Say "Uninstall: program folder, Start menu entry, uninstall entry, settings, logs and the UI's folder are all gone; Explorer is running"
+Say "Uninstall: program folder, Start menu entry, uninstall entry, settings, logs, the UI's folder and the installer tool's log are all gone; Explorer is running"

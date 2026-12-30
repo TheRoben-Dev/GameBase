@@ -7,7 +7,7 @@ Milestones run in order. Each ends with passing tests, updated docs and a commit
 | 1 | **Foundation:** repo, protocol, interfaces, simulator host, Windows CI, dummy apps | Done |
 | 2 | **Safety:** snapshot, Watchdog, Explorer handling, safe mode, restore command, self-test | Done |
 | 3 | **Focus system:** guard, classifier, game tracking, key blocking, exit shortcuts, focus helper, replay tests, diagnostics export | Done |
-| 4 | **UI vertical slice:** home, sound, haptics, launch transition against the simulator | |
+| 4 | **UI vertical slice:** home, sound, haptics, launch transition against the simulator. Brought forward from milestone 9 at the owner's wish: installer, updates and preview releases | Done |
 | 5 | **Steam** | |
 | 6 | **Full UI** | |
 | 7 | **Other stores** | |
@@ -31,10 +31,11 @@ The **session engine** in `src/Core` owns all decisions and runs on one thread. 
 
 ## Carried forward
 
-- Milestone 4: the Host starts the UI and restarts it after a crash. Until then the UI is started by hand.
-- Milestone 4: the UI ignores controller input while it is not in front or while the `pointer` notice is set, reacts to the Host's `input` events, and explains the `launcher-window` notice on the splash.
 - Milestone 6: an on-screen keyboard for launchers that ask for text.
 - Milestone 5: start Steam silently when a session begins.
 - Milestone 6: offer to turn off known overlays and updaters; settings screens for the input flags; show a diagnostics preview before exporting.
-- Milestone 9: sign the release if the owner provides a certificate, so the focus helper can run.
-- Milestone 9: build the Host without a console window, and measure the cost of process polling while a game runs.
+- Milestone 6: a settings entry for updates (the question is asked once; after that the choice lives in `config.json`).
+- Milestone 9: sign the release if the owner provides a certificate, so the focus helper can run, SmartScreen stays quiet and updates are tied to a publisher.
+- Milestone 9: measure the cost of process polling while a game runs.
+- Milestone 9, for 1.0: the full session becomes the default (previews start in safe mode), the installer no longer needs to start the program by itself, and the release workflow fetches the last stable release instead of the last preview.
+- After the first preview is out: a CI check that an installed older version updates itself from the real GitHub release.

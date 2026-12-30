@@ -17,6 +17,16 @@ Both are handled by the Host itself, so they work when the UI or the game is fro
 
 This always works, because Task Manager does not depend on Explorer.
 
+## From another window or a script
+
+```
+GameMode.Host.exe --leave
+```
+
+This asks a running session to end as if you had left it yourself, and waits until it has. The exit code is 0 when a session ended and 1 when none was running.
+
+An installed copy is in `%LOCALAPPDATA%\GameMode.App\current`. Open a terminal there, or give the full path.
+
 ## With the restore command
 
 Run either of these, from Task Manager's **Run new task** or from a terminal:
@@ -49,7 +59,7 @@ Display mode changes made by a session are temporary for Windows, so a restart u
 GameMode.Host.exe --safe-mode
 ```
 
-In safe mode a session never closes Explorer and never changes a system setting. Use it for a first try on a new PC. The same can be set for good in `config.json`:
+In safe mode a session never closes Explorer and never changes a system setting. Use it for a first try on a new PC. **Preview versions (below 1.0) start in safe mode by themselves**; `--full` asks for the full session once. Either can be set for good in `config.json`, with `on` or `off`:
 
 ```json
 { "flags": { "session.safeMode": "on" } }

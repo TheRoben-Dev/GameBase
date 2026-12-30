@@ -4,18 +4,23 @@ A Windows 11 app that turns a PC into a console-like gaming system until you exi
 
 > **Not yet tested on real Windows hardware.** Windows code is compiled and tested on GitHub's Windows runners only. [docs/WINDOWS_VERIFICATION.md](docs/WINDOWS_VERIFICATION.md) lists what still needs a real PC.
 
-**Status:** in development, milestone 3 of 9 done (see [docs/PLAN.md](docs/PLAN.md)). The safety net and the focus system are complete and tested on Windows CI. There is no UI yet.
+**Status:** in development, milestone 4 of 9 done (see [docs/PLAN.md](docs/PLAN.md)). The safety net, the focus system and the first slice of the UI are complete, and preview versions can be installed. The library stays empty until Steam support (milestone 5) is done; a built-in demo with made-up games shows the UI meanwhile.
+
+**Try it:** [docs/TRY-IT.md](docs/TRY-IT.md) has the Windows preview installer and the demo for macOS and Linux. Previews start in safe mode, which never closes Explorer and never changes a system setting.
 
 ## Build and run
 
-You need the .NET 10 SDK. This works on macOS, Linux and Windows:
+You need the .NET 10 SDK, and Godot 4.8 (.NET build) for the UI. This works on macOS, Linux and Windows:
 
 ```sh
 dotnet build GameBase.slnx
 dotnet test --project tests/Unit
 dotnet test --project tests/Simulation
-dotnet run --project src/Host -f net10.0 -- --simulate
+godot --path src/Ui --build-solutions --headless --quit
+dotnet run --project src/Host -f net10.0 -- --demo --ui godot --ui-arg --path --ui-arg src/Ui
 ```
+
+The last line opens the UI on a simulated Windows with 240 made-up games. `tools/package.sh` builds the Windows installer and the demo packages; it runs on Linux and macOS.
 
 `tests/Windows.Integration` compiles everywhere but only runs on Windows.
 
@@ -25,12 +30,15 @@ dotnet run --project src/Host -f net10.0 -- --simulate
 |---|---|
 | `src/Core` | OS-independent logic: session engine, focus rules, game tracking, flags, logs |
 | `src/Protocol` | Messages and transport between UI and Host |
-| `src/Host` | The host process |
+| `src/Host` | The host process. It also starts the UI and keeps it running |
+| `src/Ui` | The UI, a Godot 4 project in C#. No Windows calls and no store logic |
+| `src/Ui.Logic` | The UI's logic without Godot: springs, the row, the launch stages, caches |
 | `src/Watchdog` | Restores the desktop when the Host can't |
 | `src/Helper` | Optional focus helper. Only works from a signed copy under Program Files |
 | `src/Platform.Windows` | Real Windows implementations |
 | `src/Platform.Sim` | A simulated Windows with 240 fake games and scripted scenarios |
 | `tests` | Unit, simulation and Windows integration tests, and the dummy apps they use |
+| `tools` | Packaging, and the test that installs, updates and uninstalls on a Windows runner |
 
 ## Getting the desktop back by hand
 

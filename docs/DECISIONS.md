@@ -80,7 +80,9 @@ Newest last. Each entry says what was chosen and why.
 
 **D-039 · Godot repeats the product name in two places.** `project.godot` carries it as the window's first title and as the name of the UI's cache folder, because Godot reads both before any of our code runs. A unit test compares them with `Directory.Build.props`, so a rename can't leave them behind. Godot also wants the project file, the solution file and the assembly to share a name, which is why all three are plain `Ui`.
 
-**D-040 · Uninstalling removes exactly what the program wrote.** The data folder can be moved with `GAMEMODE_HOME`, possibly to a place it shares. So the uninstall deletes the files and folders the program itself creates (`AppPaths.Owned`, with a test that every path the code names is on the list) and removes the folder only if nothing else is left. Before that it restores the desktop if a session's snapshot is still there.
+**D-040 · Uninstalling removes exactly what the program wrote.** The data folder can be moved with `GAMEMODE_HOME`, possibly to a place it shares. So the uninstall deletes the files and folders the program itself creates (`AppPaths.Owned`, with a test that every path the code names is on the list) and removes the folder only if nothing else is left. Before that it restores the desktop if a session's snapshot is still there. One file is not ours: Velopack's tool writes its own log to `%LOCALAPPDATA%\velopack` and is still writing while the uninstall runs, so a fixed command started from the Windows folder deletes that one file ten seconds later. CI checks that it is gone.
+
+**D-041 · A release is a tag.** `v1.2.3` on a commit runs the whole of CI on it, including installing, updating and uninstalling the very packages, and publishes them only if all of it passed (`.github/workflows/release.yml`). The tag must match `<Version>` in `Directory.Build.props`, and `docs/releases/v1.2.3.md` holds the notes. Versions below 1.0 are published as pre-releases, and the program looks among pre-releases for as long as it is one itself.
 
 ## Dependencies
 

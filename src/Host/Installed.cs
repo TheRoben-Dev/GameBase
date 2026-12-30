@@ -49,6 +49,28 @@ internal static class Installed
             if (Directory.Exists(roaming) && !Directory.EnumerateFileSystemEntries(roaming).Any()) Directory.Delete(roaming);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        RemoveInstallerLogLater();
+    }
+
+    /// <summary>
+    /// The installer's own tool keeps a log outside our folders and is still writing to it while this runs.
+    /// A fixed command removes that one file, and its folder if nothing else is in it, a few seconds later.
+    /// </summary>
+    private static void RemoveInstallerLogLater()
+    {
+        try
+        {
+            var folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "velopack");
+            var file = Path.Combine(folder, $"velopack_{AppInfo.Name}.App.log");
+            if (file.Contains('"') || file.Contains('%')) return;
+            // Started from the Windows folder: a process whose current folder is ours would keep that folder from going away.
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+                Path.Combine(Environment.SystemDirectory, "cmd.exe"), $"/d /c ping -n 10 127.0.0.1 >nul & del /q \"{file}\" & rmdir \"{folder}\"")
+            {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory,
+            });
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { }
     }
 
     public static IUpdateBackend Updates(string source, ILog log)
