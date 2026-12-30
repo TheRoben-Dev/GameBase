@@ -21,23 +21,33 @@ public sealed class IpcTests : IAsyncLifetime
     private App.Core.Updates.Updater _updater = null!;
     private App.Core.Updates.UpdateChoice? _saved;
     private volatile bool _demoAsked;
+    private volatile int _refreshAsked;
+    private readonly FakeWeb _web = new();
+    private readonly ListLog _log = new();
+    private SimSteam _steam = null!;
+    private HostLibrary _library = null!;
+    private SimWorld _world = null!;
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
     {
-        var world = new SimWorld(TimeProvider.System);
+        var world = _world = new SimWorld(TimeProvider.System);
         var platform = SimPlatform.Create(world);
         var store = new SnapshotStore(Path.Combine(_home, "snapshot.json"));
         var engine = new SessionEngine(platform, new DirectSafetyNet(store, platform, NullLog.Instance), new("test"), new(),
             new(WindowClassifier.BuiltInRules()), TimeProvider.System, NullLog.Instance);
-        var server = new HostServer(_pipe, "test", platform.Name, engine, [new SimStore(world)], NullLog.Instance, _ =>
+        _steam = new SimSteam(world, _home);
+        _steam.AddApp(620, "Portal 2");
+        _library = new HostLibrary(platform, new(), new(_home), _log, [new SimStore(world)], withSteam: true, _web);
+        var server = new HostServer(_pipe, "test", platform.Name, engine, _library.Library, _log, _ =>
         {
             var ui = world.StartProcess("ui");
             return (world.OpenWindow(ui.Pid, "UI").Handle, ui.Pid);
         }, world.Signal, new DiagnosticsExport(new(_home), platform, new(), TimeProvider.System),
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
-            () => _demoAsked = true);
-        await server.LoadLibraryAsync(_stop.Token);
+            () => _demoAsked = true, () => _refreshAsked++);
+        await _library.Library.RefreshInstalledAsync(_stop.Token);
+        await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
     }
 
@@ -45,6 +55,7 @@ public sealed class IpcTests : IAsyncLifetime
     {
         await _stop.CancelAsync();
         await _host.WaitAsync(TimeSpan.FromSeconds(10));
+        _library.Dispose();
         Directory.Delete(_home, recursive: true);
     }
 
@@ -62,7 +73,7 @@ public sealed class IpcTests : IAsyncLifetime
             lock (seen) seen.Add(u);
             if (u.Ready) ready.TrySetResult();
         });
-        Assert.Equal(["demo", "updates"], client.Welcome.Features);
+        Assert.Equal(["demo", "updates", "stores"], client.Welcome.Features);
         var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
         Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
         // Nothing was asked of anyone yet. Give it time to prove that.
@@ -89,6 +100,104 @@ public sealed class IpcTests : IAsyncLifetime
         Assert.Equal(App.Core.Updates.UpdateChoice.Off, _saved);
         Assert.Null(_updater.Status.Available);
         Assert.False(_updater.InstallOnExit());
+    }
+
+    [Fact]
+    public async Task The_library_names_its_stores_and_carries_install_state_and_pictures()
+    {
+        var cover = _steam.AddArt(620, "library_600x900.jpg", [0xFF, 0xD8, 1]);
+        _steam.AddApp(730, "Counter-Strike 2", stateFlags: 1026, toDownload: 1000, downloaded: 500);
+        var pushed = new TaskCompletionSource<LibraryData>();
+        await using var client = await Connect(m => { if (m is LibraryData { Seq: 0 } data) pushed.TrySetResult(data); });
+        Assert.Contains("stores", client.Welcome.Features);
+        await _library.Library.RefreshInstalledAsync(Ct);
+        await _library.Library.RefreshArtAsync(mayDownload: false, Ct);
+
+        // The change arrives by itself, without being asked for.
+        var library = await pushed.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        var steam = library.Stores!.Single(s => s.Id == "steam");
+        Assert.Equal((true, false, "notSignedIn"), (steam.ClientInstalled, steam.SignedIn, steam.Problem));
+        Assert.Equal(["ownedGames", "install", "playtime", "achievements", "friends"], steam.Features);
+        Assert.Null(library.Stores!.Single(s => s.Id == "sim").Problem);
+
+        library = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
+        var portal = library.Games.Single(g => g.Id == "steam:620");
+        Assert.Equal(("ready", cover, true, false), (portal.State, portal.Cover, portal.Installed, portal.Owned));
+        var updating = library.Games.Single(g => g.Id == "steam:730");
+        Assert.Equal(("working", 0.375), (updating.State, updating.Progress));
+    }
+
+    [Fact]
+    public async Task Signing_in_to_steam_checks_the_key_keeps_it_encrypted_and_never_logs_it()
+    {
+        const string key = "ABCDEF0123456789ABCDEF0123456789";
+        await using var client = await Connect();
+        // Not the shape of a key: refused without asking anyone.
+        var refused = await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SignInStore("steam", "hunter2"), Ct));
+        Assert.StartsWith("keyRefused", refused.Message);
+        Assert.Empty(_web.Asked);
+        Assert.StartsWith("not-found", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SignInStore("sim", key), Ct))).Message);
+
+        _web.Answer("GetPlayerSummaries", "", System.Net.HttpStatusCode.Forbidden);
+        Assert.StartsWith("keyRefused", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SignInStore("steam", key), Ct))).Message);
+
+        _web.Answer("GetPlayerSummaries", """{"response":{"players":[{"steamid":"1","personaname":"Sim Player"}]}}""");
+        _web.Answer("GetOwnedGames", """{"response":{"game_count":1,"games":[{"appid":440,"name":"Team Fortress 2","playtime_forever":61}]}}""");
+        var signedIn = Assert.IsType<SignedIn>(await client.SendAsync(new SignInStore("steam", key.ToLowerInvariant()), Ct));
+        Assert.Equal(("steam", "Sim Player"), (signedIn.Store, signedIn.Account));
+        Assert.Equal(1, _refreshAsked);
+        // The account that last signed in to Steam on this PC was used, and Steam was the only one asked.
+        Assert.All(_web.Asked, a => Assert.StartsWith("https://api.steampowered.com/", a));
+        Assert.Contains($"steamids={SimSteam.UserId}", _web.Asked[^1]);
+        Assert.DoesNotContain(_log.Lines, l => l.Contains(key, StringComparison.OrdinalIgnoreCase));
+
+        await _library.Library.RefreshOwnedAsync(Ct);
+        var library = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
+        Assert.Equal((false, true, 61, "notInstalled"), library.Games.Where(g => g.Id == "steam:440").Select(g => (g.Installed, g.Owned, g.PlaytimeMinutes, g.State)).Single());
+        Assert.Equal((true, null), library.Stores!.Where(s => s.Id == "steam").Select(s => (s.SignedIn, s.Problem)).Single());
+
+        Assert.IsType<Ack>(await client.SendAsync(new SignOutStore("steam"), Ct));
+        await _library.Library.RefreshOwnedAsync(Ct);
+        library = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
+        Assert.Equal((false, "notSignedIn"), library.Stores!.Where(s => s.Id == "steam").Select(s => (s.SignedIn, s.Problem)).Single());
+        // What the account owned is still remembered; it is simply not refreshed any more.
+        Assert.Contains(library.Games, g => g.Id == "steam:440");
+    }
+
+    [Fact]
+    public async Task Installing_removing_and_opening_things_are_handed_to_steam_and_only_for_known_games()
+    {
+        await using var client = await Connect();
+        Assert.IsType<Ack>(await client.SendAsync(new InstallGame("steam:620"), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new UninstallGame("steam:620"), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new OpenInStore("steam", "storePage", "steam:620"), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new OpenInStore("steam", "workshop", "steam:620"), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new OpenInStore("steam", "downloads"), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new OpenInStore("steam", "chat", FriendId: "76561197960269970"), Ct));
+        Assert.Equal(["steam://install/620", "steam://uninstall/620", "steam://store/620", "steam://url/SteamWorkshopPage/620", "steam://open/downloads", "steam://friends/message/76561197960269970"],
+            _world.SteamReceived);
+
+        foreach (var bad in new Request[]
+        {
+            new InstallGame("steam:999999"), new InstallGame("sim:5000"), new UninstallGame("nonsense"), new OpenInStore("steam", "storePage", "sim:5000"),
+            new OpenInStore("steam", "console"), new OpenInStore("steam", "chat", FriendId: "calc.exe"), new OpenInStore("sim", "friends"), new SignOutStore("sim"),
+        })
+            await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(bad, Ct));
+        Assert.Equal(6, _world.SteamReceived.Count);
+        Assert.IsType<Ack>(await client.SendAsync(new RefreshLibrary(), Ct));
+        Assert.Equal(1, _refreshAsked);
+    }
+
+    [Fact]
+    public async Task Achievements_and_friends_answer_with_a_reason_when_not_signed_in()
+    {
+        await using var client = await Connect();
+        var achievements = Assert.IsType<AchievementsData>(await client.SendAsync(new GetAchievements("steam:620"), Ct));
+        Assert.Equal(("steam:620", 0, "notSignedIn", false), (achievements.GameId, achievements.Achievements.Count, achievements.Problem, achievements.Fresh));
+        var friends = Assert.IsType<FriendsData>(await client.SendAsync(new GetFriends(), Ct));
+        Assert.Equal((0, "notSignedIn", false), (friends.Friends.Count, friends.Problem, friends.Fresh));
+        await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new GetAchievements("steam:1"), Ct));
+        Assert.Empty(_web.Asked);
     }
 
     [Fact]
@@ -138,9 +247,9 @@ public sealed class IpcTests : IAsyncLifetime
         });
         Assert.Equal((AppInfo.Name, "simulator"), (client.Welcome.Product, client.Welcome.Platform));
         var library = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
-        Assert.Equal(240, library.Games.Count);
+        Assert.Equal(240, library.Games.Count(g => g.Store == "sim"));
         await client.SendAsync(new EnterSession(), Ct);
-        await client.SendAsync(new LaunchGame(library.Games[0].Id), Ct);
+        await client.SendAsync(new LaunchGame(library.Games.First(g => g.Store == "sim").Id), Ct);
         await inGame.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
         lock (states) Assert.Contains("launching", states);
         await client.SendAsync(new ExitSession(), Ct);

@@ -35,6 +35,8 @@ public sealed class AppPaths(string root)
     public string InstanceLock => Path.Combine(Root, "host.lock");
     public string Logs => Path.Combine(Root, "logs");
     public string Cache => Path.Combine(Root, "cache");
+    /// <summary>The library's memory between starts. Everything in it can be fetched again.</summary>
+    public string Library => Path.Combine(Root, "library");
 
     /// <summary>Where the UI keeps its settings.</summary>
     public string UiSettings => Path.Combine(Root, "ui.json");
@@ -48,7 +50,7 @@ public sealed class AppPaths(string root)
     [
         Config, Config + ".new", WindowRules, Snapshot, SimSnapshot, InstanceLock, InstanceLock + ".sim", UiSettings,
         Path.Combine(Root, "self-test-snapshot.json"), Path.Combine(Root, "self-test.tmp"),
-        Logs, Cache, Path.Combine(Root, "exports"), Path.Combine(Root, "secrets"),
+        Logs, Cache, Library, Path.Combine(Root, "exports"), Path.Combine(Root, "secrets"),
     ];
 
     /// <summary>Removes what <see cref="Owned"/> lists. Returns what could not be removed.</summary>

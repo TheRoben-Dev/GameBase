@@ -184,7 +184,17 @@ using var engine = new SessionEngine(os, safety, new(sessionId, safeMode), flags
 
 // --sim-empty is the simulator without a library, to look at the screen a new installation shows.
 var simEmpty = world is not null && args.Contains("--sim-empty");
-IReadOnlyList<IStoreProvider> stores = world is null || simEmpty ? [] : [new SimStore(world)];
+// --sim-steam gives the simulator a Steam installation made of real files, read by the real Steam store code.
+SimSteam? simSteam = null;
+if (world is not null && args.Contains("--sim-steam"))
+{
+    simSteam = new SimSteam(world, Path.Combine(paths.Cache, "sim-steam"));
+    foreach (var (id, name, flag) in new[] { (620u, "Portal 2", 4), (440u, "Team Fortress 2", 4), (1091500u, "Cyberpunk 2077", 4), (730u, "Counter-Strike 2", 1026), (228980u, "Steamworks Common Redistributables", 4) })
+        simSteam.AddApp(id, name, flag, toDownload: flag == 4 ? 0 : 4000, downloaded: flag == 4 ? 0 : 1500);
+    simSteam.SetLocalPlay(new Dictionary<uint, (int, long)> { [620] = (754, DateTimeOffset.UtcNow.AddDays(-1).ToUnixTimeSeconds()), [440] = (60, DateTimeOffset.UtcNow.AddDays(-9).ToUnixTimeSeconds()) });
+}
+using var hostLibrary = new HostLibrary(os, flags, paths, log, world is null ? null : simEmpty || simSteam is not null ? [] : [new SimStore(world)], withSteam: world is null || simSteam is not null);
+var library = hostLibrary.Library;
 // The simulator can't see real windows, so it gives the UI a window in its own world.
 Func<Hello, (WindowHandle, int)>? mapUi = world is null ? null : _ =>
 {
@@ -218,18 +228,33 @@ Action? startDemo = (world is not null && !simEmpty) || uiCommand is null || Env
     engine.Exit("demo");
     stop.CancelAfter(TimeSpan.FromSeconds(1));
 };
-var server = new HostServer(pipeName, sessionId, os.Name, engine, stores, log, mapUi, world is null ? null : world.Signal, diagnostics, updater, startDemo);
+var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, mapUi, world is null ? null : world.Signal, diagnostics, updater, startDemo, hostLibrary.RefreshSoon);
 
 var entered = false;
 engine.Changed += view =>
 {
-    if (view.State != SessionState.Desktop) Volatile.Write(ref entered, true);
+    if (view.State != SessionState.Desktop && !Volatile.Read(ref entered))
+    {
+        Volatile.Write(ref entered, true);
+        // Steam is wanted in the background for as long as the session lasts, without its window.
+        hostLibrary.Steam?.EnsureClient();
+    }
     // A real session is over when the desktop is back. The Host then ends, and the UI closes with it.
     else if (world is null && Volatile.Read(ref entered)) stop.CancelAfter(TimeSpan.FromSeconds(1));
 };
 
 log.Info("host.started", ("version", AppInfo.Version), ("platform", os.Name), ("elevated", os.Elevated));
-await server.LoadLibraryAsync(stop.Token);
+// The library is there at once from what it remembers. Everything fresh follows in the background.
+library.Load();
+var gameWasRunning = false;
+engine.Changed += view =>
+{
+    // A game that ended has changed playtime and maybe an update state. Look right away.
+    var running = view.GameId is not null;
+    if (Volatile.Read(ref gameWasRunning) && !running) hostLibrary.RefreshSoon();
+    Volatile.Write(ref gameWasRunning, running);
+};
+var libraryTask = hostLibrary.RunAsync(() => engine.View.GameId is not null, () => os.Network.IsOnline, stop.Token);
 Console.WriteLine($"{(simulate ? "Simulator host" : "Host")} ready on pipe '{pipeName}'. Press Ctrl+C to stop.");
 
 updater.Start(stop.Token);

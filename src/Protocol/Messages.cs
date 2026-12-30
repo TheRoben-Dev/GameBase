@@ -31,6 +31,14 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(GetUpdates), "getUpdates")]
 [JsonDerivedType(typeof(ChooseUpdates), "chooseUpdates")]
 [JsonDerivedType(typeof(ReportFrames), "reportFrames")]
+[JsonDerivedType(typeof(RefreshLibrary), "refreshLibrary")]
+[JsonDerivedType(typeof(InstallGame), "installGame")]
+[JsonDerivedType(typeof(UninstallGame), "uninstallGame")]
+[JsonDerivedType(typeof(GetAchievements), "getAchievements")]
+[JsonDerivedType(typeof(GetFriends), "getFriends")]
+[JsonDerivedType(typeof(OpenInStore), "openInStore")]
+[JsonDerivedType(typeof(SignInStore), "signInStore")]
+[JsonDerivedType(typeof(SignOutStore), "signOutStore")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
 {
@@ -64,6 +72,20 @@ public sealed record ChooseUpdates(bool Automatic) : Request;
 /// <param name="When">startup, idle (a game took the screen) or leaving.</param>
 /// <param name="Missed">Screen refreshes that passed without a new picture.</param>
 public sealed record ReportFrames(string When, int Frames, int Missed, double WorstFrameMs, double WorstWorkMs, double AverageWorkMs, double RefreshHz) : Request;
+/// <summary>Asks every store again what is installed and owned. The answer is an ack; the library follows as an event.</summary>
+public sealed record RefreshLibrary : Request;
+/// <summary>Asks the game's store client to install it. The client does the work and may show a window of its own.</summary>
+public sealed record InstallGame(string GameId) : Request;
+public sealed record UninstallGame(string GameId) : Request;
+public sealed record GetAchievements(string GameId) : Request;
+public sealed record GetFriends : Request;
+/// <summary>Hands something to the store's own client.</summary>
+/// <param name="What">storePage, workshop, hub (need GameId), downloads, friends, or chat (needs FriendId).</param>
+public sealed record OpenInStore(string Store, string What, string? GameId = null, string? FriendId = null) : Request;
+/// <param name="Secret">What the store needs from the user. For Steam: the user's own Web API key.</param>
+/// <param name="Account">The account it is for, where needed. For Steam: a SteamID64, or null for the account signed in on this PC.</param>
+public sealed record SignInStore(string Store, string Secret, string? Account = null) : Request;
+public sealed record SignOutStore(string Store) : Request;
 /// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu or exit.</summary>
 public sealed record SimControl(string? Scenario, string? Signal = null) : Request;
 
@@ -77,6 +99,9 @@ public sealed record SimControl(string? Scenario, string? Signal = null) : Reque
 [JsonDerivedType(typeof(InputSignaled), "input")]
 [JsonDerivedType(typeof(DiagnosticsData), "diagnostics")]
 [JsonDerivedType(typeof(UpdatesChanged), "updates")]
+[JsonDerivedType(typeof(AchievementsData), "achievements")]
+[JsonDerivedType(typeof(FriendsData), "friends")]
+[JsonDerivedType(typeof(SignedIn), "signedIn")]
 public abstract record HostMessage
 {
     public int Seq { get; init; }
@@ -88,8 +113,28 @@ public sealed record Welcome(int Protocol, string Product, string Version, strin
 public sealed record Ack : HostMessage;
 /// <param name="Code">Stable identifier the UI can act on: protocol, invalid, not-found, unsupported or failed.</param>
 public sealed record Failure(string Code, string Message) : HostMessage;
-public sealed record LibraryData(IReadOnlyList<GameDto> Games) : HostMessage;
-public sealed record GameDto(string Id, string Store, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed);
+/// <summary>A reply to getLibrary, and an event whenever the library changed.</summary>
+public sealed record LibraryData(IReadOnlyList<GameDto> Games, IReadOnlyList<StoreDto>? Stores = null) : HostMessage;
+/// <param name="State">notInstalled, ready, updateWaiting, working, paused, needsRepair or uninstalling.</param>
+/// <param name="Progress">0 to 1 while working or paused, approximate; null when unknown.</param>
+/// <param name="Owned">The signed-in account owns it. False for installed games the account does not list.</param>
+/// <param name="Cover">A picture file on this PC, upright (2:3); null when there is none yet.</param>
+/// <param name="Hero">A wide background picture file on this PC; null when there is none yet.</param>
+public sealed record GameDto(string Id, string Store, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
+    string State = "ready", double? Progress = null, bool Owned = false, long SizeBytes = 0, string? Cover = null, string? Hero = null);
+/// <param name="Features">ownedGames, install, playtime, achievements, friends.</param>
+/// <param name="ClientInstalled">The store's own program is on this PC.</param>
+/// <param name="Problem">Why account data could not be fetched last time: notSignedIn, keyRefused, private, offline, busy, dailyLimit or failed. Null when all is well.</param>
+public sealed record StoreDto(string Id, IReadOnlyList<string> Features, bool ClientInstalled, bool SignedIn, string? Problem);
+/// <param name="Fresh">False when the store could not answer and this is what was fetched last time.</param>
+public sealed record AchievementsData(string GameId, IReadOnlyList<AchievementDto> Achievements, string? Problem, bool Fresh) : HostMessage;
+public sealed record AchievementDto(string Id, string Name, string? Description, bool Unlocked, DateTimeOffset? UnlockedAt, string? IconUrl, bool Hidden);
+public sealed record FriendsData(IReadOnlyList<FriendDto> Friends, string? Problem, bool Fresh) : HostMessage;
+/// <param name="Status">offline, online, busy, away, snooze, lookingToTrade or lookingToPlay.</param>
+public sealed record FriendDto(string Store, string Id, string Name, string Status, string? GameTitle, string? GameId, string? AvatarUrl, DateTimeOffset? LastSeen);
+/// <summary>The store accepted what the user entered.</summary>
+/// <param name="Account">The account's display name, as the store gave it.</param>
+public sealed record SignedIn(string Store, string Account) : HostMessage;
 /// <param name="State">desktop, entering, home, launching, inGame, overlay or exiting.</param>
 /// <param name="Phase">starting, running, exitPending or exited; null without a game.</param>
 /// <param name="Guarded">False in safe mode, and after the session had to stop changing the system.</param>

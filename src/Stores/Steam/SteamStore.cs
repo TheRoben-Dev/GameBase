@@ -12,8 +12,8 @@ namespace App.Stores.Steam;
 /// about the account comes from the Web API with the user's own key. Installing, starting and removing are asked
 /// of the Steam client, which keeps doing all the work it always did.
 /// </summary>
-public sealed class SteamStore(ISteamRuntime steam, SteamWebApi api, SteamArt art, FeatureFlags flags, ILog log) :
-    IStoreProvider, IStoreInstaller, IStoreAchievements, IStoreFriends, IStoreArt
+public sealed class SteamStore(ISteamRuntime steam, SteamWebApi api, SteamArt art, FeatureFlags flags, ILog log, SteamKeySignIn? keys = null) :
+    IStoreProvider, IStoreInstaller, IStoreAchievements, IStoreFriends, IStoreArt, IStoreSignIn
 {
     public const string StoreId = "steam";
 
@@ -23,6 +23,36 @@ public sealed class SteamStore(ISteamRuntime steam, SteamWebApi api, SteamArt ar
 
     public bool ClientInstalled => steam.InstallFolder is not null;
     public bool SignedIn => api.SignedIn;
+
+    public async Task<StoreAnswer<string>> SignInAsync(string secret, string? account, CancellationToken ct)
+    {
+        if (keys is null) return StoreProblem.Failed;
+        secret = secret.Trim();
+        // A Web API key is 32 hexadecimal digits. Anything else is not sent anywhere.
+        if (secret.Length != 32 || !secret.All(char.IsAsciiHexDigit)) return StoreProblem.KeyRefused;
+        ulong id;
+        if (string.IsNullOrWhiteSpace(account))
+        {
+            if (LocalUser is not { } user) return StoreProblem.NotSignedIn;
+            id = user.SteamId;
+        }
+        else if (!ulong.TryParse(account.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out id) || !SteamFiles.IsPersonId(id))
+        {
+            return StoreProblem.NotSignedIn;
+        }
+        var credentials = new SteamCredentials(secret.ToUpperInvariant(), id);
+        var answer = await api.CheckAsync(credentials, ct).ConfigureAwait(false);
+        if (!answer.Ok) return answer.Problem;
+        keys.Keep(credentials);
+        log.Info("steam.signed-in", ("localAccount", string.IsNullOrWhiteSpace(account)));
+        return answer;
+    }
+
+    public void SignOut()
+    {
+        keys?.Forget();
+        log.Info("steam.signed-out");
+    }
 
     private SteamFiles? Files => steam.InstallFolder is { } folder ? new SteamFiles(folder) : null;
 

@@ -13,34 +13,15 @@ namespace App.Host;
 
 /// <summary>Accepts UI connections, validates every request and translates between the protocol and the engine.</summary>
 public sealed class HostServer(string pipeName, string sessionId, string platform, SessionEngine engine,
-    IReadOnlyList<IStoreProvider> stores, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null,
+    App.Library.LibraryService library, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null,
     Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
-    Core.Updates.Updater? updater = null, Action? startDemo = null)
+    Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
     private readonly List<Channel<HostMessage>> _clients = [];
     private CancellationToken _stop;
-    private volatile IReadOnlyDictionary<string, (Game Game, IStoreProvider Store)> _games =
-        new Dictionary<string, (Game, IStoreProvider)>();
-
-    /// <summary>Loads every store. A failing store is logged and skipped.</summary>
-    public async Task LoadLibraryAsync(CancellationToken ct)
-    {
-        var games = new Dictionary<string, (Game, IStoreProvider)>();
-        foreach (var store in stores)
-        {
-            try
-            {
-                await foreach (var game in store.GetInstalledAsync(ct)) games[game.Id] = (game, store);
-                if (store.Features.HasFlag(StoreFeatures.OwnedGames))
-                    await foreach (var game in store.GetOwnedAsync(ct)) games.TryAdd(game.Id, (game, store));
-            }
-            catch (Exception e) when (e is not OperationCanceledException) { log.Warn("store.failed", ("store", store.Id), ("error", e)); }
-        }
-        _games = games;
-        log.Info("library.loaded", ("games", games.Count));
-    }
+    private long _libraryDue;
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -48,6 +29,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         engine.Changed += Broadcast;
         engine.Signal += BroadcastSignal;
         if (updater is not null) updater.Changed += BroadcastUpdates;
+        library.Changed += LibraryChanged;
         var connections = new List<Task>();
         try
         {
@@ -111,6 +93,12 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                     greeted = true;
                     lock (_gate) _clients.Add(outbox);
                 }
+                if (HandleLater(request) is { } later)
+                {
+                    // Answers that need a store's servers come when they come; the connection stays free meanwhile.
+                    _ = ReplyLater(later, request, outbox.Writer);
+                    continue;
+                }
                 var reply = Handle(request) with { Seq = request.Seq };
                 if (request.Seq != 0 && !outbox.Writer.TryWrite(reply)) break;
                 if (request is Hello) outbox.Writer.TryWrite(ToMessage(engine.View));
@@ -143,10 +131,25 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 var (window, pid) = mapUi?.Invoke(hello) ?? (new(hello.WindowHandle), hello.ProcessId);
                 if (!window.IsNone) engine.SetUiWindow(window, pid);
                 return new Welcome(ProtocolInfo.Version, AppInfo.Name, AppInfo.Version, sessionId, platform,
-                    stores.OfType<SimStore>().Any() ? SimScenarios.All : [], Features);
+                    library.Stores.OfType<SimStore>().Any() ? SimScenarios.All : [], Features);
             case GetLibrary:
-                return new LibraryData([.. _games.Values.Select(g => new GameDto(g.Game.Id, g.Game.Store, g.Game.Title,
-                    g.Game.Installed, g.Game.PlaytimeMinutes, g.Game.LastPlayed))]);
+                return ToMessage(library);
+            case RefreshLibrary:
+                refreshLibrary?.Invoke();
+                return new Ack();
+            case InstallGame install:
+                return Installer(install.GameId) is var (installer, toInstall) ? Accepted(installer.Install(toInstall)) : new Failure("not-found", "Unknown game, or a store that cannot install");
+            case UninstallGame uninstall:
+                if (Installer(uninstall.GameId) is not var (uninstaller, toRemove)) return new Failure("not-found", "Unknown game, or a store that cannot install");
+                if (engine.View.GameId == uninstall.GameId) return new Failure("invalid", "The game is running");
+                return Accepted(uninstaller.Uninstall(toRemove));
+            case OpenInStore open:
+                return OpenInStore(open);
+            case SignOutStore signOut:
+                if (library.Stores.FirstOrDefault(s => s.Id == signOut.Store) is not IStoreSignIn account) return new Failure("not-found", "Unknown store, or one without sign-in");
+                account.SignOut();
+                refreshLibrary?.Invoke();
+                return new Ack();
             case EnterSession:
                 engine.Enter();
                 return new Ack();
@@ -154,10 +157,10 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 engine.Exit("ui");
                 return new Ack();
             case LaunchGame launch:
-                if (launch.GameId.Length > ProtocolInfo.MaxIdLength || !_games.TryGetValue(launch.GameId, out var entry))
+                if (launch.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(launch.GameId) is not { } entry || library.StoreOf(entry) is not { } launcher)
                     return new Failure("not-found", "Unknown game");
                 if (!entry.Game.Installed) return new Failure("invalid", "The game is not installed");
-                engine.StartGame(entry.Game, ct => entry.Store.LaunchAsync(entry.Game, ct));
+                engine.StartGame(entry.Game, ct => launcher.LaunchAsync(entry.Game, ct));
                 return new Ack();
             case ChooseLaunch choose:
                 LaunchChoice? choice = choose.Choice switch
@@ -206,7 +209,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 updater.Choose(choose.Automatic, _stop);
                 return ToMessage(updater.Status);
             case SimControl sim:
-                if (stores.OfType<SimStore>().FirstOrDefault() is not { } store) return new Failure("unsupported", "Not a simulator host");
+                if (library.Stores.OfType<SimStore>().FirstOrDefault() is not { } store) return new Failure("unsupported", "Not a simulator host");
                 if (sim.Scenario is not null && !SimScenarios.All.Contains(sim.Scenario)) return new Failure("invalid", "Unknown scenario");
                 if (sim.Signal is not (null or "menu" or "exit" or "pointer")) return new Failure("invalid", "Unknown signal");
                 if (sim.Signal is null) store.ForcedScenario = sim.Scenario;
@@ -222,7 +225,101 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         }
     }
 
-    private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null }.OfType<string>()];
+    private Task<HostMessage>? HandleLater(Request request) => request switch
+    {
+        GetAchievements r when r.GameId.Length <= ProtocolInfo.MaxIdLength => AchievementsAsync(r.GameId),
+        GetFriends => FriendsAsync(),
+        SignInStore r => SignInAsync(r),
+        _ => null,
+    };
+
+    private async Task ReplyLater(Task<HostMessage> work, Request request, ChannelWriter<HostMessage> outbox)
+    {
+        HostMessage reply;
+        try { reply = await work.ConfigureAwait(false); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            log.Warn("ipc.request-failed", ("request", request.GetType().Name), ("error", e));
+            reply = new Failure("failed", "The request could not be answered");
+        }
+        if (request.Seq != 0) outbox.TryWrite(reply with { Seq = request.Seq });
+    }
+
+    private async Task<HostMessage> AchievementsAsync(string gameId)
+    {
+        if (library.Find(gameId) is null) return new Failure("not-found", "Unknown game");
+        var (list, problem, fresh) = await library.AchievementsAsync(gameId, TimeSpan.FromMinutes(10), _stop).ConfigureAwait(false);
+        return new AchievementsData(gameId, [.. list.Select(a => new AchievementDto(a.Id, a.Name, a.Description, a.Unlocked, a.UnlockedAt, a.IconUrl, a.Hidden))], Name(problem), fresh);
+    }
+
+    private async Task<HostMessage> FriendsAsync()
+    {
+        var (list, problem, fresh) = await library.FriendsAsync(TimeSpan.FromSeconds(60), _stop).ConfigureAwait(false);
+        return new FriendsData([.. list.Select(f => new FriendDto(f.Store, f.Id, f.Name, Camel(f.Status), f.GameTitle, f.GameId, f.AvatarUrl, f.LastSeen))], Name(problem), fresh);
+    }
+
+    private async Task<HostMessage> SignInAsync(SignInStore request)
+    {
+        if (library.Stores.FirstOrDefault(s => s.Id == request.Store) is not IStoreSignIn account) return new Failure("not-found", "Unknown store, or one without sign-in");
+        if (request.Secret.Length > 512 || request.Account is { Length: > 64 }) return new Failure("invalid", "Not something a store hands out");
+        var answer = await account.SignInAsync(request.Secret, request.Account, _stop).ConfigureAwait(false);
+        if (!answer.Ok) return new Failure(Name(answer.Problem) ?? "failed", "The store did not accept it");
+        refreshLibrary?.Invoke();
+        return new SignedIn(request.Store, answer.Value ?? "");
+    }
+
+    private (IStoreInstaller, Game)? Installer(string gameId) =>
+        gameId.Length <= ProtocolInfo.MaxIdLength && library.Find(gameId) is { } game && library.StoreOf(game) is IStoreInstaller installer
+            && library.StoreOf(game)!.Features.HasFlag(StoreFeatures.Install) ? (installer, game.Game) : null;
+
+    private static HostMessage Accepted(bool accepted) => accepted ? new Ack() : new Failure("failed", "The store's program did not take the request");
+
+    // Only Steam has a client to hand things to so far. Other stores answer "unsupported" until they do.
+    private HostMessage OpenInStore(OpenInStore open)
+    {
+        if (library.Stores.FirstOrDefault(s => s.Id == open.Store) is not App.Stores.Steam.SteamStore steam) return new Failure("unsupported", "This store has nothing to open");
+        ulong id = 0;
+        if (open.What is "storePage" or "workshop" or "hub")
+        {
+            if (open.GameId is not { Length: <= ProtocolInfo.MaxIdLength } gameId || library.Find(gameId) is not { } game || game.Game.Store != steam.Id || !ulong.TryParse(game.Game.StoreGameId, out id))
+                return new Failure("not-found", "Unknown game");
+        }
+        switch (open.What)
+        {
+            case "storePage": return Accepted(steam.Open(SteamAction.StorePage, id));
+            case "workshop": return Accepted(steam.Open(SteamAction.Workshop, id));
+            case "hub": return Accepted(steam.Open(SteamAction.GameHub, id));
+            case "downloads": return Accepted(steam.Open(SteamAction.Downloads));
+            case "friends": return Accepted(steam.Open(SteamAction.Friends));
+            case "chat":
+                return open.FriendId is { Length: <= 32 } friend ? Accepted(steam.OpenChat(new(steam.Id, friend, "", FriendStatus.Offline, null, null, null, null)))
+                    : new Failure("invalid", "No friend named");
+            default: return new Failure("invalid", "Unknown thing to open");
+        }
+    }
+
+    // Pictures arrive one by one while they download. The library is sent at most once a second.
+    private void LibraryChanged()
+    {
+        var now = Environment.TickCount64;
+        var due = Interlocked.Read(ref _libraryDue);
+        if (due > now) return;
+        if (Interlocked.CompareExchange(ref _libraryDue, now + 1000, due) != due) return;
+        _ = Task.Delay(due == 0 ? 0 : 1000, _stop).ContinueWith(_ => Send(ToMessage(library)), _stop, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
+    }
+
+    private static LibraryData ToMessage(App.Library.LibraryService library) => new(
+        [.. library.Games.OrderByDescending(g => g.Game.LastPlayed ?? DateTimeOffset.MinValue).ThenBy(g => g.Game.Title, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Id, StringComparer.Ordinal)
+            .Select(g => new GameDto(g.Game.Id, g.Game.Store, g.Game.Title, g.Game.Installed, g.Game.PlaytimeMinutes, g.Game.LastPlayed,
+            Camel(g.Game.State), g.Game.Progress, g.Owned, g.Game.SizeBytes, g.Art.Cover ?? g.Art.Header, g.Art.Hero))],
+        [.. library.Stores.Select(s => new StoreDto(s.Id, [.. Enum.GetValues<StoreFeatures>().Where(f => f != StoreFeatures.None && s.Features.HasFlag(f)).Select(Camel)],
+            s is not App.Stores.Steam.SteamStore steam || steam.ClientInstalled, s is not IStoreSignIn account || account.SignedIn,
+            library.Problems.TryGetValue(s.Id, out var problem) ? Name(problem) : null))]);
+
+    private static string? Name(StoreProblem problem) => problem == StoreProblem.None ? null : Camel(problem);
+
+    private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores" }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

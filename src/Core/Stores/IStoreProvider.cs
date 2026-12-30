@@ -106,6 +106,16 @@ public interface IStoreFriends
     bool OpenChat(Friend friend);
 }
 
+/// <summary>For stores whose account data needs something from the user first, such as a key.</summary>
+public interface IStoreSignIn
+{
+    bool SignedIn { get; }
+    /// <summary>Checks what the user entered with the store and keeps it, encrypted, if the store accepts it. Answers with the account's name.</summary>
+    /// <param name="account">The account the secret is for, where the store can't tell by itself. Null means the one signed in on this PC.</param>
+    Task<StoreAnswer<string>> SignInAsync(string secret, string? account, CancellationToken ct);
+    void SignOut();
+}
+
 public interface IStoreArt
 {
     /// <summary>Pictures for a game, from the store client's files if they are there, otherwise downloaded once and kept.</summary>

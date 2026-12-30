@@ -14,6 +14,8 @@
     <ProjectReference Include="../Core/Core.csproj" />
     <ProjectReference Include="../Protocol/Protocol.csproj" />
     <ProjectReference Include="../Platform.Sim/Platform.Sim.csproj" />
+    <ProjectReference Include="../Library/Library.csproj" />
+    <ProjectReference Include="../Stores/Steam/Stores.Steam.csproj" />
     <ProjectReference Include="../Platform.Windows/Platform.Windows.csproj" Condition="'$(TargetFramework)' == '$(WindowsTfm)'" />
     <!-- Puts the Watchdog next to the Host, where the Host looks for it. -->
     <ProjectReference Include="../Watchdog/Watchdog.csproj" Condition="'$(TargetFramework)' == '$(WindowsTfm)'" ReferenceOutputAssembly="false" OutputItemType="None" CopyToOutputDirectory="PreserveNewest" />
