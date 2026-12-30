@@ -9,6 +9,8 @@ public readonly record struct SpringTuning(float Frequency, float Damping)
     public static readonly SpringTuning Snappy = new(4.2f, 0.82f);
     /// <summary>Large surfaces such as the launch transition: calmer, no visible bounce.</summary>
     public static readonly SpringTuning Smooth = new(2.4f, 0.95f);
+    /// <summary>A cover growing into the full screen and back: about half a second, with weight, and no bounce.</summary>
+    public static readonly SpringTuning Launch = new(1.45f, 0.96f);
     /// <summary>Colors and backgrounds: slow, never overshoots.</summary>
     public static readonly SpringTuning Gentle = new(1.3f, 1f);
 }

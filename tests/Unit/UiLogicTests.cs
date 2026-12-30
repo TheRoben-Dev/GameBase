@@ -385,3 +385,186 @@ public class StageMachineTests
         Assert.True(stage.Apply("home", null).ReturnedHome);
     }
 }
+
+public class ShelfAnchorTests
+{
+    private static readonly ShelfMetrics Metrics = new();
+    private const float View = 1920, Margin = 84;
+
+    private static (float Left, float Right) Ends(ShelfModel shelf)
+    {
+        var anchor = shelf.AnchorX(View, Margin);
+        float Half(int index) => Metrics.CardWidth * shelf.ScaleOf(index) / 2;
+        return (anchor + shelf.OffsetOf(0) - Half(0), anchor + shelf.OffsetOf(shelf.Count - 1) + Half(shelf.Count - 1));
+    }
+
+    [Fact]
+    public void At_the_start_the_row_begins_at_the_left_margin()
+    {
+        var shelf = new ShelfModel(20, Metrics);
+        Assert.Equal(Margin, Ends(shelf).Left, 0.01f);
+        shelf.Move(1);
+        Assert.Equal(Margin, Ends(shelf).Left, 0.01f);
+    }
+
+    [Fact]
+    public void In_the_middle_the_focused_card_is_in_the_middle_of_the_screen()
+    {
+        var shelf = new ShelfModel(20, Metrics);
+        shelf.FocusOn(10);
+        Assert.Equal(View / 2, shelf.AnchorX(View, Margin), 0.01f);
+    }
+
+    [Fact]
+    public void At_the_end_the_row_stops_at_the_right_margin()
+    {
+        var shelf = new ShelfModel(20, Metrics);
+        shelf.FocusOn(19);
+        Assert.Equal(View - Margin, Ends(shelf).Right, 0.01f);
+        shelf.FocusOn(18);
+        Assert.Equal(View - Margin, Ends(shelf).Right, 0.01f);
+    }
+
+    [Fact]
+    public void The_row_never_leaves_a_gap_at_either_end_wherever_the_focus_is()
+    {
+        var shelf = new ShelfModel(20, Metrics);
+        for (var i = 0; i < 20; i++)
+        {
+            shelf.FocusOn(i);
+            var (left, right) = Ends(shelf);
+            Assert.True(left <= Margin + 0.01f, $"gap on the left with focus {i}");
+            Assert.True(right >= View - Margin - 0.01f, $"gap on the right with focus {i}");
+        }
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void A_row_that_fits_on_the_screen_starts_at_the_left(int count)
+    {
+        var shelf = new ShelfModel(count, Metrics);
+        for (var i = 0; i < count; i++)
+        {
+            shelf.FocusOn(i);
+            Assert.Equal(Margin, Ends(shelf).Left, 0.01f);
+        }
+    }
+
+    [Fact]
+    public void An_empty_row_has_its_anchor_in_the_middle() =>
+        Assert.Equal(View / 2, new ShelfModel(0, Metrics).AnchorX(View, Margin));
+}
+
+public class HomeRowTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 6, 1, 12, 0, 0, TimeSpan.Zero);
+
+    private static HomeGame Game(string id, string title, bool installed = true, int minutes = 0, double? daysAgo = null) =>
+        new(id, title, installed, minutes, daysAgo is { } days ? Now.AddDays(-days) : null);
+
+    [Fact]
+    public void Recently_played_games_come_first_then_the_rest_by_name()
+    {
+        var row = HomeRow.Pick(
+        [
+            Game("a", "Zebra"), Game("b", "apple"), Game("c", "Old", daysAgo: 30), Game("d", "New", daysAgo: 1),
+            Game("e", "Not here", installed: false, daysAgo: 0.1),
+        ], 10);
+        Assert.Equal(["d", "c", "b", "a"], row.Select(g => g.Id));
+    }
+
+    [Fact]
+    public void The_row_is_cut_at_the_asked_length_and_keeps_its_order_between_starts()
+    {
+        var library = Enumerable.Range(0, 50).Select(i => Game($"g{i:00}", "Same title")).ToList();
+        var first = HomeRow.Pick(library, 20);
+        library.Reverse();
+        Assert.Equal(20, first.Count);
+        Assert.Equal(first.Select(g => g.Id), HomeRow.Pick(library, 20).Select(g => g.Id));
+    }
+
+    [Theory]
+    [InlineData(0, null, "Not played yet")]
+    [InlineData(45, null, "45 min played")]
+    [InlineData(90, null, "1.5 h played")]
+    [InlineData(6000, null, "100 h played")]
+    [InlineData(0, 0.01, "Last played just now")]
+    [InlineData(0, 0.5, "Last played today")]
+    [InlineData(0, 1.5, "Last played yesterday")]
+    [InlineData(0, 5.0, "Last played 5 days ago")]
+    [InlineData(0, 21.0, "Last played 3 weeks ago")]
+    [InlineData(0, 90.0, "Last played 3 months ago")]
+    [InlineData(0, 800.0, "Last played 2 years ago")]
+    [InlineData(120, 3.0, "2 h played  ·  Last played 3 days ago")]
+    public void The_line_under_the_title_says_how_long_and_when(int minutes, double? daysAgo, string expected) =>
+        Assert.Equal(expected, HomeRow.Describe(Game("x", "X", minutes: minutes, daysAgo: daysAgo), Now));
+
+    [Fact]
+    public void A_clock_that_went_backwards_does_not_produce_nonsense() =>
+        Assert.Equal("Last played today", HomeRow.Describe(Game("x", "X", daysAgo: -2), Now));
+}
+
+public class FrameStatsTests
+{
+    [Fact]
+    public void Frames_on_time_are_not_missed_even_with_timer_jitter()
+    {
+        var stats = new FrameStats(60);
+        for (var i = 0; i < 600; i++) stats.Add(1 / 60.0 + (i % 2 == 0 ? 0.004 : -0.004), 0.2);
+        Assert.Equal(600, stats.Frames);
+        Assert.Equal(0, stats.Missed);
+    }
+
+    [Fact]
+    public void A_long_frame_counts_every_refresh_that_went_by_without_a_picture()
+    {
+        var stats = new FrameStats(60);
+        stats.Add(1 / 60.0, 0.2);
+        stats.Add(2 / 60.0, 12);
+        stats.Add(5 / 60.0, 70);
+        Assert.Equal(1 + 4, stats.Missed);
+        Assert.Equal(70, stats.WorstWorkMs);
+        Assert.Equal(5000 / 60.0, stats.WorstFrameMs, 3);
+    }
+
+    [Fact]
+    public void A_faster_screen_is_held_to_its_own_interval()
+    {
+        var stats = new FrameStats(144);
+        stats.Add(1 / 60.0, 0.2);
+        Assert.Equal(1, stats.Missed);
+    }
+
+    [Fact]
+    public void The_summary_reads_the_same_in_every_language_setting()
+    {
+        var stats = new FrameStats(60);
+        stats.Add(1 / 60.0, 1.5);
+        stats.Reset();
+        stats.Add(1 / 60.0, 0.25);
+        Assert.Equal("1 frames, 0 missed, worst frame 16.7 ms, own work worst 0.25 ms, average 0.250 ms", stats.ToString());
+    }
+}
+
+public class UiEnvironmentTests
+{
+    [Fact]
+    public void The_product_name_comes_from_the_programs_own_name()
+    {
+        Assert.Equal("GameMode", UiEnvironment.ProductOf("GameMode.Ui"));
+        Assert.Equal("Other", UiEnvironment.ProductOf("Other"));
+        Assert.Equal("GameMode.host", UiEnvironment.DefaultPipe("GameMode"));
+    }
+
+    [Fact]
+    public void An_option_needs_a_value_and_another_option_is_not_one()
+    {
+        string[] args = ["--pipe", "P", "--windowed", "--shots", "/tmp/x", "--data"];
+        Assert.Equal("P", UiEnvironment.Option(args, "--pipe"));
+        Assert.Equal("/tmp/x", UiEnvironment.Option(args, "--shots"));
+        Assert.Null(UiEnvironment.Option(args, "--windowed"));
+        Assert.Null(UiEnvironment.Option(args, "--data"));
+        Assert.Null(UiEnvironment.Option(args, "--missing"));
+    }
+}

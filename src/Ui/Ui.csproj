@@ -8,5 +8,6 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Protocol/Protocol.csproj" />
+    <ProjectReference Include="../Ui.Logic/Ui.Logic.csproj" />
   </ItemGroup>
 </Project>

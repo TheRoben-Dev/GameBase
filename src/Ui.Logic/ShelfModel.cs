@@ -47,6 +47,25 @@ public sealed class ShelfModel(int count, ShelfMetrics metrics)
         return (index - Focus) * step + Math.Sign(index - Focus) * room;
     }
 
+    /// <summary>
+    /// Where the focused card's center belongs on a screen of the given width. In the middle of the row that is the
+    /// middle of the screen. Near either end the row stops sliding instead of leaving half the screen empty, and the
+    /// focus walks the last few cards to the edge.
+    /// </summary>
+    /// <param name="margin">Free space kept between the row's ends and the screen's edges.</param>
+    public float AnchorX(float viewWidth, float margin)
+    {
+        if (Count == 0) return viewWidth / 2;
+        var focusHalf = metrics.CardWidth * metrics.FocusScale / 2;
+        var before = Focus == 0 ? focusHalf : metrics.CardWidth / 2 - OffsetOf(0);
+        var after = Focus == Count - 1 ? focusHalf : metrics.CardWidth / 2 + OffsetOf(Count - 1);
+        // The anchor with the row's start at the left margin, and with its end at the right margin.
+        var startPinned = margin + before;
+        var endPinned = viewWidth - margin - after;
+        // A row that fits on the screen as a whole simply starts at the left.
+        return endPinned >= startPinned ? startPinned : Math.Clamp(viewWidth / 2, endPinned, startPinned);
+    }
+
     /// <summary>Cards further away than this from the focus are off screen and need no artwork yet.</summary>
     public bool IsNear(int index, float visibleWidth) => MathF.Abs(OffsetOf(index)) < visibleWidth + metrics.CardWidth;
 }

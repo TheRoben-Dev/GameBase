@@ -1,12 +1,463 @@
+using System.Diagnostics;
+using App.Protocol;
+using App.Ui.Logic;
 using Godot;
 
 namespace App.Ui;
 
-public partial class Main : Node
+/// <summary>
+/// The root of the UI. It owns no session logic: the Host says what state the session is in, and this class turns
+/// that into what is on screen. Input is read once per frame and answered in the same frame.
+/// </summary>
+public partial class Main : Control
 {
+    private const int HomeGames = 20;
+
+    private readonly StageMachine _stage = new();
+    private readonly HostLink _link = new();
+    private readonly NavRepeat _nav = new(), _menuNav = new();
+    private readonly Dictionary<string, bool> _held = [];
+    private readonly Dictionary<string, HomeGame> _library = [];
+    private IReadOnlyList<string> _args = [];
+    private UiSettings _settings = new();
+    private Artwork _art = null!;
+    private Backdrop _backdrop = null!;
+    private Shelf _shelf = null!;
+    private Splash _splash = null!;
+    private Hud _hud = null!;
+    private QuickMenu _menu = null!;
+    private Sounds _sounds = null!;
+    private FrameStats _stats = new(60);
+    private Script? _script;
+    private SessionChanged? _session;
+    private string _product = "";
+    private string? _pendingLaunch, _shownFocus;
+    private double _pendingFor, _inStage, _clock;
+    private bool _sim, _idle, _confirmLeave, _lastWasPad, _enterSent, _libraryAsked, _quitting, _noEnter;
+    private int _padDevice = -1, _frames;
+
+    private const double SlowFrameMs = 8;
+    private readonly List<(string Name, double Ms)> _marks = [];
+    private long _markAt;
+
+    private void Mark(string name)
+    {
+        var now = Stopwatch.GetTimestamp();
+        _marks.Add((name, Stopwatch.GetElapsedTime(_markAt, now).TotalMilliseconds));
+        _markAt = now;
+    }
+
+    public Stage Stage => _stage.Stage;
+    public Shelf Shelf => _shelf;
+    public Artwork Art => _art;
+    public FrameStats Stats => _stats;
+    public bool Sim => _sim;
+    public bool SplashSettled => _splash.Settled;
+    public HostLink Link => _link;
+
     public override void _Ready()
     {
-        GD.Print($"ui ready, protocol {App.Protocol.ProtocolInfo.Version}");
-        if (OS.GetCmdlineUserArgs().Contains("--quit")) GetTree().Quit();
+        _args = OS.GetCmdlineUserArgs();
+        _product = UiEnvironment.ProductOf(typeof(Main).Assembly.GetName().Name ?? "");
+        var data = UiEnvironment.Option(_args, "--data") ?? UiEnvironment.DataFolder(_product);
+        _settings = UiSettings.Load(Path.Combine(data, "ui.json"));
+        if (_args.Contains("--reduced-motion")) _settings = _settings with { ReducedMotion = true };
+        if (UiEnvironment.Option(_args, "--text-scale") is { } textScale) _settings = UiSettings.Parse($$"""{ "textScale": {{textScale}} }""") with { ReducedMotion = _settings.ReducedMotion };
+        _noEnter = _args.Contains("--no-enter");
+
+        var window = GetWindow();
+        if (UiEnvironment.Option(_args, "--windowed") is { } size || _args.Contains("--windowed"))
+        {
+            var parts = (UiEnvironment.Option(_args, "--windowed") ?? "1280x720").Split('x');
+            window.Mode = Window.ModeEnum.Windowed;
+            if (parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h)) window.Size = new(w, h);
+        }
+        window.Title = _product;
+        var screen = DisplayServer.WindowGetCurrentScreen();
+        window.ContentScaleFactor = LayoutScale.For(DisplayServer.ScreenGetSize(screen).Y, DisplayServer.ScreenGetDpi(screen), _settings);
+        var refresh = DisplayServer.ScreenGetRefreshRate(screen);
+        _stats = new(refresh > 1 ? refresh : 60);
+
+        Styles.Apply(_settings);
+        // Images for about two screens of covers and a few large ones. More cores paint a cold row sooner.
+        _art = new(budgetBytes: 256L << 20, workers: Math.Clamp(System.Environment.ProcessorCount / 2, 1, 4));
+        AddChild(_backdrop = new());
+        AddChild(_shelf = new(_art));
+        // The focused card is raised above its neighbours, so everything that covers the row is raised further.
+        AddChild(_splash = new(_art) { ZIndex = 2 });
+        AddChild(_hud = new() { ZIndex = 3 });
+        AddChild(_menu = new() { ZIndex = 4 });
+        AddChild(_sounds = new() { Volume = _settings.UiVolume });
+        _hud.SetWordmark(_product);
+
+        _link.Ready += OnReady;
+        _link.Message += OnMessage;
+        _link.Gone += reason => Leave($"host gone: {reason}");
+        var pipe = UiEnvironment.Option(_args, "--pipe") ?? UiEnvironment.DefaultPipe(_product);
+        _link.Connect(pipe, DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle), TimeSpan.FromSeconds(15));
+
+        if (UiEnvironment.Option(_args, "--script") is { } script)
+            _script = new(this, script, UiEnvironment.Option(_args, "--shots"));
+        GD.Print($"ui ready, protocol {ProtocolInfo.Version}");
     }
+
+    private void OnReady(Welcome welcome)
+    {
+        // --real-idle is for tests: it makes the UI behave on the simulator as it does behind a real game.
+        _sim = welcome.Platform == "simulator" && !_args.Contains("--real-idle");
+        if (_sim) _hud.SetWordmark($"{_product}  ·  simulator");
+        RequestLibrary();
+    }
+
+    private void RequestLibrary()
+    {
+        _libraryAsked = true;
+        _link.Send(new GetLibrary(), reply =>
+        {
+            if (reply is not LibraryData data) return;
+            _library.Clear();
+            foreach (var g in data.Games) _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed);
+            _shelf.SetGames(HomeRow.Pick(_library.Values, HomeGames));
+            if (_stage.Stage == Stage.Home) _shelf.Appear();
+        });
+    }
+
+    private void OnMessage(HostMessage message)
+    {
+        if (message is SessionChanged session) OnSession(session);
+    }
+
+    private void OnSession(SessionChanged session)
+    {
+        var before = _session;
+        _session = session;
+        var change = _stage.Apply(session.State, session.GameId);
+        if (change.Changed) _inStage = 0;
+        switch (change.To)
+        {
+            case Stage.Home:
+                if (change.From == Stage.Starting) _shelf.Appear();
+                if (change.ReturnedHome)
+                {
+                    _pendingLaunch = null;
+                    _splash.Return();
+                    Play(UiSound.Return);
+                    if (session.Error is "launch-failed") _hud.Toast("The game could not be started.");
+                    else if (session.Error is "game-ended-early") _hud.Toast("The game closed right after it started.");
+                }
+                break;
+            case Stage.Launching:
+            case Stage.InGame:
+            case Stage.QuickMenu:
+                _pendingLaunch = null;
+                _confirmLeave = false;
+                if (change.GameId is { } id && (!_splash.Up || _splash.GameId != id))
+                {
+                    // The session got here without this UI's launch motion, for example after the UI was restarted.
+                    if (change.From is Stage.Starting) _splash.Show(id, TitleOf(id));
+                    else _splash.Begin(id, TitleOf(id));
+                }
+                if (change.Changed && change.To == Stage.QuickMenu) { _menu.Reset(); Play(UiSound.MenuOpen); }
+                if (change is { Changed: true, From: Stage.QuickMenu, To: Stage.InGame }) Play(UiSound.MenuClose);
+                break;
+            case Stage.Leaving:
+                if (session.State == "desktop") Leave("session ended");
+                break;
+        }
+        if (before?.Notices.Contains("launcher-window") != true && session.Notices.Contains("launcher-window")) Play(UiSound.MenuOpen);
+    }
+
+    private string TitleOf(string gameId) => _library.TryGetValue(gameId, out var game) ? game.Title : "";
+
+    private void Leave(string why)
+    {
+        if (_quitting) return;
+        _quitting = true;
+        SetIdle(false);
+        GD.Print($"leaving: {why}; {_stats}");
+        _link.Dispose();
+        GetTree().Quit();
+    }
+
+    public override void _Input(InputEvent e)
+    {
+        // Which device spoke last decides the button names in the hints, and which controller gets the haptics.
+        if (e is InputEventJoypadButton || e is InputEventJoypadMotion { AxisValue: > 0.5f or < -0.5f }) (_lastWasPad, _padDevice) = (true, e.Device);
+        else if (e is InputEventKey) _lastWasPad = false;
+    }
+
+    public override void _Process(double delta)
+    {
+        var started = Stopwatch.GetTimestamp();
+        _marks.Clear();
+        _markAt = started;
+        var dt = (float)Math.Min(delta, 0.1);
+        _frames++;
+        _clock += delta;
+        _inStage += delta;
+        _link.Pump();
+        if (_quitting) return;
+        if (_args.Contains("--quit") && _frames > 3) { Leave("asked to quit"); return; }
+
+        // The Host closes Explorer the moment a session begins, so it is only asked once our window is really showing.
+        if (!_enterSent && !_noEnter && _frames > 2 && _libraryAsked && _session is { State: "desktop" })
+        {
+            _enterSent = true;
+            _link.Send(new EnterSession(), failed: reason => Leave($"could not enter: {reason}"));
+        }
+
+        var stage = _stage.Stage;
+        if (_script is null) ReadInput(dt, stage);
+        else
+        {
+            _script.Step(delta);
+            // Saving a picture takes a second. That is the script's time, not the UI's.
+            _markAt = started = Stopwatch.GetTimestamp();
+        }
+
+        if (_pendingLaunch is not null && (_pendingFor += delta) > 5)
+        {
+            // The Host accepted nothing in all that time. Put the home screen back and say so.
+            _pendingLaunch = null;
+            _splash.Return();
+            _hud.Toast("The game could not be started.");
+        }
+
+        // While a real game has the screen, this window is behind it and draws nothing at all.
+        SetIdle(stage == Stage.InGame && _inStage > 1.0 && _splash.Settled);
+        if (_idle && !_sim) return;
+
+        var view = GetViewportRect().Size;
+        var pixelsPerUnit = view.Y > 0 ? GetWindow().Size.Y / view.Y : 1;
+        _shelf.PixelsPerUnit = _splash.PixelsPerUnit = pixelsPerUnit;
+        Mark("input");
+        _art.Pump(key => _splash.Wants(key) ? 0 : _shelf.Priority(key), key => _splash.Wants(key) || _shelf.InUse(key));
+        Mark("art");
+
+        var reduced = _settings.ReducedMotion;
+        var launching = _pendingLaunch is not null || stage == Stage.Launching;
+        var covered = _splash.Up;
+        _shelf.HideFocused = _splash.Active && !reduced;
+        _shelf.Away = reduced ? 0 : _splash.Progress;
+        _backdrop.Dim = stage == Stage.QuickMenu ? 1 : 0;
+        if (_shelf.Focused is { } focused && focused.Id != _shownFocus)
+        {
+            _shownFocus = focused.Id;
+            _backdrop.SetPalette(CoverDesign.For(focused.Id).Palette);
+        }
+        UpdateText(stage, launching);
+        // The home screen's text waits until the returning picture is nearly back in its card.
+        _hud.HomeShown = !covered && _splash.Progress < 0.3f && stage is Stage.Home or Stage.Starting && _shelf.Count > 0 ? 1 : 0;
+        _hud.SplashShown = covered && stage != Stage.QuickMenu ? 1 : 0;
+        _hud.Busy = launching;
+        _menu.Open = stage == Stage.QuickMenu;
+
+        Mark("text");
+        _backdrop.Step(dt, reduced);
+        Mark("backdrop");
+        _shelf.Step(dt, view, reduced);
+        Mark("shelf");
+        _splash.Step(dt, view, _shelf.FocusCenter, _shelf.FocusSize, reduced);
+        Mark("splash");
+        var metrics = new ShelfMetrics();
+        _hud.Step(dt, view, view.Y * Shelf.RowHeight + metrics.CardHeight * metrics.FocusScale / 2 - metrics.FocusLift, _shelf.FocusCenter.X - _shelf.FocusSize.X / 2);
+        _menu.Step(dt, view, reduced);
+        Mark("hud");
+
+        var work = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        // A frame's own work should stay far below a millisecond. One that does not says where the time went.
+        if (work > SlowFrameMs) GD.Print($"slow frame {_frames}: {work:0.0} ms ({string.Join(", ", _marks.Select(m => $"{m.Name} {m.Ms:0.0}"))})");
+        _stats.Add(delta, work);
+    }
+
+    private void UpdateText(Stage stage, bool launching)
+    {
+        var pad = _lastWasPad;
+        string a = pad ? "A" : "Enter", b = pad ? "B" : "Esc", x = "X", y = "Y", menuKey = pad ? "Start" : "Tab";
+        if (_confirmLeave)
+        {
+            _hud.SetFocus("Leave to the desktop?", "Everything is put back the way it was.");
+            _hud.SetHints((a, "Leave"), (b, "Stay"));
+        }
+        else if (_shelf.Focused is { } game)
+        {
+            _hud.SetFocus(game.Title, HomeRow.Describe(game, DateTimeOffset.Now));
+            _hud.SetHints((a, "Start"), (b, "Leave"));
+        }
+
+        if (_splash.GameId is not { } id) return;
+        var session = _session;
+        var title = TitleOf(id);
+        if (stage is Stage.InGame or Stage.QuickMenu)
+        {
+            _hud.SetSplash(title, _sim ? "This is where the game would be. Nothing real is running in the simulator." : "");
+            _hud.SetSplashHints(_sim ? [(menuKey, "Quick menu")] : []);
+            var note = session?.Notices.Contains("game-elevated") == true ? "Runs as administrator, so it can't be fully managed." : "Paused in the background? That is up to the game.";
+            _menu.SetContent(title, note, ["Back to the game", "Close the game"]);
+        }
+        else if (launching)
+        {
+            var attention = session?.Attention.FirstOrDefault();
+            if (session?.Notices.Contains("launcher-window") == true)
+            {
+                _hud.SetSplash(title, session.Notices.Contains("pointer")
+                    ? "The game's launcher is waiting for you. The left stick moves the pointer, A clicks."
+                    : "The game's launcher is waiting for you.");
+                _hud.SetSplashHints();
+            }
+            else if (session?.LaunchTimedOut == true)
+            {
+                _hud.SetSplash(title, "This is taking longer than usual.");
+                _hud.SetSplashHints((a, "Keep waiting"), (x, "Show its windows"), (b, "Cancel"));
+            }
+            else if (attention is not null)
+            {
+                _hud.SetSplash(title, $"A window may need you: {attention.Title}");
+                _hud.SetSplashHints((y, "Show it"));
+            }
+            else
+            {
+                _hud.SetSplash(title, "Starting");
+                _hud.SetSplashHints();
+            }
+        }
+    }
+
+    // ----- input -----
+
+    private bool Edge(string name, bool down)
+    {
+        var was = _held.GetValueOrDefault(name);
+        _held[name] = down;
+        return down && !was;
+    }
+
+    private bool Button(JoyButton button, Key key) =>
+        Godot.Input.IsKeyPressed(key) || (_padDevice >= 0 && Godot.Input.IsJoyButtonPressed(_padDevice, button));
+
+    private void ReadInput(float dt, Stage stage)
+    {
+        // XInput reaches programs in the background too. This window acts only when it has focus, and never while
+        // the Host uses the controller as a mouse on another window.
+        var mine = (_script is not null || DisplayServer.WindowIsFocused()) && _session?.Notices.Contains("pointer") != true;
+        var horizontal = mine ? (Godot.Input.IsActionPressed("ui_right") ? 1 : 0) - (Godot.Input.IsActionPressed("ui_left") ? 1 : 0) : 0;
+        var vertical = mine ? (Godot.Input.IsActionPressed("ui_down") ? 1 : 0) - (Godot.Input.IsActionPressed("ui_up") ? 1 : 0) : 0;
+        var accept = Edge("accept", mine && Godot.Input.IsActionPressed("ui_accept"));
+        var cancel = Edge("cancel", mine && Godot.Input.IsActionPressed("ui_cancel"));
+        var x = Edge("x", mine && Button(JoyButton.X, Key.X));
+        var y = Edge("y", mine && Button(JoyButton.Y, Key.Y));
+        var menu = Edge("menu", mine && Button(JoyButton.Start, Key.Tab));
+        Act(dt, stage, horizontal, vertical, accept, cancel, x, y, menu);
+    }
+
+    /// <summary>One frame of input, already reduced to what was asked. The scripted run enters here as well.</summary>
+    public void Act(float dt, Stage stage, int horizontal, int vertical, bool accept = false, bool cancel = false, bool x = false, bool y = false, bool menu = false)
+    {
+        var busy = _pendingLaunch is not null || _splash.Active;
+        if (stage == Stage.Home && !busy)
+        {
+            var steps = _nav.Update(_confirmLeave ? 0 : horizontal, dt);
+            for (var i = 0; i < steps; i++)
+            {
+                if (_shelf.Move(horizontal)) { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); }
+                else { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); break; }
+            }
+            if (accept && _confirmLeave)
+            {
+                _confirmLeave = false;
+                Play(UiSound.Back);
+                _link.Send(new ExitSession());
+            }
+            else if (accept) Launch();
+            else if (cancel)
+            {
+                _confirmLeave = !_confirmLeave;
+                Play(_confirmLeave ? UiSound.MenuOpen : UiSound.Back);
+            }
+            return;
+        }
+        _nav.Reset();
+
+        if (stage == Stage.Launching)
+        {
+            if (_session?.LaunchTimedOut == true)
+            {
+                if (accept) Choose("keepWaiting");
+                else if (x) Choose("showWindows");
+                else if (cancel) Choose("cancel");
+            }
+            else if (y && _session?.Attention.FirstOrDefault() is { } item) _link.Send(new ResolveAttention(item.Id, true));
+        }
+        else if (stage == Stage.InGame)
+        {
+            // On a real PC the Host's own inputs open the menu. In the simulator this key stands in for them.
+            if (menu && _sim) _link.Send(new SimControl(null, "menu"));
+        }
+        else if (stage == Stage.QuickMenu)
+        {
+            var steps = _menuNav.Update(vertical, dt);
+            for (var i = 0; i < steps; i++) Play(_menu.Move(vertical) ? UiSound.Move : UiSound.Edge);
+            if (cancel || (menu && _sim) || (accept && _menu.Selected == 0)) _link.Send(new ReturnToGame());
+            else if (accept) { Play(UiSound.Back); _link.Send(new CloseGame(false)); }
+        }
+    }
+
+    private void Choose(string choice)
+    {
+        Play(choice == "cancel" ? UiSound.Back : UiSound.Move);
+        _link.Send(new ChooseLaunch(choice));
+    }
+
+    private void Launch()
+    {
+        if (_shelf.Focused is not { } game) return;
+        // The motion starts in this frame, not when the Host answers. If the Host says no, it simply turns around.
+        (_pendingLaunch, _pendingFor) = (game.Id, 0);
+        _splash.Begin(game.Id, game.Title);
+        Play(UiSound.Launch);
+        Rumble(0.25f, 0.55f, 0.22f);
+        _link.Send(new LaunchGame(game.Id), failed: _ =>
+        {
+            if (_pendingLaunch != game.Id) return;
+            _pendingLaunch = null;
+            _splash.Return();
+            _hud.Toast("The game could not be started.");
+        });
+    }
+
+    private void Play(UiSound sound)
+    {
+        var started = Stopwatch.GetTimestamp();
+        _sounds.Play(sound);
+        var ms = Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        if (ms > 5) GD.Print($"slow sound {sound}: {ms:0.0} ms");
+    }
+
+    private void Rumble(float weak, float strong, float seconds)
+    {
+        if (_settings.Haptics && _lastWasPad && _padDevice >= 0) Godot.Input.StartJoyVibration(_padDevice, weak, strong, seconds);
+    }
+
+    /// <summary>
+    /// While a game runs: no rendering, a slow main loop, and only the images that the way back needs. The last
+    /// frame stays in the window, so the moment the game is gone the picture is already there.
+    /// </summary>
+    private void SetIdle(bool idle)
+    {
+        if (idle == _idle) return;
+        _idle = idle;
+        // Twenty looks a second for news from the Host are plenty, and each one costs next to nothing.
+        OS.LowProcessorUsageMode = idle;
+        OS.LowProcessorUsageModeSleepUsec = idle ? 50_000 : 6900;
+        Engine.PhysicsTicksPerSecond = idle ? 1 : 60;
+        if (!_sim) RenderingServer.RenderLoopEnabled = !idle;
+        if (idle)
+        {
+            GD.Print($"idle: {_stats}");
+            _art.Release(key => _splash.Wants(key) || _shelf.InUse(key));
+        }
+        else _stats.Reset();
+    }
+
+    public void SaveShot(string path) => GetViewport().GetTexture()?.GetImage()?.SavePng(path);
 }

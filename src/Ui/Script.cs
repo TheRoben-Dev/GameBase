@@ -1,0 +1,224 @@
+using App.Protocol;
+using App.Ui.Logic;
+using Godot;
+
+namespace App.Ui;
+
+/// <summary>
+/// Drives the UI by itself and saves pictures along the way: `--script tour --shots FOLDER`. This is how the UI is
+/// checked without a person at the controls, on any system that can open a window.
+/// </summary>
+public sealed class Script
+{
+    private readonly Main _main;
+    private readonly string? _shots;
+    private readonly Queue<(Func<bool> When, Action Do)> _steps = new();
+    private double _wait;
+    private int _direction, _vertical;
+    private bool _accept, _cancel, _menu;
+    private readonly bool _fast;
+
+    public Script(Main main, string name, string? shots)
+    {
+        (_main, _shots) = (main, shots);
+        _fast = Engine.GetFramesPerSecond() >= 0 && OS.GetCmdlineArgs().Contains("--fixed-fps");
+        if (_fast) RenderingServer.RenderLoopEnabled = false;
+        if (shots is not null) Directory.CreateDirectory(shots);
+        switch (name)
+        {
+            case "tour": Tour(); break;
+            case "launcher": Launcher(); break;
+            case "scroll": Scroll(); break;
+            case "idle": Idle(); break;
+            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle."); break;
+        }
+    }
+
+    private void When(Func<bool> condition, Action action) => _steps.Enqueue((condition, action));
+    private void Pause(double seconds) => _steps.Enqueue((() => true, () => _wait = seconds));
+    private void Do(Action action) => _steps.Enqueue((() => true, action));
+
+    // A machine without a graphics card draws every frame in software, which takes far longer than the frame
+    // should last. So nothing is drawn while the script waits, and drawing is switched on for a few frames before
+    // each picture. This needs --fixed-fps 60, which makes every frame one sixtieth of a second of UI time whether
+    // it was drawn or not. Remove it if the UI ever gets effects that only advance on drawn frames.
+    private void Shot(string name)
+    {
+        Do(() => RenderingServer.RenderLoopEnabled = true);
+        Pause(4 / 60.0);
+        Do(() =>
+        {
+            if (_shots is not null) _main.SaveShot(Path.Combine(_shots, name + ".png"));
+            GD.Print($"shot {name}: stage {_main.Stage}, {_main.Stats}");
+            RenderingServer.RenderLoopEnabled = !_fast;
+        });
+    }
+
+    private bool HomeReady() => _main.Stage == Stage.Home && _main.Shelf.Count > 0 && _main.Art.Pending == 0;
+
+    private void Tour()
+    {
+        When(HomeReady, () => { });
+        Pause(1.6);
+        Shot("01-home");
+        Do(() => _direction = 1);
+        Pause(0.05);
+        Do(() => _direction = 0);
+        Shot("02-move-begins");
+        Pause(0.7);
+        Shot("03-moved");
+        Do(() => _direction = 1);
+        Pause(0.9);
+        Shot("04-fast-scroll");
+        Pause(1.6);
+        Do(() => _direction = 0);
+        Shot("05-end-of-row");
+        Do(() => _direction = -1);
+        Pause(0.75);
+        Do(() => _direction = 0);
+        Pause(1.0);
+        Shot("06-settled");
+        Do(() => _accept = true);
+        Pause(0.10);
+        Shot("07-launch-begins");
+        Pause(0.12);
+        Shot("08-launch-midway");
+        Pause(0.25);
+        Shot("09-launch-late");
+        When(() => _main.Stage == Stage.InGame, () => { });
+        Pause(1.0);
+        Shot("10-splash-in-game");
+        Do(() => _menu = true);
+        When(() => _main.Stage == Stage.QuickMenu, () => { });
+        Pause(0.7);
+        Shot("11-quick-menu");
+        Do(() => _vertical = 1);
+        Pause(0.05);
+        Do(() => _vertical = 0);
+        Pause(0.5);
+        Shot("12-quick-menu-second");
+        Do(() => _accept = true);
+        When(() => _main.Stage == Stage.Home, () => { });
+        Pause(0.16);
+        Shot("13-return-midway");
+        Pause(1.4);
+        Shot("14-home-again");
+        Do(() => _cancel = true);
+        Pause(0.6);
+        Shot("15-leave-question");
+        Do(() => _accept = true);
+    }
+
+    private void Launcher()
+    {
+        When(HomeReady, () => _main.Link.Send(new SimControl("launcher-click")));
+        Pause(0.8);
+        Do(() => _accept = true);
+        Pause(2.0);
+        Shot("01-starting");
+        Pause(2.6);
+        Shot("02-launcher-waits");
+        When(() => _main.Stage == Stage.InGame, () => { });
+        Pause(1.0);
+        Shot("03-in-game");
+        Do(() => _menu = true);
+        When(() => _main.Stage == Stage.QuickMenu, () => { });
+        Do(() => _vertical = 1);
+        Pause(0.05);
+        Do(() => _vertical = 0);
+        Pause(0.3);
+        Do(() => _accept = true);
+        When(() => _main.Stage == Stage.Home, () => { });
+        Pause(1.2);
+        Do(() => _cancel = true);
+        Pause(0.3);
+        Do(() => _accept = true);
+    }
+
+    /// <summary>Runs along the whole row and back as fast as a held direction goes, starting with nothing in memory.</summary>
+    private void Scroll()
+    {
+        When(() => _main.Stage == Stage.Home && _main.Shelf.Count > 0, () => _direction = 1);
+        Pause(3.0);
+        Do(() => _direction = -1);
+        Pause(3.0);
+        Do(() => _direction = 0);
+        Pause(1.0);
+        Shot("scroll-done");
+        Do(() => _cancel = true);
+        Pause(0.3);
+        Do(() => _accept = true);
+    }
+
+    /// <summary>
+    /// Measures what the UI costs while a game has the screen. Run with --real-idle and without --fixed-fps, so that
+    /// the UI behaves and is timed as it would behind a real game.
+    /// </summary>
+    private void Idle()
+    {
+        var process = System.Diagnostics.Process.GetCurrentProcess();
+        var cpu = TimeSpan.Zero;
+        var clock = new System.Diagnostics.Stopwatch();
+        Dictionary<string, long>? threads = null;
+        When(HomeReady, () => { });
+        Pause(1.0);
+        Do(() => _accept = true);
+        When(() => _main.Stage == Stage.InGame, () => { });
+        Pause(3.0);
+        Do(() =>
+        {
+            process.Refresh();
+            cpu = process.TotalProcessorTime;
+            clock.Restart();
+            threads = Threads();
+            GD.Print($"idle check begins: rendering {(RenderingServer.RenderLoopEnabled ? "ON" : "off")}, images in memory {_main.Art.UsedBytes / 1048576.0:0.0} MB");
+        });
+        Pause(6.0);
+        Do(() =>
+        {
+            process.Refresh();
+            var used = (process.TotalProcessorTime - cpu).TotalMilliseconds;
+            GD.Print(FormattableString.Invariant($"idle check: {used:0} ms of processor time in {clock.ElapsedMilliseconds} ms, {used / clock.ElapsedMilliseconds * 100:0.00}% of one core"));
+            if (threads is not null) GD.Print("  by thread: " + string.Join(", ", (Threads() ?? []).Select(t => (t.Key, Ticks: t.Value - threads.GetValueOrDefault(t.Key))).Where(t => t.Ticks > 0).OrderByDescending(t => t.Ticks).Take(8).Select(t => $"{t.Key} {t.Ticks * 10} ms")));
+            _main.Link.Send(new CloseGame(false));
+        });
+        When(() => _main.Stage == Stage.Home, () => { });
+        Pause(0.1);
+        Do(() => GD.Print($"back home: rendering {(RenderingServer.RenderLoopEnabled ? "on" : "OFF")}"));
+        Pause(1.5);
+        Shot("idle-home-again");
+        Do(() => _cancel = true);
+        Pause(0.3);
+        Do(() => _accept = true);
+    }
+
+    /// <summary>Processor time per thread, where the system offers it (Linux). It says who is busy when the UI should be asleep.</summary>
+    private static Dictionary<string, long>? Threads()
+    {
+        if (!Directory.Exists("/proc/self/task")) return null;
+        var result = new Dictionary<string, long>();
+        foreach (var task in Directory.GetDirectories("/proc/self/task"))
+        {
+            try
+            {
+                var stat = File.ReadAllText(Path.Combine(task, "stat"));
+                var fields = stat[(stat.LastIndexOf(')') + 2)..].Split(' ');
+                result[$"{File.ReadAllText(Path.Combine(task, "comm")).Trim()}#{Path.GetFileName(task)}"] = long.Parse(fields[11]) + long.Parse(fields[12]);
+            }
+            catch (Exception e) when (e is IOException or FormatException or IndexOutOfRangeException) { }
+        }
+        return result;
+    }
+
+    public void Step(double delta)
+    {
+        _wait -= delta;
+        while (_wait <= 0 && _steps.Count > 0 && _steps.Peek().When())
+        {
+            _steps.Dequeue().Do();
+            if (_accept || _cancel || _menu) break;
+        }
+        _main.Act((float)Math.Min(delta, 0.1), _main.Stage, _direction, _vertical, _accept, _cancel, menu: _menu);
+        (_accept, _cancel, _menu) = (false, false, false);
+    }
+}

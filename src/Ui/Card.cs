@@ -1,0 +1,123 @@
+using App.Ui.Logic;
+using Godot;
+
+namespace App.Ui;
+
+/// <summary>
+/// One game on screen: a quad drawn by the card shader, plus the game's name on covers that are painted and
+/// carry none. The shelf and the splash decide where it is and how it looks; this class only passes that on.
+/// </summary>
+public partial class Card : Node2D
+{
+    public const float Margin = 60;
+    public const float Radius = 14;
+
+    private static Texture2D? _pixel;
+    private static Shader? _shader;
+
+    private readonly Sprite2D _quad = new();
+    private readonly ShaderMaterial _material = new();
+    private readonly Label _title = new();
+    private readonly Dictionary<string, float> _sent = [];
+    private Vector2 _size;
+
+    public string? GameId { get; private set; }
+    public bool HasArt { get; private set; }
+    public bool HasHero { get; private set; }
+
+    public Card()
+    {
+        _pixel ??= MakePixel();
+        _shader ??= GD.Load<Shader>("res://shaders/card.gdshader");
+        _material.Shader = _shader;
+        _material.SetShaderParameter("margin", Margin);
+        _quad.Texture = _pixel;
+        _quad.Material = _material;
+        AddChild(_quad);
+
+        _title.LabelSettings = Styles.CardTitle;
+        _title.HorizontalAlignment = HorizontalAlignment.Left;
+        _title.VerticalAlignment = VerticalAlignment.Bottom;
+        _title.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _title.MaxLinesVisible = 3;
+        _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
+        _title.MouseFilter = Control.MouseFilterEnum.Ignore;
+        AddChild(_title);
+    }
+
+    private static ImageTexture MakePixel()
+    {
+        using var image = Image.CreateEmpty(1, 1, false, Image.Format.Rgba8);
+        image.Fill(Colors.White);
+        return ImageTexture.CreateFromImage(image);
+    }
+
+    public void Bind(string gameId, string title)
+    {
+        GameId = gameId;
+        var palette = CoverDesign.For(gameId).Palette;
+        _material.SetShaderParameter("c_deep", Styles.Vec(palette.Deep));
+        _material.SetShaderParameter("c_primary", Styles.Vec(palette.Primary));
+        _material.SetShaderParameter("c_secondary", Styles.Vec(palette.Secondary));
+        _material.SetShaderParameter("c_accent", Styles.Vec(palette.Accent));
+        _title.Text = title;
+        SetArt(null);
+        SetHero(null);
+    }
+
+    public void SetArt(Texture2D? texture)
+    {
+        HasArt = texture is not null;
+        _material.SetShaderParameter("art", texture ?? _pixel!);
+        if (texture is not null) _material.SetShaderParameter("art_aspect", (float)texture.GetWidth() / texture.GetHeight());
+    }
+
+    public void SetHero(Texture2D? texture)
+    {
+        HasHero = texture is not null;
+        _material.SetShaderParameter("hero", texture ?? _pixel!);
+        if (texture is not null) _material.SetShaderParameter("hero_aspect", (float)texture.GetWidth() / texture.GetHeight());
+    }
+
+    /// <param name="center">Center of the card, in the parent's units.</param>
+    /// <param name="size">Size of the card itself, without the room for shadow and glow around it.</param>
+    /// <param name="titleScale">The card's scale compared to a card at rest, which the title follows.</param>
+    public void Place(Vector2 center, Vector2 size, float titleScale)
+    {
+        Position = center;
+        if (size != _size)
+        {
+            _size = size;
+            var quad = size + new Vector2(Margin, Margin) * 2;
+            _quad.Scale = quad;
+            _material.SetShaderParameter("quad_size", quad);
+        }
+        const float pad = 16;
+        var room = new Vector2(size.X / titleScale - pad * 2, size.Y / titleScale * 0.5f);
+        _title.Size = room;
+        _title.Scale = new(titleScale, titleScale);
+        _title.Position = new Vector2(-size.X / 2 + pad * titleScale, size.Y / 2 - (room.Y + pad) * titleScale);
+    }
+
+    public void Look(float focus, float shade, float loaded, float heroMix, float radius, float opacity, float shadow, float titleAlpha)
+    {
+        Send("focus", focus);
+        Send("shade", shade);
+        Send("loaded", loaded);
+        Send("hero_mix", heroMix);
+        Send("radius", radius);
+        Send("opacity", opacity);
+        Send("shadow", shadow);
+        var alpha = Mathf.Clamp(titleAlpha * opacity, 0, 1);
+        if (!Mathf.IsEqualApprox(_title.Modulate.A, alpha)) _title.Modulate = new(1, 1, 1, alpha);
+        _title.Visible = alpha > 0.01f;
+    }
+
+    /// <summary>Uniforms are only sent when they change. Most cards rest most of the time.</summary>
+    private void Send(string name, float value)
+    {
+        if (_sent.TryGetValue(name, out var last) && Mathf.Abs(last - value) < 0.0005f) return;
+        _sent[name] = value;
+        _material.SetShaderParameter(name, value);
+    }
+}

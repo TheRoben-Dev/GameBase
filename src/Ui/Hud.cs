@@ -1,0 +1,196 @@
+using Godot;
+
+namespace App.Ui;
+
+/// <summary>
+/// All text on screen: the focused game's name, the clock, the button hints, and what the splash and the quick
+/// menu have to say. Groups fade as a whole, on springs, so text never pops.
+/// </summary>
+public partial class Hud : Control
+{
+    private readonly Label _wordmark = Text(Styles.Wordmark), _clock = Text(Styles.Small);
+    private readonly Label _title = Text(Styles.Title), _meta = Text(Styles.Meta);
+    private readonly Label _splashTitle = Text(Styles.SplashTitle), _splashStatus = Text(Styles.Body);
+    private readonly Label _toast = Text(Styles.Body);
+    private readonly ColorRect _pulse = new() { Color = new(1, 1, 1, 0.9f), MouseFilter = MouseFilterEnum.Ignore };
+    private readonly ColorRect _veil = new() { MouseFilter = MouseFilterEnum.Ignore };
+    private readonly Control _home = Group(), _splash = Group();
+    private readonly HBoxContainer _hints = new() { MouseFilter = MouseFilterEnum.Ignore };
+    private readonly HBoxContainer _splashHints = new() { MouseFilter = MouseFilterEnum.Ignore };
+    private App.Ui.Logic.Spring _homeAlpha, _splashAlpha, _titleIn, _toastAlpha;
+    private string _hintKey = "", _splashHintKey = "";
+    private double _toastLeft, _time;
+    private int _minute = -1, _warmFrames = 4;
+    private Control? _warm = new() { MouseFilter = MouseFilterEnum.Ignore, Modulate = new(1, 1, 1, 0.01f) };
+
+    /// <summary>1 while the home screen is what the user looks at.</summary>
+    public float HomeShown { get; set; }
+    /// <summary>1 while the splash text is up.</summary>
+    public float SplashShown { get; set; }
+    /// <summary>The line under the splash title breathes while this is on, to say that something is happening.</summary>
+    public bool Busy { get; set; }
+
+    public Hud()
+    {
+        MouseFilter = MouseFilterEnum.Ignore;
+        SetAnchorsPreset(LayoutPreset.FullRect);
+        var veil = new ShaderMaterial { Shader = GD.Load<Shader>("res://shaders/veil.gdshader") };
+        veil.SetShaderParameter("strength", 0.72f);
+        veil.SetShaderParameter("top", 0.35f);
+        _veil.Material = veil;
+
+        AddChild(_home);
+        _home.AddChild(_wordmark);
+        _home.AddChild(_clock);
+        _home.AddChild(_title);
+        _home.AddChild(_meta);
+        _home.AddChild(_hints);
+        AddChild(_splash);
+        _splash.AddChild(_veil);
+        _splash.AddChild(_splashTitle);
+        _splash.AddChild(_splashStatus);
+        _splash.AddChild(_pulse);
+        _splash.AddChild(_splashHints);
+        AddChild(_toast);
+        _toast.HorizontalAlignment = HorizontalAlignment.Center;
+        _clock.HorizontalAlignment = HorizontalAlignment.Right;
+        _splashStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _hints.AddThemeConstantOverride("separation", 14);
+        _splashHints.AddThemeConstantOverride("separation", 14);
+        _home.Modulate = _splash.Modulate = _toast.Modulate = Colors.Transparent;
+
+        // The first time a letter is drawn at a new size, it has to be made, and the first use of a shader compiles
+        // it. Both cost a frame. So every style is drawn once, all but invisible, in the first frames, when nothing
+        // moves yet. Later nothing is new, and the launch can start without a stumble.
+        AddChild(_warm);
+        var y = 0f;
+        foreach (var style in new[] { Styles.CardTitle, Styles.Title, Styles.Meta, Styles.Small, Styles.Wordmark, Styles.Hint, Styles.Glyph, Styles.SplashTitle, Styles.Body })
+        {
+            _warm.AddChild(new Label
+            {
+                LabelSettings = style, MouseFilter = MouseFilterEnum.Ignore, Position = new(0, y),
+                Text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 .,:;!?'\"-·&()/+",
+            });
+            y += 70;
+        }
+    }
+
+    private static Label Text(LabelSettings settings) => new() { LabelSettings = settings, MouseFilter = MouseFilterEnum.Ignore };
+
+    private static Control Group()
+    {
+        var group = new Control { MouseFilter = MouseFilterEnum.Ignore };
+        group.SetAnchorsPreset(LayoutPreset.FullRect);
+        return group;
+    }
+
+    public void SetWordmark(string text) => _wordmark.Text = text.ToUpperInvariant();
+
+    /// <summary>The focused game changed. The new name is there at once and settles in with a short rise.</summary>
+    public void SetFocus(string title, string meta)
+    {
+        if (_title.Text == title && _meta.Text == meta) return;
+        (_title.Text, _meta.Text) = (title, meta);
+        _titleIn.SnapTo(0.35f);
+    }
+
+    public void SetSplash(string title, string status)
+    {
+        _splashTitle.Text = title;
+        _splashStatus.Text = status;
+    }
+
+    public void Toast(string text, double seconds = 4)
+    {
+        _toast.Text = text;
+        _toastLeft = seconds;
+    }
+
+    /// <summary>Hints are pairs of a button name and what it does. They are only rebuilt when they change.</summary>
+    public void SetHints(params (string Button, string Does)[] hints) => Fill(_hints, ref _hintKey, hints);
+    public void SetSplashHints(params (string Button, string Does)[] hints) => Fill(_splashHints, ref _splashHintKey, hints);
+
+    private static void Fill(HBoxContainer row, ref string current, (string Button, string Does)[] hints)
+    {
+        var key = string.Join("|", hints.Select(h => h.Button + "=" + h.Does));
+        if (key == current) return;
+        current = key;
+        foreach (var child in row.GetChildren()) child.QueueFree();
+        foreach (var (button, does) in hints)
+        {
+            var cap = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+            var box = new StyleBoxFlat { BgColor = new(1, 1, 1, 0.88f) };
+            box.SetCornerRadiusAll(15);
+            box.ContentMarginLeft = box.ContentMarginRight = button.Length == 1 ? 10 : 12;
+            box.ContentMarginTop = box.ContentMarginBottom = 3;
+            cap.AddThemeStyleboxOverride("panel", box);
+            cap.AddChild(new Label { Text = button, LabelSettings = Styles.Glyph, MouseFilter = MouseFilterEnum.Ignore });
+            row.AddChild(cap);
+            row.AddChild(new Label { Text = does, LabelSettings = Styles.Hint, MouseFilter = MouseFilterEnum.Ignore });
+            row.AddChild(new Control { CustomMinimumSize = new(22, 0), MouseFilter = MouseFilterEnum.Ignore });
+        }
+    }
+
+    /// <param name="focusLeft">Left edge of the focused card. The game's name stands under it.</param>
+    public void Step(float dt, Vector2 view, float shelfBottom, float focusLeft)
+    {
+        _time += dt;
+        var fade = new App.Ui.Logic.SpringTuning(4f, 1f);
+        var home = Mathf.Clamp(_homeAlpha.Step(HomeShown, dt, fade), 0, 1);
+        var splash = Mathf.Clamp(_splashAlpha.Step(SplashShown, dt, fade), 0, 1);
+        var rise = _titleIn.Step(1, dt, App.Ui.Logic.SpringTuning.Snappy);
+        _home.Modulate = new(1, 1, 1, home);
+        _home.Visible = home > 0.004f;
+        _splash.Modulate = new(1, 1, 1, splash);
+        _splash.Visible = splash > 0.004f;
+        if (_warm is not null)
+        {
+            (_splash.Visible, _splash.Modulate) = (true, new(1, 1, 1, Mathf.Max(splash, 0.01f)));
+            if (--_warmFrames < 0)
+            {
+                _warm.QueueFree();
+                _warm = null;
+            }
+        }
+
+        var now = DateTime.Now;
+        if (now.Minute != _minute)
+        {
+            _minute = now.Minute;
+            _clock.Text = now.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        const float edge = 84;
+        _wordmark.Position = new(edge, 58);
+        _clock.Size = new(300, 0);
+        _clock.Position = new(view.X - edge - 300, 54);
+
+        var titleY = shelfBottom + 40;
+        var titleX = Mathf.Clamp(focusLeft, edge, Mathf.Max(edge, view.X - edge - 720));
+        _title.Position = new(titleX, titleY + (1 - rise) * 14);
+        _title.Modulate = new(1, 1, 1, Mathf.Clamp(rise * 1.6f - 0.4f, 0, 1));
+        _meta.Position = new(titleX + 2, titleY + 64 * Styles.TextScale + (1 - rise) * 8);
+        _meta.Modulate = _title.Modulate;
+        _hints.Position = new(edge, view.Y - 86);
+
+        _veil.Position = new(0, view.Y * 0.4f);
+        _veil.Size = new(view.X, view.Y * 0.6f);
+        var left = edge + 12;
+        _splashStatus.Size = new(Mathf.Min(view.X - 2 * left, 980), 0);
+        _splashStatus.Position = new(left, view.Y - 208);
+        _splashTitle.Position = new(left, view.Y - 208 - 96 * Styles.TextScale);
+        _splashHints.Position = new(left, view.Y - 86);
+        // A line that breathes says "working" without the nervousness of a spinner.
+        var breath = Busy ? 0.5f + 0.5f * Mathf.Sin((float)_time * 2.4f) : 0;
+        _pulse.Position = new(left, view.Y - 228);
+        _pulse.Size = new(Busy ? 120 + 160 * breath : 0, 3);
+        _pulse.Modulate = new(1, 1, 1, 0.35f + 0.55f * breath);
+
+        _toastLeft -= dt;
+        var toast = Mathf.Clamp(_toastAlpha.Step(_toastLeft > 0 ? 1 : 0, dt, fade), 0, 1);
+        _toast.Modulate = new(1, 1, 1, toast);
+        _toast.Visible = toast > 0.004f;
+        _toast.Size = new(view.X - 2 * edge, 0);
+        _toast.Position = new(edge, 120);
+    }
+}
