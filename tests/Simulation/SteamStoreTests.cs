@@ -108,7 +108,7 @@ public sealed class SteamStoreTests : IDisposable
         Assert.Equal(["steam://rungameid/620"], _rig.World.SteamReceived);
         Assert.Equal((620u, game.InstallDir), (session.SteamAppId, session.InstallDirs.Single()));
 
-        _rig.Engine.StartGame(game, _ => Task.FromResult(session));
+        _rig.Start(game, session);
         _rig.Run(3000);
         Assert.Equal((SessionState.InGame, "620"), (_rig.View.State, _rig.FrontProcess));
         _rig.Engine.CloseGame(force: false);
