@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- Everything about the UI that needs no engine: motion, navigation, layout, cache policy, sound synthesis.
+         Kept apart from the Godot project so that it is tested like any other code. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>App.Ui.Logic</RootNamespace>
+    <AssemblyName>App.Ui.Logic</AssemblyName>
+  </PropertyGroup>
+</Project>

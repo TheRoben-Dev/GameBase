@@ -6,6 +6,8 @@
     <Project Path="src/Platform.Sim/Platform.Sim.csproj" />
     <Project Path="src/Platform.Windows/Platform.Windows.csproj" />
     <Project Path="src/Protocol/Protocol.csproj" />
+    <Project Path="src/Ui.Logic/Ui.Logic.csproj" />
+    <Project Path="src/Ui/Ui.csproj" />
     <Project Path="src/Watchdog/Watchdog.csproj" />
   </Folder>
   <Folder Name="/tests/">
