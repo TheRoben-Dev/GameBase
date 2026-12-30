@@ -37,3 +37,9 @@ jobs:
       - name: Windows integration tests
         if: success() || failure()
         run: dotnet test --project tests/Windows.Integration --no-build --output Detailed
+        env:
+          FOCUS_REPORT: ${{ runner.temp }}\focus-report.txt
+      - name: Focus method report
+        if: success() || failure()
+        shell: bash
+        run: cat "$RUNNER_TEMP/focus-report.txt" || true

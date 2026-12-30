@@ -4,7 +4,7 @@ Milestones run in order. Each ends with passing tests, updated docs and a commit
 
 | # | Milestone | Status |
 |---|---|---|
-| 1 | **Foundation:** repo, protocol, interfaces, simulator host, Windows CI, dummy apps | In progress |
+| 1 | **Foundation:** repo, protocol, interfaces, simulator host, Windows CI, dummy apps | Done |
 | 2 | **Safety:** snapshot, Watchdog, Explorer handling, safe mode, restore command | |
 | 3 | **Focus system:** guard, classifier, game tracking, input hooks, replay tests | |
 | 4 | **UI vertical slice:** home, sound, haptics, launch transition against the simulator | |
