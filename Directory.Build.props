@@ -4,6 +4,8 @@
     <ProductName>GameMode</ProductName>
     <Product>$(ProductName)</Product>
     <Version>0.1.0</Version>
+    <!-- Lets the packaging test build the same code as a second, higher version, to update to. -->
+    <Version Condition="'$(GAMEMODE_BUILD_VERSION)' != ''">$(GAMEMODE_BUILD_VERSION)</Version>
     <!-- The GitHub repository whose releases an installed copy updates from, and only when the user agreed to that. -->
     <UpdateSource>https://github.com/TheRoben-Dev/GameBase</UpdateSource>
     <LangVersion>latest</LangVersion>

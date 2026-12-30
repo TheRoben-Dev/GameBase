@@ -18,7 +18,8 @@ public sealed record UiCommand(string Program, IReadOnlyList<string> Arguments)
         string[] candidates =
         [
             Path.Combine(hostFolder, "ui", name + ".exe"), Path.Combine(hostFolder, name + ".exe"),
-            // macOS: the program inside the application bundle.
+            // macOS: the program inside the application bundle, which Godot names after the product.
+            Path.Combine(hostFolder, "ui", product + ".app", "Contents", "MacOS", product),
             Path.Combine(hostFolder, "ui", name + ".app", "Contents", "MacOS", name),
             Path.Combine(hostFolder, "ui", name + ".x86_64"), Path.Combine(hostFolder, "ui", name + ".arm64"), Path.Combine(hostFolder, "ui", name),
         ];

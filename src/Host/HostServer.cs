@@ -219,7 +219,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 
-    private static UpdatesChanged ToMessage(Core.Updates.UpdateStatus s) => new(Camel(s.Choice), s.Current, s.Available, s.Ready);
+    private static UpdatesChanged ToMessage(Core.Updates.UpdateStatus s) => new(Camel(s.Choice), s.Current, s.Available, s.Ready, s.Problem);
 
     private void BroadcastSignal(Core.Input.InputSignal signal) => Send(new InputSignaled(Camel(signal)));
 

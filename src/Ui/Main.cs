@@ -58,6 +58,19 @@ public partial class Main : Control
     public bool SplashSettled => _splash.Settled;
     public HostLink Link => _link;
     public UpdatesChanged? Updates => _updates;
+    public IReadOnlyList<string> Args => _args;
+    public bool LibraryLoaded => _libraryLoaded;
+    public bool AskingUpdates => _askUpdates;
+
+    /// <summary>For a script that got stuck: leave the session if there is one, and end with an error code.</summary>
+    public void GiveUp()
+    {
+        if (_session is { State: not "desktop" } && !_link.Lost) _link.Send(new ExitSession());
+        SetIdle(false);
+        _quitting = true;
+        _link.Dispose();
+        GetTree().Quit(1);
+    }
 
     public override void _Ready()
     {

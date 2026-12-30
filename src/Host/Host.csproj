@@ -5,6 +5,10 @@
     <TargetFrameworks>net10.0;$(WindowsTfm)</TargetFrameworks>
     <RootNamespace>App.Host</RootNamespace>
     <AssemblyName>$(ProductName).Host</AssemblyName>
+    <ApplicationIcon>../../assets/icon.ico</ApplicationIcon>
+    <!-- The installed Host is started from the Start menu and must not open a console window. Started from a
+         terminal it still prints there (see UserNotice.UseParentConsole). tools/package.sh sets this. -->
+    <OutputType Condition="'$(InstalledBuild)' == 'true'">WinExe</OutputType>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Core/Core.csproj" />

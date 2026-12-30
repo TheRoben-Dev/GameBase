@@ -65,11 +65,14 @@ public sealed class FeatureFlags
     public static readonly FlagDefinition UpdateCheck = new("update.check", "ask",
         "Look for a newer version when the program starts. 'ask' means the user has not chosen yet, and nothing is looked up.", "ask", "on", "off");
 
+    public static readonly FlagDefinition UpdateSource = new("update.source", "",
+        "Where new versions come from: the address of a GitHub repository, or a folder. Empty means the place this build was made for.");
+
     public static IReadOnlyList<FlagDefinition> All { get; } =
         [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
          TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode,
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
-         SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, UpdateCheck];
+         SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, UpdateCheck, UpdateSource];
 
     private readonly Dictionary<string, string> _values;
 

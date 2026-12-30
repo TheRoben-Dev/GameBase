@@ -1,0 +1,193 @@
+<#
+Installs the program on this PC the way a user would, uses it, updates it and removes it again, and fails
+loudly at the first thing that is not as it should be. Made for a throwaway Windows runner in CI: it really
+installs into the current user's folders and really removes the program's data at the end.
+
+  -Packages   folder with release\<product>.App-win-Setup.exe (made by tools/package.sh)
+  -Feed       folder with a release list and packages of a HIGHER version, to update to
+  -Shots      folder for the screenshots the UI takes on the way
+#>
+param([Parameter(Mandatory)] [string] $Packages, [Parameter(Mandatory)] [string] $Feed, [Parameter(Mandatory)] [string] $Shots)
+$ErrorActionPreference = 'Stop'
+Set-StrictMode -Version Latest
+
+$props = Get-Content (Join-Path $PSScriptRoot '..\Directory.Build.props') -Raw
+$product = [regex]::Match($props, '<ProductName>(.*?)</ProductName>').Groups[1].Value
+$version = [regex]::Match($props, '<Version>([0-9][^<]*)</Version>').Groups[1].Value
+$root = Join-Path $env:LOCALAPPDATA "$product.App"
+$data = Join-Path $env:LOCALAPPDATA $product
+$roaming = Join-Path $env:APPDATA $product
+$program = Join-Path $root "current\$product.Host.exe"
+$shortcut = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$product.lnk"
+$uninstallKey = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$product.App"
+$Shots = (New-Item -ItemType Directory -Force $Shots).FullName
+
+function Say([string] $text) {
+    Write-Host $text
+    if ($env:CI_REPORT) { Add-Content -Path $env:CI_REPORT -Value $text }
+}
+function Check([bool] $condition, [string] $what) {
+    if (-not $condition) { ShowLogs; throw "NOT as expected: $what" }
+    Write-Host "  ok: $what"
+}
+function ShowLogs {
+    $logs = Join-Path $data 'logs'
+    if (-not (Test-Path $logs)) { return }
+    Get-ChildItem $logs -Filter '*host*.jsonl' | Sort-Object LastWriteTime | Select-Object -Last 2 | ForEach-Object {
+        Write-Host "---- $($_.Name)"
+        Get-Content $_.FullName | Select-Object -Last 60 | Write-Host
+    }
+}
+# Runs the installed Host and waits for it. It has no console, so its output goes to files.
+function RunHost([string[]] $arguments, [int] $seconds = 120) {
+    $out = Join-Path $env:TEMP ("gm-out-" + [guid]::NewGuid().ToString('N') + ".txt")
+    $quoted = $arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
+    $parameters = @{ FilePath = $program; PassThru = $true; RedirectStandardOutput = $out; RedirectStandardError = "$out.err" }
+    if ($quoted) { $parameters.ArgumentList = $quoted }
+    $process = Start-Process @parameters
+    $null = $process.Handle  # without this, PowerShell forgets the exit code
+    if (-not $process.WaitForExit($seconds * 1000)) {
+        Get-Process | Where-Object { $_.ProcessName -like "$product.*" } | Stop-Process -Force
+        ShowLogs
+        throw "The Host was still running after $seconds s: $arguments"
+    }
+    $text = ((Get-Content $out -Raw -ErrorAction SilentlyContinue) + (Get-Content "$out.err" -Raw -ErrorAction SilentlyContinue))
+    return [pscustomobject]@{ Code = $process.ExitCode; Text = "$text".Trim() }
+}
+# While an update is being installed the program may be missing for a moment. That is not an error here.
+function InstalledVersion { try { if (Test-Path $program) { (RunHost @('--version') 30).Text } else { '' } } catch { '' } }
+function Running { @(Get-Process | Where-Object { $_.ProcessName -like "$product.*" }) }
+function WaitUntil([scriptblock] $condition, [int] $seconds) {
+    $until = (Get-Date).AddSeconds($seconds)
+    while ((Get-Date) -lt $until) { if (& $condition) { return $true }; Start-Sleep -Milliseconds 500 }
+    return [bool](& $condition)
+}
+function LastLog { Get-ChildItem (Join-Path $data 'logs') -Filter '*host*.jsonl' | Sort-Object LastWriteTime | Select-Object -Last 1 | Get-Content -Raw }
+function UiArgs([string] $script, [string] $folder, [string[]] $more = @()) {
+    $list = @('--fixed-fps', '60', '--', '--script', $script, '--shots', (Join-Path $Shots $folder)) + $more
+    return $list | ForEach-Object { '--ui-arg'; $_ }
+}
+function Pictures([string] $folder) { @(Get-ChildItem (Join-Path $Shots $folder) -Filter '*.png' -ErrorAction SilentlyContinue | Where-Object Length -gt 10000) }
+function SetFlags([hashtable] $flags) {
+    New-Item -ItemType Directory -Force $data | Out-Null
+    @{ flags = $flags } | ConvertTo-Json | Set-Content -Path (Join-Path $data 'config.json') -Encoding utf8
+}
+
+# ---------------------------------------------------------------- install
+$setup = Get-ChildItem (Join-Path $Packages 'release') -Filter '*-Setup.exe' | Select-Object -First 1
+Check ($null -ne $setup) "an installer was built"
+Check (-not (Test-Path $root)) "nothing is installed before the test"
+Write-Host "Installing $($setup.Name) ($([math]::Round($setup.Length / 1MB)) MB)"
+$started = Get-Date
+$install = Start-Process $setup.FullName -ArgumentList '--silent' -PassThru
+$null = $install.Handle
+Check ($install.WaitForExit(300000)) "the installer finished within five minutes"
+Check ($install.ExitCode -eq 0) "the installer ended without an error (code $($install.ExitCode))"
+Check (Test-Path $program) "the Host is at $program"
+Check (Test-Path (Join-Path $root "current\$product.Watchdog.exe")) "the Watchdog is installed next to it"
+Check (Test-Path (Join-Path $root "current\ui\$product.Ui.exe")) "the UI is installed in its folder"
+Check (Test-Path $shortcut) "there is a Start menu entry"
+Check (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) "$product.lnk"))) "there is no desktop icon"
+Check (Test-Path $uninstallKey) "Windows lists the program under installed apps"
+Say "Installer: silent install took $([math]::Round(((Get-Date) - $started).TotalSeconds)) s; program, Watchdog, UI, Start menu entry and uninstall entry are there"
+
+# The installer starts the program when it is done. If it did so here, ask that copy to leave.
+if (WaitUntil { (Running).Count -gt 0 } 12) {
+    Say "Installer: started the program after installing (processes: $((Running | ForEach-Object ProcessName | Sort-Object -Unique) -join ', '))"
+    Start-Sleep -Seconds 8
+    $leave = RunHost @('--leave') 60
+    Write-Host "  --leave said: $($leave.Text)"
+    Check (WaitUntil { (Running).Count -eq 0 } 40) "the copy the installer started has ended"
+} else {
+    Say "Installer: did not start the program after a silent install"
+}
+
+# ---------------------------------------------------------------- the installed program by itself
+$shown = RunHost @('--version')
+Check ($shown.Text -eq "$product $version") "--version prints '$product $version' (printed: '$($shown.Text)')"
+
+$selfTest = RunHost @('--self-test', '--with-explorer') 180
+Write-Host $selfTest.Text
+Check ($selfTest.Code -eq 0) "the installed copy passes its self-test, including closing and restoring Explorer with the installed Watchdog"
+Say "Installed copy: self-test passed, with Explorer closed and restored once by the installed Watchdog"
+
+# ---------------------------------------------------------------- first start, as from the Start menu
+$first = RunHost (UiArgs 'preview' 'first-start') 240
+Write-Host $first.Text
+Check ($first.Code -eq 0) "a start with the real UI ends cleanly after the script leaves (code $($first.Code))"
+$log = LastLog
+Check ($log -match '"ui\.started"') "the Host started the installed UI"
+Check ($log -match '"session\.unguarded".*"safe-mode"') "the session ran in safe mode, the preview's default"
+Check ($log -notmatch '"ui\.ended-early"') "the UI did not end before its time"
+Check ((Pictures 'first-start').Count -ge 3) "the UI drew and saved its pictures ($((Pictures 'first-start').Count))"
+$config = Get-Content (Join-Path $data 'config.json') -Raw
+Check ($config -match '"update\.check":\s*"off"') "the answer 'no' to the update question was saved"
+Check ($log -notmatch '"update\.(found|none|check-failed)"') "nothing was looked up before or after that answer"
+Say "Installed copy: started its UI on this runner, entered and left a safe-mode session, saved $((Pictures 'first-start').Count) screenshots; the update question was answered 'no' and nothing was looked up"
+
+# ---------------------------------------------------------------- the demo
+$demo = RunHost (@('--demo') + (UiArgs 'tour' 'demo')) 300
+Write-Host $demo.Text
+Check ($demo.Code -eq 0) "the demo runs its whole tour and ends cleanly (code $($demo.Code))"
+Check ((Pictures 'demo').Count -ge 15) "the tour saved all its pictures ($((Pictures 'demo').Count))"
+Say "Installed copy: the demo ran the whole tour with $((Pictures 'demo').Count) screenshots"
+
+# ---------------------------------------------------------------- an update that was tampered with
+$newer = (Get-Content (Join-Path $Feed 'releases.win.json') -Raw | ConvertFrom-Json).Assets | Sort-Object { [version]$_.Version } | Select-Object -Last 1
+Check ([version]$newer.Version -gt [version]$version) "the test feed offers a newer version ($($newer.Version))"
+$bad = Join-Path $env:TEMP 'gm-feed-tampered'
+Remove-Item $bad -Recurse -Force -ErrorAction SilentlyContinue
+Copy-Item $Feed $bad -Recurse
+Get-ChildItem $bad -Filter '*.nupkg' | ForEach-Object {
+    # Same size, different content: what a damaged or replaced download looks like.
+    $stream = [IO.File]::Open($_.FullName, 'Open', 'ReadWrite')
+    $stream.Position = [long]($stream.Length / 2)
+    $stream.Write([byte[]](1..64), 0, 64)
+    $stream.Dispose()
+}
+SetFlags @{ 'update.check' = 'on'; 'update.source' = $bad }
+$tampered = RunHost (UiArgs 'preview' 'tampered-update' @('--wait-update')) 300
+Write-Host $tampered.Text
+Check ($tampered.Code -eq 0) "the program still starts and leaves normally (code $($tampered.Code))"
+$log = LastLog
+Check ($log -match '"update\.found"') "the newer version was found in the tampered feed"
+Check ($log -match '"update\.download-failed"') "the tampered package was refused"
+Check ($log -notmatch '"update\.ready"') "it was never marked ready"
+Start-Sleep -Seconds 15
+Check ((RunHost @('--version')).Text -eq "$product $version") "the installed version is still $version"
+Say "Update: a package whose content does not match its checksum was refused, and version $version stayed installed"
+
+# ---------------------------------------------------------------- a good update
+SetFlags @{ 'update.check' = 'on'; 'update.source' = (Resolve-Path $Feed).Path }
+$update = RunHost (UiArgs 'preview' 'update' @('--wait-update')) 300
+Write-Host $update.Text
+Check ($update.Code -eq 0) "the program leaves normally with an update waiting (code $($update.Code))"
+$log = LastLog
+Check ($log -match '"update\.ready"') "the newer version was downloaded and checked"
+Check ($log -match '"host\.update-handed-over"') "it was handed over for installation only when the Host ended"
+$wanted = "$product $($newer.Version)"
+$started = Get-Date
+Start-Sleep -Seconds 5
+Check (WaitUntil { (Running).Count -eq 0 -and (InstalledVersion) -eq $wanted } 120) "after leaving, the installed version is $($newer.Version) (it says: '$(InstalledVersion)')"
+Check (Test-Path $shortcut) "the Start menu entry is still there"
+Check ((Get-Content (Join-Path $data 'config.json') -Raw) -match 'update\.check') "the user's settings survived the update"
+Check ((Running).Count -eq 0) "the update did not start the program again"
+Say "Update: version $($newer.Version) was found, downloaded, checked and installed after the Host ended ($([math]::Round(((Get-Date) - $started).TotalSeconds)) s after leaving); settings kept, program not restarted"
+$again = RunHost (UiArgs 'preview' 'after-update') 240
+Check ($again.Code -eq 0) "the updated version starts its UI and leaves cleanly (code $($again.Code))"
+
+# ---------------------------------------------------------------- uninstall
+$quiet = (Get-ItemProperty $uninstallKey).QuietUninstallString
+Check (-not [string]::IsNullOrWhiteSpace($quiet)) "Windows knows how to uninstall it quietly"
+Write-Host "Uninstalling with: $quiet"
+cmd /c $quiet
+Check (WaitUntil { -not (Test-Path $root) } 120) "the program folder is gone"
+Check (-not (Test-Path $shortcut)) "the Start menu entry is gone"
+Check (-not (Test-Path $uninstallKey)) "Windows no longer lists the program"
+if (Test-Path $data) { Get-ChildItem $data -Recurse -Force | ForEach-Object { Write-Host "  left behind: $($_.FullName)" } }
+Check (-not (Test-Path $data)) "the data folder with settings and logs is gone"
+if (Test-Path $roaming) { Get-ChildItem $roaming -Recurse -Force | ForEach-Object { Write-Host "  left behind: $($_.FullName)" } }
+Check (-not (Test-Path $roaming)) "the UI's own folder is gone"
+Check ((Running).Count -eq 0) "none of its processes is running"
+Check (@(Get-Process explorer -ErrorAction SilentlyContinue).Count -gt 0) "Explorer is running"
+Say "Uninstall: program folder, Start menu entry, uninstall entry, settings, logs and the UI's folder are all gone; Explorer is running"

@@ -31,8 +31,10 @@ const string Usage = """
                      started or changed.
       --ui PROGRAM   Start this program as the UI, and start it again if it ends during a session. Without this
                      option the Host starts the UI that was installed next to it, if there is one.
-                     Add --ui-arg VALUE, once per value, for arguments that come before the Host's own.
+                     Add --ui-arg VALUE, once per value, for arguments that come before the Host's own. That
+                     also works for the installed UI.
       --no-ui        Start no UI. One can be started by hand.
+      --leave        Ask the running copy to leave its session and put the desktop back, then exit.
       --pipe NAME    Use another pipe name.
       --version      Print the version.
     """;
@@ -52,6 +54,27 @@ var pipeName = Option("--pipe") ?? AppInfo.PipeName(demo ? "demo" : "host");
 var sessionId = Guid.NewGuid().ToString("N")[..12];
 using var log = JsonLog.ToFile(paths.Logs, "host", sessionId);
 var flags = FeatureFlags.Load(paths.Config, w => log.Warn("config", ("message", w)));
+
+if (args.Contains("--leave"))
+{
+    try
+    {
+        using var patience = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var gone = new TaskCompletionSource();
+        await using var running = await HostClient.ConnectAsync(pipeName, "cli", 0, TimeSpan.FromSeconds(2), patience.Token,
+            message => { if (message is SessionChanged { State: "desktop" }) gone.TrySetResult(); });
+        running.Disconnected += _ => gone.TrySetResult();
+        await running.SendAsync(new ExitSession(), patience.Token);
+        await gone.Task.WaitAsync(patience.Token);
+        Console.WriteLine("The session has ended.");
+        return 0;
+    }
+    catch (Exception e) when (e is TimeoutException or IOException or OperationCanceledException or ProtocolException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"No running {AppInfo.Name} answered. If the desktop is missing, use --restore.");
+        return 1;
+    }
+}
 
 if (Option("--replay") is { } timelineFile)
 {
@@ -170,7 +193,7 @@ Func<Hello, (WindowHandle, int)>? mapUi = world is null ? null : _ =>
 };
 
 var uiCommand = Option("--ui") is { } uiProgram ? new UiCommand(uiProgram, Options("--ui-arg"))
-    : args.Contains("--no-ui") ? null : UiCommand.Installed(AppContext.BaseDirectory, AppInfo.Name);
+    : args.Contains("--no-ui") ? null : UiCommand.Installed(AppContext.BaseDirectory, AppInfo.Name) is { } installedUi ? installedUi with { Arguments = Options("--ui-arg") } : null;
 if (demo && uiCommand is null)
 {
     Console.Error.WriteLine("The demo needs the UI. Name its program with --ui.");
@@ -179,7 +202,8 @@ if (demo && uiCommand is null)
 
 // Only an installed copy updates itself, and only after the user said yes. --sim-update lets the simulator
 // pretend, so the UI's side of it can be seen anywhere.
-IUpdateBackend updateBackend = world is null ? HostPlatform.Updates(AppInfo.UpdateSource, log)
+var updateSource = flags.Get(FeatureFlags.UpdateSource) is { Length: > 0 } chosen ? chosen : AppInfo.UpdateSource;
+IUpdateBackend updateBackend = world is null ? HostPlatform.Updates(updateSource, log)
     : args.Contains("--sim-update") ? new SimUpdates(AppInfo.Version, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3)) : new NoUpdates(AppInfo.Version);
 var updateChoice = world is null ? flags.Get(FeatureFlags.UpdateCheck) : "ask";
 var updater = new Updater(updateBackend,
@@ -240,7 +264,7 @@ await uiTask;
 if (Volatile.Read(ref demoAsked))
 {
     // The desktop is back. The demo starts as its own program, with the same UI this Host was using.
-    string[] demoArgs = ["--demo", .. Option("--ui") is { } named ? new[] { "--ui", named }.Concat(Options("--ui-arg").SelectMany(a => new[] { "--ui-arg", a })) : []];
+    string[] demoArgs = ["--demo", .. Option("--ui") is { } named ? ["--ui", named] : Array.Empty<string>(), .. Options("--ui-arg").SelectMany(a => new[] { "--ui-arg", a })];
     try
     {
         var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };

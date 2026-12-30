@@ -17,6 +17,8 @@ public sealed class Script
     private int _direction, _vertical;
     private bool _accept, _cancel, _menu;
     private readonly bool _fast;
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(150);
 
     public Script(Main main, string name, string? shots)
     {
@@ -32,7 +34,8 @@ public sealed class Script
             case "idle": Idle(); break;
             case "updates": Updates(); break;
             case "empty": Empty(); break;
-            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty."); break;
+            case "preview": Preview(); break;
+            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview."); break;
         }
     }
 
@@ -140,6 +143,37 @@ public sealed class Script
         Shot("02-opening-demo");
     }
 
+    /// <summary>
+    /// For an installed copy on a real PC, as the installation test runs it: look at the first screen, answer the
+    /// update question as told (--answer-updates yes, otherwise no), wait for a version to be ready if told
+    /// (--wait-update), and leave.
+    /// </summary>
+    private void Preview()
+    {
+        var yes = UiEnvironment.Option(_main.Args, "--answer-updates") == "yes";
+        When(() => _main.Stage == Stage.Home && _main.LibraryLoaded, () => { });
+        Pause(1.5);
+        Shot("01-first-screen");
+        Do(() =>
+        {
+            GD.Print($"preview: games {_main.Shelf.Count}, asking about updates {_main.AskingUpdates}, updates {_main.Updates?.Choice ?? "not offered"}");
+            if (_main.AskingUpdates) (_accept, _cancel) = (yes, !yes);
+        });
+        Pause(1.0);
+        Shot("02-after-the-question");
+        if (_main.Args.Contains("--wait-update"))
+        {
+            When(() => _main.Updates is { Ready: true } or { Problem: not null },
+                () => GD.Print($"preview: version {_main.Updates?.Available ?? "none"}, ready {_main.Updates?.Ready}, problem {_main.Updates?.Problem ?? "none"}"));
+            Pause(1.0);
+            Shot("03-update-ready");
+        }
+        Do(() => _cancel = true);
+        Pause(0.6);
+        Shot("04-leave-question");
+        Do(() => _accept = true);
+    }
+
     private void Launcher()
     {
         When(HomeReady, () => _main.Link.Send(new SimControl("launcher-click")));
@@ -243,6 +277,14 @@ public sealed class Script
 
     public void Step(double delta)
     {
+        // A step that never comes true must not leave a test waiting forever. This is real time, not UI time.
+        if (_steps.Count > 0 && _clock.Elapsed > Patience)
+        {
+            GD.PrintErr($"The script gave up after {Patience.TotalSeconds:0} s with {_steps.Count} steps left, in stage {_main.Stage}.");
+            _steps.Clear();
+            _main.GiveUp();
+            return;
+        }
         _wait -= delta;
         while (_wait <= 0 && _steps.Count > 0 && _steps.Peek().When())
         {

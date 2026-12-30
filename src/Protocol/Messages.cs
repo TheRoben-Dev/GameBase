@@ -98,7 +98,8 @@ public sealed record DiagnosticsEntryDto(string Name, long Bytes, string Contain
 /// <param name="Choice">ask, on or off.</param>
 /// <param name="Available">A newer version that was found, or null.</param>
 /// <param name="Ready">It is downloaded and checked, and installs when the program ends.</param>
-public sealed record UpdatesChanged(string Choice, string Current, string? Available, bool Ready) : HostMessage;
+/// <param name="Problem">Why the last look came to nothing: check-failed, download-failed or not-newer. Null when all is well.</param>
+public sealed record UpdatesChanged(string Choice, string Current, string? Available, bool Ready, string? Problem = null) : HostMessage;
 public sealed record AttentionDto(string Id, string Process, string Title, string Reason);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
