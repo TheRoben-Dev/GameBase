@@ -29,6 +29,8 @@ The last line opens the UI on a simulated Windows with 240 made-up games. `tools
 | Folder | Contents |
 |---|---|
 | `src/Core` | OS-independent logic: session engine, focus rules, game tracking, flags, logs |
+| `src/Stores/Steam` | Steam: its files, its Web API with the user's own key, its pictures, its `steam://` links |
+| `src/Library` | One library over all stores, remembered in SQLite, refreshed in the background |
 | `src/Protocol` | Messages and transport between UI and Host |
 | `src/Host` | The host process. It also starts the UI and keeps it running |
 | `src/Ui` | The UI, a Godot 4 project in C#. No Windows calls and no store logic |

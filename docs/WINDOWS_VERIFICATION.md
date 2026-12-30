@@ -324,7 +324,61 @@ Code:        tools/package.sh
 
 ## Stores
 
-No entries yet. Steam follows in milestone 5.
+Everything Steam was built against a stand-in Steam folder written in Steam's own file formats, and against a stand-in web server. No part of it has met a real Steam client.
+
+### WV-040: The Steam library shows up, with the right games
+Status:      UNVERIFIED-LIVE (reading Steam's file formats is VERIFIED-LOCAL against files written to the documented formats, not against files a real client wrote)
+Risk:        High
+Steps:       1. With Steam installed and games in at least two library folders, start GameBase. 2. Compare the home row with Steam's "Installed" list. 3. Play a game in Steam, come back, look at its playtime and position.
+Expected:    1. Installed games appear within a second or two, with no key and no network. 2. No game is missing; no tool (Proton, redistributables, Steam Linux Runtime) is shown. 3. Playtime and "last played" follow, and the game moves to the front
+Assumption:  `HKCU\Software\Valve\Steam\SteamPath` names the folder; `libraryfolders.vdf`, `appmanifest_*.acf`, `loginusers.vdf` and `localconfig.vdf` look as documented
+If it fails: Export diagnostics (they hold the log lines `steam.*` and `library.*`, no key). Say which games are missing or extra. Hide a tool with `steam.hiddenApps`
+Code:        src/Stores/Steam/SteamFiles.cs, src/Stores/Steam/Vdf.cs, src/Platform.Windows/SmallServices.cs (SteamRuntime)
+
+### WV-041: A Steam game starts from GameBase, and the session follows it
+Status:      UNVERIFIED-LIVE (the launch through a stand-in client is VERIFIED-LOCAL)
+Risk:        High
+Steps:       1. In safe mode, start an installed Steam game from the home row. 2. Do the same in the full session (`--full`), where Explorer is closed. 3. Do it once with Steam closed beforehand. 4. Try a game with its own launcher.
+Expected:    The game comes to the front behind the launch screen, and the quick menu and the way back work. With Steam closed, Steam starts without its window and the game follows. The log says `steam.link` with `method=exe` and `accepted=True`
+Assumption:  `steam.exe steam://rungameid/<id>` reaches a running client and starts one that is not running; the game's process runs from the folder its manifest names
+If it fails: Set `steam.linkMethod` to `shell` and try again; say which of the four cases failed. The way out always works (RECOVERY.md)
+Code:        src/Stores/Steam/SteamStore.cs (LaunchAsync, Open), src/Platform.Windows/SmallServices.cs (SteamRuntime.Open)
+
+### WV-042: Steam starts quietly when a session begins
+Status:      UNVERIFIED-LIVE
+Risk:        Medium
+Steps:       1. Close Steam completely. 2. Start GameBase and wait 20 seconds on the home screen.
+Expected:    Steam is running (tray icon after leaving, or Task Manager) and never showed a window over the UI. With Steam set to ask for a password or a code, its sign-in window comes to the front instead, and can be used
+Assumption:  `steam.exe -silent` starts the client without its main window
+If it fails: Set `steam.startSilently` to `off` and start Steam yourself before GameBase. Say what appeared
+Code:        src/Stores/Steam/SteamStore.cs (EnsureClient)
+
+### WV-043: A download shows on the home row
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL with a manifest written by hand)
+Risk:        Medium
+Steps:       1. Start a large download or update in Steam. 2. Look at the game on the home row for a minute. 3. Pause it in Steam. 4. Press A on it, then X.
+Expected:    2. A bar on its cover and "Downloading · about N %" under its name, moving every few seconds. 3. "Download paused". 4. A says it is still downloading and starts nothing; X opens Steam's downloads page. When the download is done, the game is ready again
+Assumption:  Steam rewrites the manifest's `BytesDownloaded` and `StateFlags` while it downloads, often enough to follow
+If it fails: Say what the row showed and what Steam showed at the same time
+Code:        src/Stores/Steam/SteamFiles.cs (SteamApp.State, Progress), src/Ui.Logic/HomeRow.cs (Status), src/Ui/Card.cs (SetProgress)
+
+### WV-044: Covers and backgrounds are the real ones
+Status:      UNVERIFIED-LIVE (downloading from Steam's image servers is VERIFIED-LOCAL from this project's build machine; Steam's own cache folder was never read from a real client)
+Risk:        Medium
+Steps:       1. Look at the home row after the first start with Steam installed. 2. Start GameBase again without a network connection.
+Expected:    1. Every game has its Steam cover within seconds, and the background takes its colors. Games without a cover on Steam keep a painted one with their name. 2. The same pictures, at once
+Assumption:  `appcache\librarycache` holds `<id>\<hash>\library_600x900.jpg` or `<id>_library_600x900.jpg`; `cdn.cloudflare.steamstatic.com` serves the rest
+If it fails: Say which games have no picture. `steam.artDownload` = `off` stops all downloading
+Code:        src/Stores/Steam/SteamArt.cs, src/Ui/Artwork.cs
+
+### WV-045: Signing in with your own Steam key
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against a stand-in web server; no real key was ever used)
+Risk:        Medium
+Steps:       1. Get a key at https://steamcommunity.com/dev/apikey and copy it. 2. In PowerShell: `Get-Clipboard | & "$env:LOCALAPPDATA\GameBase.App\current\GameBase.Host.exe" --steam-sign-in`. 3. Run it again with `--steam-status`. 4. Export diagnostics and search the zip for the key.
+Expected:    2. "Signed in as <your Steam name>". 3. "A Steam key is kept". 4. The key is nowhere in the zip or the logs. Playtime on the home row now matches Steam's own numbers
+Assumption:  The Web API answers as documented at https://partner.steamgames.com/doc/webapi; the installed Host can read piped input (see WV-029 for its output)
+If it fails: Quote the sentence it printed. "Nothing for this account" means the profile's game details are private
+Code:        src/Host/StoreCommand.cs, src/Stores/Steam/SteamWebApi.cs, src/Stores/Steam/SteamKeySignIn.cs
 
 ## Everything else
 

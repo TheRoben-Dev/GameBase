@@ -14,6 +14,13 @@
 |---|---|---|
 | `hello` | `protocol`, `client`, `processId`, `windowHandle` | `welcome` |
 | `getLibrary` | | `library` |
+| `refreshLibrary` | | `ack`; a `library` event follows when something changed |
+| `installGame`, `uninstallGame` | `gameId` | `ack` once the store's client took the request; it does the work |
+| `getAchievements` | `gameId` | `achievements` |
+| `getFriends` | | `friends` |
+| `openInStore` | `store`, `what`: `storePage`, `workshop`, `hub` (with `gameId`), `downloads`, `friends`, `chat` (with `friendId`) | `ack`; the store's client opens that page |
+| `signInStore` | `store`, `secret`, `account` or null | `signedIn`, or `failure` with the reason |
+| `signOutStore` | `store` | `ack` |
 | `enterSession`, `exitSession` | | `ack` |
 | `launchGame` | `gameId` | `ack` |
 | `chooseLaunch` | `choice`: `keepWaiting`, `showWindows`, `cancel` | `ack` |
@@ -43,6 +50,8 @@
 **Updates:** the `updates` message is the reply to `getUpdates` and `chooseUpdates`, and an event whenever something changes. It carries `choice` (`ask`, `on`, `off`), `current`, `available` (a newer version, or null), `ready` (downloaded and checked; it installs when the Host ends) and `problem` (`check-failed`, `download-failed`, `not-newer`, or null). While `choice` is `ask` the Host looks nothing up; the UI asks the user once and sends the answer with `chooseUpdates`. The UI never installs anything and can't name a source.
 
 **Controller reports:** offered when `welcome.features` has `pads`. The Host reads XInput controllers itself. With `reportPad` the UI passes on what it sees on every other controller, merged into one state: at once on every change, every tenth of a second while something is held, once more at rest, and never while all are at rest. The Host counts such a state like a controller of its own, for the held combination and for the pointer, and forgets it after 0.4 seconds without a new report. Unknown buttons and values outside the range are refused.
+
+**Library:** `library` carries every game the Host knows, sorted by last played, then title: `id`, `store`, `title`, `installed`, `owned`, `playtimeMinutes`, `lastPlayed`, `state` (`ready`, `updateWaiting`, `working`, `paused`, `needsRepair`, `uninstalling`, `notInstalled`), `progress` (0 to 1 while the store downloads, approximate, or null), `sizeBytes`, and `cover` and `hero` as paths of picture files on this PC, or null while there is none. `stores` lists each store with its `features`, whether its client is installed, whether the user is signed in, and the `problem` that kept account data from being fetched (`notSignedIn`, `keyRefused`, `private`, `offline`, `busy`, `dailyLimit`, `failed`). The Host answers `getLibrary` at once from what it remembers and sends `library` again as an event, at most once a second, whenever it learned something. `achievements` and `friends` answer from memory too and say `fresh: false` when the store could not be asked. A secret sent with `signInStore` is checked with the store, kept encrypted for the Windows user, and never logged or sent back.
 
 **Frame reports:** with `reportFrames` the UI tells the Host how smoothly it ran since its last report: after its first frames, each time a game takes the screen, and when the user leaves. The Host only writes the numbers into its log (`ui.frames`), where a diagnostics export finds them.
 

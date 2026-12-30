@@ -8,6 +8,9 @@ This program is built with the work of others. The full license texts are in the
 | Libraries inside Godot, among them FreeType, HarfBuzz, ICU, mbed TLS, zlib, zstd, libpng, ANGLE, and the Open Sans font the UI's text is set in | Part of the Godot program | Various; all listed with their texts in `licenses/godot-COPYRIGHT.txt` | Yes |
 | [.NET](https://dotnet.microsoft.com) 10 runtime, with System.Security.Cryptography.ProtectedData | Runs the Host, the Watchdog and the UI's own code | MIT (`licenses/dotnet-LICENSE.txt`, and `licenses/dotnet-ThirdPartyNotices.txt` for what it contains) | Yes |
 | [Velopack](https://github.com/velopack/velopack) 1.2 | The Windows installer and the updater | MIT (`licenses/velopack-LICENSE.txt`) | Yes, Windows only |
+| [Microsoft.Data.Sqlite](https://learn.microsoft.com/dotnet/standard/data/sqlite/) 10 | Reads and writes the library's memory | MIT (`licenses/dotnet-LICENSE.txt`) | Yes |
+| [SQLitePCLRaw](https://github.com/ericsink/SQLitePCL.raw) 2.1 | Brings SQLite's native library to .NET | Apache-2.0 (`licenses/sqlitepclraw-LICENSE.txt`) | Yes |
+| [SQLite](https://www.sqlite.org) | The database engine itself | Public domain (https://www.sqlite.org/copyright.html) | Yes |
 | Microsoft.Windows.CsWin32 | Generates the Windows bindings at build time | MIT | No, build only |
 | xunit.v3 | Test framework | Apache-2.0 | No, tests only |
 
