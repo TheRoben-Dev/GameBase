@@ -40,7 +40,7 @@ What to look for: the row should follow the stick without a stumble, also when y
 What a preview does today:
 
 - It starts in **safe mode**: the UI covers the desktop, and Explorer and your system's settings are left alone. "SAFE MODE" stands next to the name. Leave with **Esc** or **B**, then **Enter** or **A**. From anywhere: **Ctrl+Alt+Backspace**, or hold **Back+Start** on the controller for three seconds.
-- The home screen is empty, because Steam support is the next milestone. **Enter** or **A** opens the demo described above.
+- The home screen shows your installed Steam games, read from Steam's own files. Without Steam, or without an installed game, it says so, and **Enter** or **A** opens the demo described above.
 - It asks once whether to look for new versions. With a yes, it asks GitHub at each start, downloads a newer version in the background and installs it after you leave. With a no, it asks nobody. The answer is the flag `update.check` in `%LOCALAPPDATA%\GameBase\config.json`.
 - To see the full session, the one that closes Explorer and brings it back, read [RECOVERY.md](RECOVERY.md) first and follow the first test in [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md). Then start `"%LOCALAPPDATA%\GameBase.App\current\GameBase.Host.exe" --full`.
 

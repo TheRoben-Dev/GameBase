@@ -31,6 +31,7 @@ public partial class Main : Control
     private FrameStats _stats = new(60);
     private Script? _script;
     private PadRelay? _pads;
+    private bool? _steamHere;
     public PadRelay? Pads => _pads;
     private SessionChanged? _session;
     private string _product = "";
@@ -148,6 +149,7 @@ public partial class Main : Control
     // Called for the first answer and again whenever the Host found something new: a game, playtime, a picture.
     private void ApplyLibrary(LibraryData data)
     {
+        _steamHere = data.Stores?.FirstOrDefault(s => s.Id == "steam")?.ClientInstalled;
         _library.Clear();
         foreach (var g in data.Games)
         {
@@ -373,9 +375,7 @@ public partial class Main : Control
         }
         else if (_libraryLoaded && _shelf.Count == 0)
         {
-            _hud.SetFocus("No games here yet", _canDemo
-                ? "Steam is the next thing being built. Until then, the demo shows how this will feel, with made-up games. Nothing real is started in it."
-                : "Steam is the next thing being built.");
+            _hud.SetFocus("No games here yet", HomeRow.WhyEmpty(_steamHere, _canDemo));
             if (_canDemo) _hud.SetHints((a, "Open the demo"), (b, "Leave"));
             else _hud.SetHints((b, "Leave"));
         }

@@ -21,6 +21,19 @@ public static class HomeRow
             .Take(count),
     ];
 
+    /// <summary>What to say on a home row without games.</summary>
+    /// <param name="steamInstalled">Whether Steam is on this PC, or nothing when the Host has no Steam at all.</param>
+    public static string WhyEmpty(bool? steamInstalled, bool canDemo)
+    {
+        var why = steamInstalled switch
+        {
+            true => "Steam is on this PC, but no game is installed yet. Install one in Steam and it shows up here by itself.",
+            false => "Steam was not found on this PC. Once Steam and a game are installed, they show up here by themselves.",
+            null => "No games were found.",
+        };
+        return canDemo ? why + " Until then, the demo shows how this feels, with made-up games. Nothing real is started in it." : why;
+    }
+
     /// <summary>True when both rows show the same games in the same order, whatever else changed about them.</summary>
     public static bool SameGames(IReadOnlyList<HomeGame> a, IReadOnlyList<HomeGame> b)
     {
