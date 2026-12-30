@@ -7,12 +7,6 @@ using App.Core.Stores;
 
 namespace App.Stores.Steam;
 
-/// <summary>A store could not answer, and why. The library keeps what it had and tells the UI the reason.</summary>
-public sealed class StoreUnavailableException(StoreProblem problem) : Exception($"The store could not answer: {problem}")
-{
-    public StoreProblem Problem { get; } = problem;
-}
-
 /// <summary>
 /// Steam as a store. Installed games come from Steam's files and need neither a key nor a network. Everything
 /// about the account comes from the Web API with the user's own key. Installing, starting and removing are asked

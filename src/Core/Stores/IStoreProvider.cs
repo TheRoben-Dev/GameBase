@@ -72,6 +72,12 @@ public sealed record GameArt(string? Cover, string? Hero, string? Logo, string? 
 /// <summary>Why a store could not answer. The UI words these; providers never throw them at it.</summary>
 public enum StoreProblem { None, NotSignedIn, KeyRefused, Private, Offline, Busy, DailyLimit, Failed }
 
+/// <summary>Thrown by a store's game lists when it cannot answer. The library keeps what it had and tells the UI the reason.</summary>
+public sealed class StoreUnavailableException(StoreProblem problem) : Exception($"The store could not answer: {problem}")
+{
+    public StoreProblem Problem { get; } = problem;
+}
+
 public readonly record struct StoreAnswer<T>(T? Value, StoreProblem Problem)
 {
     public bool Ok => Problem == StoreProblem.None;
