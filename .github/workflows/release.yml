@@ -1,57 +1,68 @@
 name: Release
-# Publishes the version named in Directory.Build.props. It first runs every check that CI runs, including
-# installing, updating and uninstalling the very packages that will be published, and publishes only when all of
-# it passed. Started by hand (Actions, Release, "Run workflow" on main) or by a tag like v0.1.0.
+# Publishes the version named in Directory.Build.props when three things are true: CI has just passed on main
+# for that commit (which includes installing, updating and uninstalling the very packages on Windows), the
+# version has release notes in docs/releases, and it has not been published before. The owner chose on
+# 2026-12-30 that every version is published this way without a further question.
 on:
-  workflow_dispatch:
-  push:
-    tags: ['v*']
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
 permissions:
   contents: read
 jobs:
-  checks:
-    uses: ./.github/workflows/ci.yml
-    with:
-      release: true
   publish:
-    needs: checks
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      COMMIT: ${{ github.event.workflow_run.head_sha }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Is there a version to publish?
+        id: decide
+        run: |
+          version=$(sed -n 's:.*<Version>\([0-9][^<]*\)</Version>.*:\1:p' Directory.Build.props | head -1)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ ! -s "docs/releases/v$version.md" ]; then
+            echo "Version $version has no notes in docs/releases, so it is not meant to be published."
+          elif gh release view "v$version" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            echo "Version $version is already published."
+          else
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/download-artifact@v8
+        if: steps.decide.outputs.publish == 'true'
         with:
           name: packages
           path: artifacts
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
       - name: Publish
+        if: steps.decide.outputs.publish == 'true'
         env:
-          GH_TOKEN: ${{ github.token }}
-          DOTNET_NOLOGO: true
-          DOTNET_CLI_TELEMETRY_OPTOUT: true
+          VERSION: ${{ steps.decide.outputs.version }}
         run: |
           product=$(sed -n 's:.*<ProductName>\(.*\)</ProductName>.*:\1:p' Directory.Build.props)
-          version=$(sed -n 's:.*<Version>\([0-9][^<]*\)</Version>.*:\1:p' Directory.Build.props | head -1)
-          tag=v$version
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
-            echo "The tag $GITHUB_REF_NAME does not match version $version in Directory.Build.props."; exit 1
-          fi
-          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            echo "Version $version is already published. Raise <Version> in Directory.Build.props first."; exit 1
-          fi
-          notes=docs/releases/$tag.md
-          test -s "$notes" || { echo "There are no release notes at $notes."; exit 1; }
+          tag=v$VERSION
           ls -la artifacts/release artifacts/demo
-          test -s "artifacts/release/$product.App-$version-full.nupkg"
+          test -s "artifacts/release/$product.App-$VERSION-full.nupkg"
           # Versions below 1.0 are previews. The program looks for updates among pre-releases as long as it is one itself.
-          name="$product $version"; pre=()
-          case "$version" in 0.*) name="$name (preview)"; pre=(--pre) ;; esac
+          name="$product $VERSION"; pre=()
+          case "$VERSION" in 0.*) name="$name (preview)"; pre=(--pre) ;; esac
           dotnet tool install -g vpk --version 1.2.161
           # vpk uploads what belongs to this version and the release list that the updater reads. The release stays a
           # draft until the demo packages and the notes are on it.
           "$HOME/.dotnet/tools/vpk" upload github -o artifacts/release -c win --repoUrl "https://github.com/$GITHUB_REPOSITORY" \
-            --token "$GH_TOKEN" --tag "$tag" --targetCommitish "$GITHUB_SHA" --releaseName "$name" "${pre[@]}"
+            --token "$GH_TOKEN" --tag "$tag" --targetCommitish "$COMMIT" --releaseName "$name" "${pre[@]}"
           gh release upload "$tag" artifacts/demo/*.zip --repo "$GITHUB_REPOSITORY"
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$notes" --draft=false
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "docs/releases/$tag.md" --draft=false
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets -q '.url, .isPrerelease, (.assets[] | "\(.name)  \(.size)")'
