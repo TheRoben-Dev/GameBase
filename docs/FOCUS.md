@@ -75,7 +75,7 @@ Known helper programs such as crash reporters never count as the game.
 
 ## Rules
 
-Built-in rules are in [`src/Core/Focus/window-rules.json`](../src/Core/Focus/window-rules.json). To change or add rules, create `window-rules.json` in the data folder (`%LOCALAPPDATA%\GameMode`). Your rules are read first, so they win.
+Built-in rules are in [`src/Core/Focus/window-rules.json`](../src/Core/Focus/window-rules.json). To change or add rules, create `window-rules.json` in the data folder (`%LOCALAPPDATA%\GameBase`). Your rules are read first, so they win.
 
 ```json
 [
@@ -106,7 +106,7 @@ Remove a method from the list to turn it off.
 
 ### The focus helper
 
-`GameMode.FocusHelper.exe` asks Windows for `uiAccess`, which includes the right to set the foreground window at any time. Windows only grants it to a program that is **signed with a certificate the PC trusts** and **installed in a protected folder** such as Program Files. Anywhere else Windows refuses to start it, the Host logs that and uses the other methods.
+`GameBase.FocusHelper.exe` asks Windows for `uiAccess`, which includes the right to set the foreground window at any time. Windows only grants it to a program that is **signed with a certificate the PC trusts** and **installed in a protected folder** such as Program Files. Anywhere else Windows refuses to start it, the Host logs that and uses the other methods.
 
 So the helper is optional by nature: a portable copy never has it, and an installed copy has it only when the release is signed. A code-signing certificate costs money, which makes this the owner's decision (see [DECISIONS.md](DECISIONS.md)).
 
@@ -133,9 +133,9 @@ Every foreground change is recorded in `logs/focus-<session>.jsonl`: time, sessi
 A recorded timeline can be run through the current rules and settings again, on any system:
 
 ```sh
-GameMode.Host --replay focus-abc123.jsonl
-GameMode.Host --replay focus-abc123.jsonl --rules my-window-rules.json
-GameMode.Host --replay focus-abc123.jsonl --in-simulator
+GameBase.Host --replay focus-abc123.jsonl
+GameBase.Host --replay focus-abc123.jsonl --rules my-window-rules.json
+GameBase.Host --replay focus-abc123.jsonl --in-simulator
 ```
 
 Each line that would be decided differently now is marked with `!`, and the exit code is 5 when there is one. This is how a change is checked against a session that really happened, without a Windows PC.

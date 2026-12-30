@@ -118,7 +118,12 @@ public sealed class Script
         Press(JoyButton.A, "closes the game", () => _main.Stage == Stage.Home);
         Pause(1.5);
         Press(JoyButton.B, "asks about leaving", () => _main.ConfirmingLeave);
-        Do(() => GD.Print("pad: all buttons did their job"));
+        Do(() =>
+        {
+            GD.Print("pad: all buttons did their job");
+            // For a caller that cannot read what this program prints.
+            if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "pad-passed.txt"), "all buttons did their job\n");
+        });
         Press(JoyButton.A, "leaves", () => true);
     }
 

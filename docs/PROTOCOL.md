@@ -1,6 +1,6 @@
 # UI and Host protocol, version 1
 
-**Transport:** a named pipe called `GameMode.host` (`GameMode.demo` for the demo), limited to the current user. On macOS and Linux .NET backs it with a Unix socket.
+**Transport:** a named pipe called `GameBase.host` (`GameBase.demo` for the demo), limited to the current user. On macOS and Linux .NET backs it with a Unix socket.
 
 **Frame:** a 4-byte little-endian length, then that many bytes of UTF-8 JSON. Requests may be 64 KiB, host messages 8 MiB.
 

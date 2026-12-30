@@ -1,8 +1,8 @@
-# GameMode
+# GameBase
 
-A Windows 11 app that turns a PC into a console-like gaming system until you exit it, then puts the normal desktop back exactly as it was. The name is a placeholder, set once in `Directory.Build.props`.
+A Windows 11 app that turns a PC into a console-like gaming system until you exit it, then puts the normal desktop back exactly as it was. The name is set once in `Directory.Build.props`.
 
-> **Not yet tested on real Windows hardware.** Windows code is compiled and tested on GitHub's Windows runners only. [docs/WINDOWS_VERIFICATION.md](docs/WINDOWS_VERIFICATION.md) lists what still needs a real PC.
+> **Barely tested on real Windows hardware.** Windows code is compiled and tested on GitHub's Windows runners. The owner started trying previews on a real PC on 2026-12-30; [docs/FIXES.md](docs/FIXES.md) holds what that showed, and [docs/WINDOWS_VERIFICATION.md](docs/WINDOWS_VERIFICATION.md) lists what still needs a real PC.
 
 **Status:** in development, milestone 4 of 9 done (see [docs/PLAN.md](docs/PLAN.md)). The safety net, the focus system and the first slice of the UI are complete, and preview versions can be installed. The library stays empty until Steam support (milestone 5) is done; a built-in demo with made-up games shows the UI meanwhile.
 

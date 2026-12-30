@@ -7,18 +7,18 @@ Labels: `VERIFIED-LOCAL` ran on macOS or Linux, `VERIFIED-CI` ran on a Windows C
 ## 30-minute first test
 
 Do these in order on a real Windows 11 PC and stop at the first step that fails. Each step names its entry below.
-`GameMode.Host.exe` is in `%LOCALAPPDATA%\GameMode.App\current` after installing; open a terminal there for the commands.
+`GameBase.Host.exe` is in `%LOCALAPPDATA%\GameBase.App\current` after installing; open a terminal there for the commands.
 
 1. **Know the way out.** Read [RECOVERY.md](RECOVERY.md). Try the manual way once: Ctrl+Shift+Esc, **Run new task**, `explorer.exe`. A second Explorer window opens. Close it.
 2. **Install.** Run the installer from the releases page ([TRY-IT.md](TRY-IT.md) has the steps). Expected: after the SmartScreen warning it installs without an administrator prompt and the UI opens, with "safe mode" next to the name (WV-026).
 3. **Safe mode session.** Move around, answer the update question either way, open the demo and start a few of its games. Leave with Esc, Enter. Expected: your desktop was never changed, and the taskbar is where it was (WV-021, WV-023).
-4. **The way out by keyboard and controller.** Start GameMode again and press Ctrl+Alt+Backspace. Start it again and hold Back+Start for 3 seconds. Expected: the desktop is back both times (WV-010, WV-011).
-5. **Restore command, with nothing to restore.** Run `GameMode.Host.exe --restore`. Expected: it reports `Desktop: ok` and nothing visible changes. If nothing is printed at all, see WV-029 and go on.
-6. **Self-test without changes.** Run `GameMode.Host.exe --self-test`. Expected: no line says `fail`. `Focus helper (optional)` says `skipped`. Keep the output.
-7. **Explorer, guarded.** Open two folder windows. Run `GameMode.Host.exe --self-test --with-explorer`. Expected: the taskbar disappears and returns within about 10 seconds, and the last check passes (WV-001).
-8. **The full session.** Run `GameMode.Host.exe --full`. Expected: the taskbar is gone behind the UI and nothing of the desktop shows. Leave. Expected: the desktop is back as it was (WV-001, WV-002).
-9. **Crash recovery.** Run `GameMode.Host.exe --full` again, then end `GameMode.Host.exe` in Task Manager (Ctrl+Shift+Esc still works). Expected: the taskbar returns within about 5 seconds (WV-006).
-10. **Send the diagnostics.** Run `GameMode.Host.exe --export-diagnostics`. It writes one zip file into `%LOCALAPPDATA%\GameMode\exports` and lists what is inside. Names and secrets are removed; look inside before sharing it (WV-018). The file also holds the UI's frame numbers from your PC (WV-021).
+4. **The way out by keyboard and controller.** Start GameBase again and press Ctrl+Alt+Backspace. Start it again and hold Back+Start for 3 seconds. Expected: the desktop is back both times (WV-010, WV-011).
+5. **Restore command, with nothing to restore.** Run `GameBase.Host.exe --restore`. Expected: it reports `Desktop: ok` and nothing visible changes. If nothing is printed at all, see WV-029 and go on.
+6. **Self-test without changes.** Run `GameBase.Host.exe --self-test`. Expected: no line says `fail`. `Focus helper (optional)` says `skipped`. Keep the output.
+7. **Explorer, guarded.** Open two folder windows. Run `GameBase.Host.exe --self-test --with-explorer`. Expected: the taskbar disappears and returns within about 10 seconds, and the last check passes (WV-001).
+8. **The full session.** Run `GameBase.Host.exe --full`. Expected: the taskbar is gone behind the UI and nothing of the desktop shows. Leave. Expected: the desktop is back as it was (WV-001, WV-002).
+9. **Crash recovery.** Run `GameBase.Host.exe --full` again, then end `GameBase.Host.exe` in Task Manager (Ctrl+Shift+Esc still works). Expected: the taskbar returns within about 5 seconds (WV-006).
+10. **Send the diagnostics.** Run `GameBase.Host.exe --export-diagnostics`. It writes one zip file into `%LOCALAPPDATA%\GameBase\exports` and lists what is inside. Names and secrets are removed; look inside before sharing it (WV-018). The file also holds the UI's frame numbers from your PC (WV-021).
 
 ## Verified on Windows CI
 
@@ -67,7 +67,7 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 ### WV-001: Explorer closes and comes back
 Status:      UNVERIFIED-LIVE (VERIFIED-CI on Windows Server 2025 for both methods)
 Risk:        High
-Steps:       1. Open two folder windows. 2. Run `GameMode.Host.exe --self-test --with-explorer`.
+Steps:       1. Open two folder windows. 2. Run `GameBase.Host.exe --self-test --with-explorer`.
 Expected:    The taskbar disappears and returns within about 10 seconds; the folder windows reopen
 Assumption:  Windows 11 Home and Pro treat Explorer like Server 2025 does: no automatic restart after a Restart Manager shutdown
 If it fails: Try flag `explorer.closeMethod=taskkill`, then `hide`, then export diagnostics
@@ -76,10 +76,10 @@ Code:        src/Platform.Windows/ShellController.cs
 ### WV-006: The Watchdog restores the desktop when the Host dies
 Status:      UNVERIFIED-LIVE (VERIFIED-CI on Windows Server 2025)
 Risk:        High
-Steps:       1. Enter a session. 2. End `GameMode.Host.exe` in Task Manager (Ctrl+Shift+Esc).
+Steps:       1. Enter a session. 2. End `GameBase.Host.exe` in Task Manager (Ctrl+Shift+Esc).
 Expected:    The taskbar returns within about 5 seconds. A running game keeps running
 Assumption:  None beyond WV-001
-If it fails: Run `GameMode.Watchdog.exe --restore`, then send the `logs` folder
+If it fails: Run `GameBase.Watchdog.exe --restore`, then send the `logs` folder
 Code:        src/Core/Safety/WatchdogRunner.cs, src/Watchdog/Program.cs
 
 ### WV-010: The keyboard shortcut exits to the desktop from anywhere
@@ -112,7 +112,7 @@ Code:        src/Platform.Windows/DisplayController.cs
 ### WV-007: Restore from an administrator prompt starts a normal desktop
 Status:      UNVERIFIED-LIVE
 Risk:        Medium
-Steps:       1. End Explorer in Task Manager. 2. Open an administrator terminal from Task Manager. 3. Run `GameMode.Watchdog.exe --restore`. 4. Open Task Manager's Details tab and show the "Elevated" column.
+Steps:       1. End Explorer in Task Manager. 2. Open an administrator terminal from Task Manager. 3. Run `GameBase.Watchdog.exe --restore`. 4. Open Task Manager's Details tab and show the "Elevated" column.
 Expected:    Explorer is running and its "Elevated" column says No
 Assumption:  A scheduled task with run level "limited" starts with the user's normal rights. CI can't test this, because its account has no split token
 If it fails: Sign out and in again to get a normal desktop. Use the manual way from RECOVERY.md instead of the command
@@ -186,7 +186,7 @@ Code:        src/Core/Session/SessionEngine.cs (TryAdopt)
 ### WV-015: The signed focus helper takes focus when the Host may not
 Status:      UNVERIFIED-LIVE (VERIFIED-CI on Windows Server 2025: a copy signed with a throwaway certificate under Program Files got uiAccess and set the foreground window; the unsigned copy was refused with error 8235)
 Risk:        Medium
-Steps:       1. Install a signed release under Program Files. 2. Run `GameMode.Host.exe --self-test`. 3. Play a session and export diagnostics.
+Steps:       1. Install a signed release under Program Files. 2. Run `GameBase.Host.exe --self-test`. 3. Play a session and export diagnostics.
 Expected:    The self-test says `Focus helper (optional): ready`. In the focus timeline some entries show method `uiaccess`
 Assumption:  Windows 11 Home and Pro accept the release's certificate for uiAccess the way Server 2025 accepted a locally trusted one. One report says 24H2 refuses self-issued certificates that 23H2 accepted
 If it fails: Nothing to do: the other focus methods are used. Remove `uiaccess` from `focus.takeMethods` to skip the start attempt
@@ -233,7 +233,7 @@ Code:        src/Core/Input/PadPointer.cs, src/Platform.Windows/InputGuard.cs
 ### WV-021: The UI holds the screen's refresh rate
 Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL and VERIFIED-CI for the UI's own work per frame; no machine it ran on had a graphics card)
 Risk:        High
-Steps:       1. Open the demo. 2. Hold right until the row ends, then left. 3. Start a game and close it from the quick menu, three times. 4. Leave, then run `GameMode.Host.exe --export-diagnostics` and look for `ui.frames` in the newest `host` log inside the zip file.
+Steps:       1. Open the demo. 2. Hold right until the row ends, then left. 3. Start a game and close it from the quick menu, three times. 4. Leave, then run `GameBase.Host.exe --export-diagnostics` and look for `ui.frames` in the newest `host` log inside the zip file.
 Expected:    Nothing stutters to the eye. In the log, `missed` is 0 in the `idle` and `leaving` lines, `refreshHz` is your screen's rate, and `worstWorkMs` stays under 2
 Assumption:  With a graphics card, drawing a frame takes far less than the UI's own work. Here every frame was drawn by the processor, so only the UI's own work could be measured: 0.2 ms on average, under 5 ms at worst after the first frames
 If it fails: Send the diagnostics file. The `startup` line shows whether the first frames are the problem, the others whether scrolling or the launch is
@@ -242,14 +242,14 @@ Code:        src/Ui/Main.cs (Mark, ReportFrames), src/Ui.Logic/FrameStats.cs
 ### WV-022: The UI costs next to nothing while a game runs
 Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL on Linux: drawing stops, under 2% of one core)
 Risk:        Medium
-Steps:       1. With `--full` or in safe mode, start any real game from a second monitor or beforehand so that it covers the UI, or wait for Steam support. 2. Open Task Manager's Details tab on a second screen and watch `GameMode.Ui.exe` for a minute.
+Steps:       1. With `--full` or in safe mode, start any real game from a second monitor or beforehand so that it covers the UI, or wait for Steam support. 2. Open Task Manager's Details tab on a second screen and watch `GameBase.Ui.exe` for a minute.
 Expected:    Processor 0 to 1%, graphics card 0%, memory steady
 Assumption:  Windows does not keep a hidden fullscreen window of ours drawing, and Godot's idle loop behaves on Windows as on Linux
 If it fails: Note the three numbers and export diagnostics
 Code:        src/Ui/Main.cs (SetIdle)
 
 ### WV-023: A controller drives the UI, and only while the UI is in front
-Status:      UNVERIFIED-LIVE (no controller has ever been connected to a machine this ran on)
+Status:      UNVERIFIED-LIVE (0.1.0 on the owner's PC, 8BitDo Ultimate on its 2.4 GHz stick: the D-pad moved, A and B did nothing; fixed in 0.1.1, see FIXES.md, and not yet tried again)
 Risk:        High
 Steps:       1. In the demo, move with the D-pad and with the left stick, start a game with A, open the quick menu with Start. 2. Check that the hints at the bottom name controller buttons after a button press and keys after a key press. 3. Press Alt+Tab is blocked, so in safe mode click another window on a second monitor, then move the stick.
 Expected:    1. Every input answers at once, with a short rumble on moves and a stronger one at the row's end and on launch. 2. The hints follow the device. 3. The UI does not move while another window has the focus
@@ -260,7 +260,7 @@ Code:        src/Ui/Main.cs (ReadInput, Rumble)
 ### WV-024: A UI that crashes comes back
 Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL with the real UI on Linux; VERIFIED-CI for the restart rule with real programs on Windows)
 Risk:        Medium
-Steps:       1. In a session, end `GameMode.Ui.exe` in Task Manager. 2. Do it five times within a minute.
+Steps:       1. In a session, end `GameBase.Ui.exe` in Task Manager. 2. Do it five times within a minute.
 Expected:    1. The UI is back within about a second, on the home screen. 2. After the fifth time the session ends, the desktop is as it was, and a message window says that the screen could not be shown
 Assumption:  None beyond what CI covers
 If it fails: Export diagnostics; `ui.started` and `ui.ended-early` tell the story
@@ -272,7 +272,7 @@ Code:        src/Host/UiSupervisor.cs, src/Core/Session/UiRestartPolicy.cs
 Status:      UNVERIFIED-LIVE (VERIFIED-CI for a silent install on Windows Server 2025)
 Risk:        Medium
 Steps:       1. Download the installer with a browser and run it. 2. Look at the Start menu and at **Settings, Apps, Installed apps**.
-Expected:    1. SmartScreen warns once because the file is not signed; after **More info** and **Run anyway** it installs with no administrator prompt and the UI opens in safe mode. 2. GameMode is in both places, with its icon
+Expected:    1. SmartScreen warns once because the file is not signed; after **More info** and **Run anyway** it installs with no administrator prompt and the UI opens in safe mode. 2. GameBase is in both places, with its icon
 Assumption:  SmartScreen offers **Run anyway** for an unsigned installer. A managed PC can forbid that, and some antivirus programs hold back unsigned installers
 If it fails: Say what Windows or the antivirus program reported, word for word
 Code:        tools/package.sh, src/Host/Installed.cs
@@ -280,7 +280,7 @@ Code:        tools/package.sh, src/Host/Installed.cs
 ### WV-027: An update arrives from GitHub
 Status:      UNVERIFIED-LIVE (VERIFIED-CI with a folder as the source: found, downloaded, checked, installed after leaving; a tampered package was refused)
 Risk:        Medium
-Steps:       1. With a preview installed and a newer one published, start GameMode and answer the update question with yes. 2. Wait for the line "Version … is ready". 3. Leave. 4. A minute later run `GameMode.Host.exe --version`.
+Steps:       1. With a preview installed and a newer one published, start GameBase and answer the update question with yes. 2. Wait for the line "Version … is ready". 3. Leave. 4. A minute later run `GameBase.Host.exe --version`.
 Expected:    The newer version's number. The program was not started again by the update
 Assumption:  GitHub's release list answers without signing in (60 requests an hour per address), and nothing on the PC blocks the download
 If it fails: Export diagnostics; the `update.` lines say whether the look, the download or the installation failed
@@ -289,7 +289,7 @@ Code:        src/Core/Updates/Updates.cs, src/Host/Installed.cs
 ### WV-028: Uninstalling leaves nothing behind
 Status:      UNVERIFIED-LIVE (VERIFIED-CI: program, settings, logs, Start menu entry and uninstall entry gone)
 Risk:        Low
-Steps:       1. Uninstall under **Settings, Apps, Installed apps**. 2. Look for `%LOCALAPPDATA%\GameMode.App`, `%LOCALAPPDATA%\GameMode` and `%APPDATA%\GameMode`.
+Steps:       1. Uninstall under **Settings, Apps, Installed apps**. 2. Look for `%LOCALAPPDATA%\GameBase.App`, `%LOCALAPPDATA%\GameBase` and `%APPDATA%\GameBase`.
 Expected:    None of the three folders exists, and the Start menu entry is gone
 Assumption:  Nothing else, such as an antivirus scan, holds a file in those folders open at that moment
 If it fails: Say what was left
@@ -298,7 +298,7 @@ Code:        src/Host/Installed.cs (Uninstall), src/Core/AppInfo.cs (Owned)
 ### WV-029: The installed Host prints into the terminal it was started from
 Status:      UNVERIFIED-LIVE (CI reads its output through a file, which works)
 Risk:        Low
-Steps:       1. In Windows Terminal or cmd, run `GameMode.Host.exe --version`, then `GameMode.Host.exe --self-test`.
+Steps:       1. In Windows Terminal or cmd, run `GameBase.Host.exe --version`, then `GameBase.Host.exe --self-test`.
 Expected:    The text appears in that terminal. The prompt may return before the text does, because the installed Host is built without a console window of its own
 Assumption:  A program without a console can attach to the one it was started from and write to it
 If it fails: Add `> out.txt 2>&1` to the command and read the file. That path is the one CI uses
@@ -307,7 +307,7 @@ Code:        src/Platform.Windows/UserNotice.cs (UseParentConsole)
 ### WV-030: The demo package on a real Mac
 Status:      UNVERIFIED-LIVE (VERIFIED-CI on GitHub's macOS 15 runner, Apple Silicon, where nothing is downloaded through a browser)
 Risk:        Low
-Steps:       1. Download the macOS demo with a browser, unpack it, run `xattr -dr com.apple.quarantine GameMode-demo`, then `GameMode-demo/run-demo.sh`.
+Steps:       1. Download the macOS demo with a browser, unpack it, run `xattr -dr com.apple.quarantine GameBase-demo`, then `GameBase-demo/run-demo.sh`.
 Expected:    The demo opens fullscreen and reacts to keyboard and controller
 Assumption:  Removing the download mark is enough for programs with an ad-hoc signature on current macOS
 If it fails: Say what macOS reported. Building from source ([TRY-IT.md](TRY-IT.md)) avoids the question
@@ -331,7 +331,7 @@ Code:        src/Platform.Windows/SmallServices.cs
 ### WV-018: A diagnostics export from a real PC holds no names and no secrets
 Status:      UNVERIFIED-LIVE (VERIFIED-CI on Windows Server 2025 with a made-up log)
 Risk:        Low
-Steps:       1. After a few sessions, run `GameMode.Host.exe --export-diagnostics`. 2. Open the zip file and search it for your user name, your PC's name and your Steam key.
+Steps:       1. After a few sessions, run `GameBase.Host.exe --export-diagnostics`. 2. Open the zip file and search it for your user name, your PC's name and your Steam key.
 Expected:    None of the three is found. `README.txt` lists every file. `system.json` names the right Windows build, processor and graphics card
 Assumption:  Names only appear in the forms the scrubber knows: as whole words, and as the user part of profile paths
 If it fails: Don't share the file. Report which text slipped through and where

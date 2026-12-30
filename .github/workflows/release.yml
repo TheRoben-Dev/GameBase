@@ -54,14 +54,15 @@ jobs:
           product=$(sed -n 's:.*<ProductName>\(.*\)</ProductName>.*:\1:p' Directory.Build.props)
           tag=v$VERSION
           ls -la artifacts/release artifacts/demo
-          test -s "artifacts/release/$product.App-$VERSION-full.nupkg"
+          ls -la artifacts/release/"$product.App-$VERSION"-*full.nupkg
           # Versions below 1.0 are previews. The program looks for updates among pre-releases as long as it is one itself.
           name="$product $VERSION"; pre=()
           case "$VERSION" in 0.*) name="$name (preview)"; pre=(--pre) ;; esac
           dotnet tool install -g vpk --version 1.2.161
           # vpk uploads what belongs to this version and the release list that the updater reads. The release stays a
           # draft until the demo packages and the notes are on it.
-          "$HOME/.dotnet/tools/vpk" upload github -o artifacts/release -c win --repoUrl "https://github.com/$GITHUB_REPOSITORY" \
+          channel=$(sed -n 's:.*<UpdateChannel>\(.*\)</UpdateChannel>.*:\1:p' Directory.Build.props)
+          "$HOME/.dotnet/tools/vpk" upload github -o artifacts/release -c "$channel" --repoUrl "https://github.com/$GITHUB_REPOSITORY" \
             --token "$GH_TOKEN" --tag "$tag" --targetCommitish "$COMMIT" --releaseName "$name" "${pre[@]}"
           gh release upload "$tag" artifacts/demo/*.zip --repo "$GITHUB_REPOSITORY"
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "docs/releases/$tag.md" --draft=false

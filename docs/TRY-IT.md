@@ -8,14 +8,14 @@ There are three ways to look at the program today. None of them needs a game.
 
 The demo is the real UI and the real Host over a simulated Windows with 240 made-up games. Nothing real is started or changed.
 
-1. Download `GameMode-demo-macos-arm64-<version>.zip` or `GameMode-demo-linux-x64-<version>.zip` from the [releases page](https://github.com/TheRoben-Dev/GameBase/releases) and unpack it.
+1. Download `GameBase-demo-macos-arm64-<version>.zip` or `GameBase-demo-linux-x64-<version>.zip` from the [releases page](https://github.com/TheRoben-Dev/GameBase/releases) and unpack it.
 2. **macOS only:** the programs are not signed by an Apple developer account, so macOS blocks them after a download. In Terminal, take the download mark off the unpacked folder:
    ```sh
-   xattr -dr com.apple.quarantine GameMode-demo
+   xattr -dr com.apple.quarantine GameBase-demo
    ```
 3. Start it from a terminal:
    ```sh
-   GameMode-demo/run-demo.sh
+   GameBase-demo/run-demo.sh
    ```
 
 It opens fullscreen. Add `--ui-arg -- --ui-arg --windowed` to get a window instead.
@@ -33,20 +33,20 @@ What to look for: the row should follow the stick without a stumble, also when y
 
 ## The preview on Windows 11
 
-1. Download `GameMode.App-win-Setup.exe` from the [releases page](https://github.com/TheRoben-Dev/GameBase/releases) and run it.
+1. Download `GameBase.App-win-x64-Setup.exe` from the [releases page](https://github.com/TheRoben-Dev/GameBase/releases) and run it.
 2. Windows shows "Windows protected your PC", because the installer is not signed. Choose **More info**, then **Run anyway**.
-3. It installs for your user only, with no administrator prompt, adds **GameMode** to the Start menu, and starts.
+3. It installs for your user only, with no administrator prompt, adds **GameBase** to the Start menu, and starts.
 
 What a preview does today:
 
 - It starts in **safe mode**: the UI covers the desktop, and Explorer and your system's settings are left alone. "SAFE MODE" stands next to the name. Leave with **Esc** or **B**, then **Enter** or **A**. From anywhere: **Ctrl+Alt+Backspace**, or hold **Back+Start** on the controller for three seconds.
 - The home screen is empty, because Steam support is the next milestone. **Enter** or **A** opens the demo described above.
-- It asks once whether to look for new versions. With a yes, it asks GitHub at each start, downloads a newer version in the background and installs it after you leave. With a no, it asks nobody. The answer is the flag `update.check` in `%LOCALAPPDATA%\GameMode\config.json`.
-- To see the full session, the one that closes Explorer and brings it back, read [RECOVERY.md](RECOVERY.md) first and follow the first test in [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md). Then start `"%LOCALAPPDATA%\GameMode.App\current\GameMode.Host.exe" --full`.
+- It asks once whether to look for new versions. With a yes, it asks GitHub at each start, downloads a newer version in the background and installs it after you leave. With a no, it asks nobody. The answer is the flag `update.check` in `%LOCALAPPDATA%\GameBase\config.json`.
+- To see the full session, the one that closes Explorer and brings it back, read [RECOVERY.md](RECOVERY.md) first and follow the first test in [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md). Then start `"%LOCALAPPDATA%\GameBase.App\current\GameBase.Host.exe" --full`.
 
 Uninstall under **Settings, Apps, Installed apps**. That removes the program, its settings and its logs.
 
-If something looks wrong, `"%LOCALAPPDATA%\GameMode.App\current\GameMode.Host.exe" --export-diagnostics` writes one zip file with logs and a system summary, with names and secrets removed, and lists what is in it.
+If something looks wrong, `"%LOCALAPPDATA%\GameBase.App\current\GameBase.Host.exe" --export-diagnostics` writes one zip file with logs and a system summary, with names and secrets removed, and lists what is in it.
 
 ## From source, on any system
 
@@ -54,7 +54,7 @@ You need the .NET 10 SDK and Godot 4.8 (.NET build).
 
 ```sh
 dotnet build GameBase.slnx
-src/Host/bin/Debug/net10.0/GameMode.Host --demo --ui godot --ui-arg --path --ui-arg src/Ui
+src/Host/bin/Debug/net10.0/GameBase.Host --demo --ui godot --ui-arg --path --ui-arg src/Ui
 ```
 
 `tools/package.sh` builds the installer and the demo packages; it says at its top what it needs.

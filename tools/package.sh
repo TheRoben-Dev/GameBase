@@ -16,12 +16,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 product=$(sed -n 's:.*<ProductName>\(.*\)</ProductName>.*:\1:p' Directory.Build.props)
+channel=$(sed -n 's:.*<UpdateChannel>\(.*\)</UpdateChannel>.*:\1:p' Directory.Build.props)
 version=${1:-$(sed -n 's:.*<Version>\([0-9][^<]*\)</Version>.*:\1:p' Directory.Build.props | head -1)}
 only=${2:-all}
 godot=${GODOT:-godot}
 vpk=${VPK:-vpk}
 # MSBuild reads this, in our own builds and in the one Godot starts.
-export GAMEMODE_BUILD_VERSION=$version
+export PRODUCT_BUILD_VERSION=$version
 export DOTNET_CLI_TELEMETRY_OPTOUT=1 DOTNET_NOLOGO=1
 
 out=${OUT:-$PWD/artifacts}
@@ -67,7 +68,7 @@ if [ "$only" = all ] || [ "$only" = windows ]; then
   # vpk keeps earlier packages in the output folder to make small update packages from them.
   "$vpk" "[win]" pack --packId "$product.App" --packVersion "$version" --packDir "$app" --mainExe "$product.Host.exe" \
     --packTitle "$product" --packAuthors "$product" --icon assets/icon.ico --shortcuts StartMenuRoot \
-    --runtime win-x64 --channel win --noPortable --outputDir "$out/release"
+    --runtime win-x64 --channel "$channel" --noPortable --outputDir "$out/release"
 fi
 
 demo() { # name, runtime, Godot preset, UI file inside ui/

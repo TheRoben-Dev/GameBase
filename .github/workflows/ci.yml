@@ -47,10 +47,10 @@ jobs:
         shell: pwsh
         run: |
           $source = Get-ChildItem src/Host/bin/Debug -Directory -Filter 'net*-windows*' | Select-Object -First 1
-          $target = Join-Path $env:ProgramFiles 'GameModeCI'
+          $target = Join-Path $env:ProgramFiles 'GameBaseCI'
           Copy-Item $source.FullName $target -Recurse
           $helper = Get-ChildItem $target -Filter '*.FocusHelper.exe' | Select-Object -First 1
-          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=GameMode CI test only' -CertStoreLocation Cert:\LocalMachine\My
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=GameBase CI test only' -CertStoreLocation Cert:\LocalMachine\My
           $root = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
           $root.Open('ReadWrite'); $root.Add($cert); $root.Close()
           $signature = Set-AuthenticodeSignature -FilePath $helper.FullName -Certificate $cert
@@ -121,7 +121,8 @@ jobs:
             echo "Version $version is not waiting to be published."; exit 0
           fi
           mkdir -p artifacts/release
-          vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --pre --channel win -o artifacts/release --token "$GH_TOKEN" \
+          channel=$(sed -n 's:.*<UpdateChannel>\(.*\)</UpdateChannel>.*:\1:p' Directory.Build.props)
+          vpk download github --repoUrl "https://github.com/$GITHUB_REPOSITORY" --pre --channel "$channel" -o artifacts/release --token "$GH_TOKEN" \
             || echo "No earlier release to build on. Updating to this one downloads the whole package."
           ls -la artifacts/release
       - name: Build the packages
@@ -140,6 +141,8 @@ jobs:
           }
           run tour tour
           run launcher launcher
+          run pad pad
+          grep -q "pad: all buttons did their job" pad.txt
           run updates updates --sim-update
           test "$(ls ~/shots/tour | wc -l)" = 15
       - name: Build a second, higher version to update to
@@ -150,8 +153,8 @@ jobs:
           next="${version%.*}.$(( ${version##*.} + 1 ))"
           mkdir -p ~/feed && cp -r artifacts/release ~/feed/release
           OUT=~/feed tools/package.sh "$next" windows
-          rm -f ~/feed/release/*-Setup.exe ~/feed/release/*-"$version"-full.nupkg
-          ls -la ~/feed/release && cat ~/feed/release/releases.win.json
+          rm -f ~/feed/release/*-Setup.exe ~/feed/release/*-"$version"-*full.nupkg
+          ls -la ~/feed/release && cat ~/feed/release/releases.*.json
       - uses: actions/upload-artifact@v7
         with:
           name: screenshots-linux
@@ -187,10 +190,15 @@ jobs:
           path: ${{ runner.temp }}/feed
       - name: Install, use, update and uninstall
         shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           $env:CI_REPORT = Join-Path $env:RUNNER_TEMP 'installed-report.txt'
           "CI_REPORT=$env:CI_REPORT" >> $env:GITHUB_ENV
-          tools/test-installed.ps1 -Packages (Join-Path $env:RUNNER_TEMP 'packages') -Feed (Join-Path $env:RUNNER_TEMP 'feed') -Shots (Join-Path $env:RUNNER_TEMP 'shots')
+          # The first preview went out as "GameMode". Whoever has it installs this one over it, so that path is tested with the real thing.
+          $former = Join-Path $env:RUNNER_TEMP 'former'
+          gh release download v0.1.0 --repo $env:GITHUB_REPOSITORY --pattern 'GameMode.App-win-Setup.exe' --dir $former
+          tools/test-installed.ps1 -Packages (Join-Path $env:RUNNER_TEMP 'packages') -Feed (Join-Path $env:RUNNER_TEMP 'feed') -Shots (Join-Path $env:RUNNER_TEMP 'shots') -Former (Join-Path $former 'GameMode.App-win-Setup.exe')
       - name: What the installed program did on this Windows
         if: success() || failure()
         shell: bash

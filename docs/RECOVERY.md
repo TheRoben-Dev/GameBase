@@ -20,20 +20,20 @@ This always works, because Task Manager does not depend on Explorer.
 ## From another window or a script
 
 ```
-GameMode.Host.exe --leave
+GameBase.Host.exe --leave
 ```
 
 This asks a running session to end as if you had left it yourself, and waits until it has. The exit code is 0 when a session ended and 1 when none was running.
 
-An installed copy is in `%LOCALAPPDATA%\GameMode.App\current`. Open a terminal there, or give the full path.
+An installed copy is in `%LOCALAPPDATA%\GameBase.App\current`. Open a terminal there, or give the full path.
 
 ## With the restore command
 
 Run either of these, from Task Manager's **Run new task** or from a terminal:
 
 ```
-GameMode.Host.exe --restore
-GameMode.Watchdog.exe --restore
+GameBase.Host.exe --restore
+GameBase.Watchdog.exe --restore
 ```
 
 Both put back the display mode, HDR state and power plan from before the session, start Explorer if it is missing, and show the taskbar. Running them twice does no harm. If a session is still running, it notices and stops changing the system.
@@ -56,7 +56,7 @@ Display mode changes made by a session are temporary for Windows, so a restart u
 ## Safe mode
 
 ```
-GameMode.Host.exe --safe-mode
+GameBase.Host.exe --safe-mode
 ```
 
 In safe mode a session never closes Explorer and never changes a system setting. Use it for a first try on a new PC. **Preview versions (below 1.0) start in safe mode by themselves**; `--full` asks for the full session once. Either can be set for good in `config.json`, with `on` or `off`:
@@ -68,8 +68,8 @@ In safe mode a session never closes Explorer and never changes a system setting.
 ## Checking a PC without changing it
 
 ```
-GameMode.Host.exe --self-test
-GameMode.Host.exe --self-test --with-explorer
+GameBase.Host.exe --self-test
+GameBase.Host.exe --self-test --with-explorer
 ```
 
 The first prints pass, fail or skipped for each system feature and changes nothing. The second also closes Explorer once and brings it back, guarded by the Watchdog like a real session.
@@ -77,10 +77,10 @@ The first prints pass, fail or skipped for each system feature and changes nothi
 ## Sending diagnostics
 
 ```
-GameMode.Host.exe --export-diagnostics
+GameBase.Host.exe --export-diagnostics
 ```
 
-This writes one zip file into `%LOCALAPPDATA%\GameMode\exports` and lists what is in it: logs, focus timelines, your settings, the Windows build and a hardware summary. User name, PC name and anything that looks like a key or token are removed. Nothing is sent anywhere; the file stays on your disk until you share it.
+This writes one zip file into `%LOCALAPPDATA%\GameBase\exports` and lists what is in it: logs, focus timelines, your settings, the Windows build and a hardware summary. User name, PC name and anything that looks like a key or token are removed. Nothing is sent anywhere; the file stays on your disk until you share it.
 
 ## Limits
 

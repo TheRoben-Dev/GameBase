@@ -1,13 +1,16 @@
 <Project>
   <PropertyGroup>
     <!-- The product name lives here and nowhere else. Executables, data folders, pipe names and UI text derive from it. -->
-    <ProductName>GameMode</ProductName>
+    <ProductName>GameBase</ProductName>
     <Product>$(ProductName)</Product>
-    <Version>0.1.0</Version>
+    <Version>0.1.1</Version>
     <!-- Lets the packaging test build the same code as a second, higher version, to update to. -->
-    <Version Condition="'$(GAMEMODE_BUILD_VERSION)' != ''">$(GAMEMODE_BUILD_VERSION)</Version>
+    <Version Condition="'$(PRODUCT_BUILD_VERSION)' != ''">$(PRODUCT_BUILD_VERSION)</Version>
     <!-- The GitHub repository whose releases an installed copy updates from, and only when the user agreed to that. -->
     <UpdateSource>https://github.com/TheRoben-Dev/GameBase</UpdateSource>
+    <!-- The name of the list of versions an installed copy reads there. The first preview, under its old name, reads
+         "win"; it must never see these packages, because the updater does not compare product names. -->
+    <UpdateChannel>win-x64</UpdateChannel>
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>

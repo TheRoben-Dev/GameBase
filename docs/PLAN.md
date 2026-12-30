@@ -31,6 +31,7 @@ The **session engine** in `src/Core` owns all decisions and runs on one thread. 
 
 ## Carried forward
 
+- Next, before more of milestone 5: the Host reads controllers through XInput only. Hold-to-leave and the mouse mode for launchers should also work with controllers that are not XInput devices (PlayStation, Switch Pro, 8BitDo in other modes). The owner asked for this on 2026-12-30.
 - Milestone 6: an on-screen keyboard for launchers that ask for text.
 - Milestone 5: start Steam silently when a session begins.
 - Milestone 6: offer to turn off known overlays and updaters; settings screens for the input flags; show a diagnostics preview before exporting.

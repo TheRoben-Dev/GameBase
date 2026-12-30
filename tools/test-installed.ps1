@@ -3,11 +3,14 @@ Installs the program on this PC the way a user would, uses it, updates it and re
 loudly at the first thing that is not as it should be. Made for a throwaway Windows runner in CI: it really
 installs into the current user's folders and really removes the program's data at the end.
 
-  -Packages   folder with release\<product>.App-win-Setup.exe (made by tools/package.sh)
+  -Packages   folder with release\<product>.App-<channel>-Setup.exe (made by tools/package.sh)
   -Feed       folder with a release list and packages of a HIGHER version, to update to
   -Shots      folder for the screenshots the UI takes on the way
 #>
-param([Parameter(Mandatory)] [string] $Packages, [Parameter(Mandatory)] [string] $Feed, [Parameter(Mandatory)] [string] $Shots)
+param([Parameter(Mandatory)] [string] $Packages, [Parameter(Mandatory)] [string] $Feed, [Parameter(Mandatory)] [string] $Shots,
+    # The installer of the first preview, which was published as "GameMode". When given, it is installed first, and
+    # installing this version must take over its settings and remove it.
+    [string] $Former = '')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -73,6 +76,24 @@ function SetFlags([hashtable] $flags) {
     @{ flags = $flags } | ConvertTo-Json | Set-Content -Path (Join-Path $data 'config.json') -Encoding utf8
 }
 
+# ---------------------------------------------------------------- the first preview, under its former name
+$formerName = 'GameMode'
+$formerRoot = Join-Path $env:LOCALAPPDATA "$formerName.App"
+$formerData = Join-Path $env:LOCALAPPDATA $formerName
+if ($Former) {
+    Check (-not (Test-Path $formerRoot)) "the former program is not installed before the test"
+    $old = Start-Process $Former -ArgumentList '--silent' -PassThru
+    $null = $old.Handle
+    Check ($old.WaitForExit(300000) -and $old.ExitCode -eq 0) "the installer of the first preview finished (code $($old.ExitCode))"
+    Check (Test-Path (Join-Path $formerRoot "current\$formerName.Host.exe")) "the first preview is installed under its former name"
+    Start-Sleep -Seconds 5
+    Get-Process | Where-Object { $_.ProcessName -like "$formerName.*" } | Stop-Process -Force
+    # What a user of that version has: an answer to the update question and a UI setting.
+    New-Item -ItemType Directory -Force $formerData | Out-Null
+    @{ flags = @{ 'update.check' = 'off' } } | ConvertTo-Json | Set-Content -Path (Join-Path $formerData 'config.json') -Encoding utf8
+    '{ "textScale": 1.15 }' | Set-Content -Path (Join-Path $formerData 'ui.json') -Encoding utf8
+}
+
 # ---------------------------------------------------------------- install
 $setup = Get-ChildItem (Join-Path $Packages 'release') -Filter '*-Setup.exe' | Select-Object -First 1
 Check ($null -ne $setup) "an installer was built"
@@ -90,6 +111,18 @@ Check (Test-Path $shortcut) "there is a Start menu entry"
 Check (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) "$product.lnk"))) "there is no desktop icon"
 Check (Test-Path $uninstallKey) "Windows lists the program under installed apps"
 Say "Installer: silent install took $([math]::Round(((Get-Date) - $started).TotalSeconds)) s; program, Watchdog, UI, Start menu entry and uninstall entry are there"
+
+if ($Former) {
+    Check ((Get-Content (Join-Path $data 'config.json') -Raw) -match '"update\.check":\s*"off"') "the former copy's answer to the update question was taken over"
+    Check ((Get-Content (Join-Path $data 'ui.json') -Raw) -match '1\.15') "the former copy's UI settings were taken over"
+    Check (WaitUntil { -not (Test-Path $formerRoot) } 90) "the former program is gone from $formerRoot"
+    Check (-not (Test-Path (Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\$formerName.lnk"))) "its Start menu entry is gone"
+    Check (-not (Test-Path "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\$formerName.App")) "Windows no longer lists it under installed apps"
+    Check (WaitUntil { -not (Test-Path $formerData) } 30) "its data folder is gone"
+    Check (Test-Path $program) "this version is still installed after the former one removed itself"
+    Say "Former name: the first preview (GameMode 0.1.0) was installed, then this version; its settings were taken over and it was removed, with nothing left behind"
+    Remove-Item (Join-Path $data 'config.json'), (Join-Path $data 'ui.json') -Force
+}
 
 # The installer starts the program when it is done. If it did so here, ask that copy to leave.
 if (WaitUntil { @(Running).Count -gt 0 } 12) {
@@ -132,8 +165,15 @@ Check ($demo.Code -eq 0) "the demo runs its whole tour and ends cleanly (code $(
 Check (@(Pictures 'demo').Count -ge 15) "the tour saved all its pictures ($(@(Pictures 'demo').Count))"
 Say "Installed copy: the demo ran the whole tour with $(@(Pictures 'demo').Count) screenshots"
 
+# ---------------------------------------------------------------- the controller
+# The engine is handed button presses the way a controller's driver hands them over. No controller is plugged in here.
+$pad = RunHost (@('--demo') + (UiArgs 'pad' 'pad')) 300
+Write-Host $pad.Text
+Check ($pad.Code -eq 0 -and (Test-Path (Join-Path $Shots 'pad\pad-passed.txt'))) "D-pad, A, B and Start move, start, open the quick menu, close the game and leave (code $($pad.Code))"
+Say "Installed copy: controller buttons sent through the engine's input path did their jobs (D-pad, A, B, Start)"
+
 # ---------------------------------------------------------------- an update that was tampered with
-$newer = (Get-Content (Join-Path $Feed 'releases.win.json') -Raw | ConvertFrom-Json).Assets | Sort-Object { [version]$_.Version } | Select-Object -Last 1
+$newer = (Get-ChildItem $Feed -Filter 'releases.*.json' | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json).Assets | Sort-Object { [version]$_.Version } | Select-Object -Last 1
 Check ([version]$newer.Version -gt [version]$version) "the test feed offers a newer version ($($newer.Version))"
 $bad = Join-Path $env:TEMP 'gm-feed-tampered'
 Remove-Item $bad -Recurse -Force -ErrorAction SilentlyContinue

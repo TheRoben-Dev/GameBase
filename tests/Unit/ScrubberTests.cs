@@ -7,13 +7,13 @@ public class ScrubberTests
     private static readonly Scrubber Scrub = new("Roberta", "LIVINGROOM-PC", ["s3cr3t-value-from-the-store"]);
 
     [Theory]
-    [InlineData(@"C:\Users\Roberta\AppData\Local\GameMode\logs", @"C:\Users\<user>\AppData\Local\GameMode\logs")]
+    [InlineData(@"C:\Users\Roberta\AppData\Local\GameBase\logs", @"C:\Users\<user>\AppData\Local\GameBase\logs")]
     [InlineData(@"c:\users\anna maria\Saved Games\x.sav", @"c:\users\<user>\Saved Games\x.sav")]
     [InlineData("""{"path":"C:\\Users\\Jo\\Desktop\\game.exe"}""", """{"path":"C:\\Users\\<user>\\Desktop\\game.exe"}""")]
     [InlineData("D:/Users/Jo/Games/x.exe", "D:/Users/<user>/Games/x.exe")]
     [InlineData(@"C:\Users\Jo", @"C:\Users\<user>")]
     [InlineData(@"C:\Documents and Settings\Jo\x", @"C:\Documents and Settings\<user>\x")]
-    [InlineData("/home/jo/.local/share/GameMode", "/home/<user>/.local/share/GameMode")]
+    [InlineData("/home/jo/.local/share/GameBase", "/home/<user>/.local/share/GameBase")]
     [InlineData("/Users/jo/Library/x", "/Users/<user>/Library/x")]
     public void The_user_part_of_folder_paths_goes(string text, string expected) => Assert.Equal(expected, Scrub.Clean(text));
 

@@ -21,12 +21,51 @@ internal static class Installed
     /// tell it that it was installed, updated or is about to be removed; this handles those and ends the process.
     /// In a normal start it does nothing, or installs a version that was downloaded earlier and starts again.
     /// </summary>
-    public static void Startup(AppPaths paths, FeatureFlags flags) =>
+    public static void Startup(AppPaths paths, FeatureFlags flags)
+    {
         VelopackApp.Build()
             // A downloaded version is only installed while the user's choice is still yes.
             .SetAutoApplyOnStartup(flags.Get(FeatureFlags.UpdateCheck) == "on")
+            .OnAfterInstallFastCallback(_ => ReplaceFormerProduct(paths))
             .OnBeforeUninstallFastCallback(_ => Uninstall(paths))
             .Run();
+        // Again on a normal start, in case the installer ended that step before it was done. One look at one file.
+        ReplaceFormerProduct(paths);
+    }
+
+    /// <summary>The name the first preview (0.1.0) was published under.</summary>
+    private const string FormerName = "GameMode";
+
+    /// <summary>
+    /// Runs when this program has just been installed. A copy installed under the former name cannot update
+    /// to this one, because the installer treats another name as another program. So its settings are taken over,
+    /// and then its own uninstaller is asked to remove it, which also takes its data and Start menu entry away.
+    /// </summary>
+    private static void ReplaceFormerProduct(AppPaths paths)
+    {
+        try
+        {
+            if (AppInfo.Name == FormerName || !OperatingSystem.IsWindows()) return;
+            var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            // A fixed program at a fixed place with fixed arguments: the former copy's own uninstaller.
+            var uninstaller = Path.Combine(local, FormerName + ".App", "Update.exe");
+            if (!File.Exists(uninstaller)) return;
+            var formerData = Path.Combine(local, FormerName);
+            foreach (var file in new[] { paths.Config, paths.WindowRules, paths.UiSettings })
+            {
+                var former = Path.Combine(formerData, Path.GetFileName(file));
+                if (!File.Exists(former) || File.Exists(file)) continue;
+                Directory.CreateDirectory(paths.Root);
+                File.Copy(former, file);
+            }
+
+            using var _ = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uninstaller, "--uninstall --silent")
+            {
+                UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Environment.SystemDirectory,
+            });
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
 
     /// <summary>A clean uninstall: the desktop as it was, and nothing of ours left in the user's folders.</summary>
     private static void Uninstall(AppPaths paths)
