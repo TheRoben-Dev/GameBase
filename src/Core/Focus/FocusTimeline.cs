@@ -19,7 +19,8 @@ public sealed record FocusRecord
     /// <summary>
     /// Set when something other than the rules and the refocus limit decided: "user-allowed" (the user chose to see
     /// the window), "show-windows" (the user asked to see everything during a slow launch), "hand-to-game" (our UI
-    /// got focus while a game runs) or "quick-menu" (the game kept handing focus to the UI).
+    /// got focus while a game runs), "quick-menu" (the game kept handing focus to the UI) or "launcher-surfaced" (a
+    /// window that kept waiting during a launch was brought to the front).
     /// </summary>
     public string? Override { get; init; }
     /// <summary>The way focus was taken back, when it had to be.</summary>

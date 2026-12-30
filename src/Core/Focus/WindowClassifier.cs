@@ -32,10 +32,16 @@ public sealed record WindowRule
     public string? Title { get; init; }
     /// <summary>Limits the rule to these game IDs. Such rules are checked before general ones.</summary>
     public string[]? Games { get; init; }
+    /// <summary>
+    /// Marks the windows of a game launcher. While a game starts, such a window may be what the user has to click,
+    /// so it is brought to the front if it keeps waiting. Other noise never is.
+    /// </summary>
+    public bool Launcher { get; init; }
     public string? Note { get; init; }
 }
 
-public sealed record Classification(WindowClass Class, string Rule);
+/// <param name="Launcher">The matching rule marks a game launcher.</param>
+public sealed record Classification(WindowClass Class, string Rule, bool Launcher = false);
 
 public sealed record ClassifierContext(string? GameId, IReadOnlySet<int> GamePids, IReadOnlySet<int> OwnPids);
 
@@ -81,10 +87,10 @@ public sealed class WindowClassifier
         if (context.OwnPids.Contains(window.Pid)) return new(WindowClass.Own, "own-process");
         if (context.GameId is not null)
             foreach (var rule in _gameRules)
-                if (rule.Rule.Games!.Contains(context.GameId) && rule.Matches(window)) return new(rule.Rule.Class, rule.Rule.Id);
+                if (rule.Rule.Games!.Contains(context.GameId) && rule.Matches(window)) return new(rule.Rule.Class, rule.Rule.Id, rule.Rule.Launcher);
         if (context.GamePids.Contains(window.Pid)) return new(WindowClass.Game, "game-process-tree");
         foreach (var rule in _generalRules)
-            if (rule.Matches(window)) return new(rule.Rule.Class, rule.Rule.Id);
+            if (rule.Matches(window)) return new(rule.Rule.Class, rule.Rule.Id, rule.Rule.Launcher);
         return new(WindowClass.Unknown, "no-rule");
     }
 

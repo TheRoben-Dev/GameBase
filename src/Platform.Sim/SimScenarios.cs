@@ -8,10 +8,10 @@ public static class SimScenarios
 {
     public const string Normal = "normal", Slow = "slow", Handoff = "handoff", Restart = "restart",
         FocusSteal = "focus-steal", RequiredDialog = "required-dialog", Crash = "crash", NetworkLoss = "network-loss",
-        Detached = "detached";
+        Detached = "detached", LauncherClick = "launcher-click";
 
     public static IReadOnlyList<string> All { get; } =
-        [Normal, Slow, Handoff, Restart, FocusSteal, RequiredDialog, Crash, NetworkLoss, Detached];
+        [Normal, Slow, Handoff, Restart, FocusSteal, RequiredDialog, Crash, NetworkLoss, Detached, LauncherClick];
 
     public static LaunchSession Start(SimWorld world, Game game, string scenario)
     {
@@ -89,6 +89,22 @@ public static class SimScenarios
                     var p = world.StartProcess("othergame", @"C:\Program Files\Other Launcher\Games\Other\othergame.exe");
                     world.After(1500, () => Window(p));
                     world.After(9000, () => End(p));
+                });
+                break;
+            case LauncherClick:
+                // A launcher that was already running opens a window with a Play button and waits. Windows does not
+                // let a background program come to the front by itself, so the window opens behind everything.
+                world.After(600, () =>
+                {
+                    var launcher = world.StartProcess("eadesktop", @"C:\Program Files\Electronic Arts\EA Desktop\EADesktop.exe");
+                    var window = world.OpenWindow(launcher.Pid, "Launcher", "LauncherWindow", activate: false, width: 1280, height: 720);
+                    // "The user" presses Play two seconds after the window reached the front.
+                    world.When(() => world.Foreground == window.Handle, () => world.After(2000, () =>
+                    {
+                        world.CloseWindow(window.Handle);
+                        var p = Run();
+                        world.After(1200, () => Window(p));
+                    }));
                 });
                 break;
             default:

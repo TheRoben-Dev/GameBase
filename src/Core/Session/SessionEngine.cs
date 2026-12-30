@@ -61,6 +61,10 @@ public sealed class SessionEngine : IDisposable
     private WindowHandle _lastForeground;
     private DateTimeOffset _nextFocusPoll;
     private string _helperState = "none";
+    private readonly bool _surface, _pointerAutoEnabled;
+    private readonly TimeSpan _surfaceAfter;
+    private bool _pointerAuto, _pointerManual;
+    private WindowHandle _pointerManualFor, _pointerDeclinedFor;
 
     private WindowHandle _uiWindow;
     private SessionState _state = SessionState.Desktop;
@@ -85,6 +89,12 @@ public sealed class SessionEngine : IDisposable
         public DateTimeOffset StartedAt;
         public WindowInfo? Window;
         public bool ShowWindows;
+        /// <summary>Windows that came forward during the launch and were sent behind, with the time of the first attempt.</summary>
+        public readonly Dictionary<WindowHandle, DateTimeOffset> Waiting = [];
+        /// <summary>Windows that were brought to the front because they kept waiting.</summary>
+        public readonly HashSet<WindowHandle> Surfaced = [];
+        /// <summary>The user is dealing with a launcher. Further launcher windows of this launch come through at once.</summary>
+        public bool Interactive;
     }
 
     public SessionEngine(PlatformServices os, ISafetyNet safety, SessionOptions options, FeatureFlags flags,
@@ -102,7 +112,12 @@ public sealed class SessionEngine : IDisposable
                 ?? Unreadable(FeatureFlags.PadCombo, Shortcut.ParseButtons(FeatureFlags.PadCombo.Default)!.Value),
             MenuHold: flags.GetMs(FeatureFlags.MenuHoldMs), ExitHold: flags.GetMs(FeatureFlags.ExitHoldMs),
             ExitShortcut: Shortcut.Parse(flags.Get(FeatureFlags.ExitShortcut))
-                ?? Unreadable(FeatureFlags.ExitShortcut, Shortcut.Parse(FeatureFlags.ExitShortcut.Default)!));
+                ?? Unreadable(FeatureFlags.ExitShortcut, Shortcut.Parse(FeatureFlags.ExitShortcut.Default)!),
+            PointerCombo: Shortcut.ParseButtons(flags.Get(FeatureFlags.PointerCombo)) ?? PadButtons.None,
+            PointerMove: flags.Get(FeatureFlags.PointerMove));
+        _surface = flags.IsOn(FeatureFlags.SurfaceWindows);
+        _surfaceAfter = flags.GetMs(FeatureFlags.SurfaceAfterMs);
+        _pointerAutoEnabled = flags.IsOn(FeatureFlags.PointerAuto);
         os.Input.Signaled += OnSignal;
         _policy = new(flags);
         _takeMethods = flags.GetList(FeatureFlags.TakeMethods);
@@ -199,6 +214,9 @@ public sealed class SessionEngine : IDisposable
         _launch = null;
         _attention.Clear();
         _notices.Clear();
+        (_pointerAuto, _pointerManual, _pointerDeclinedFor) = (false, false, default);
+        try { _os.Input.PointerMode = false; }
+        catch (Exception e) { _log.Error("input.pointer-failed", ("error", e)); }
         try { _os.Foreground.Stop(); }
         catch (Exception e) { _log.Error("guard.stop-failed", ("error", e)); }
         try { _os.Input.Stop(); }
@@ -412,6 +430,11 @@ public sealed class SessionEngine : IDisposable
         {
             case GamePhase.Running when _state == SessionState.Launching:
                 foreach (var stale in _attention.Keys.Where(h => _os.Foreground.Describe(h) is null).ToList()) _attention.Remove(stale);
+                // The launcher has done its part. From here on its windows are ordinary noise again.
+                foreach (var handle in launch.Surfaced) _policy.Revoke(handle);
+                launch.Surfaced.Clear();
+                launch.Waiting.Clear();
+                launch.Interactive = false;
                 Move(SessionTrigger.GameReady);
                 Take(launch.Window!.Handle, "game-ready");
                 break;
@@ -445,6 +468,7 @@ public sealed class SessionEngine : IDisposable
         _log.Info("game.ended", ("game", _launch?.Game.Id), ("reason", reason));
         _launch = null;
         _notices.Clear();
+        (_pointerManual, _pointerDeclinedFor) = (false, default);
         Move(SessionTrigger.GameEnded);
         if (_keepingShell)
         {
@@ -458,6 +482,7 @@ public sealed class SessionEngine : IDisposable
     {
         if (e.Kind == WindowEventKind.Destroyed) _attention.Remove(e.Handle);
         else if (e.Kind == WindowEventKind.Foreground) HandleForeground(e.Handle, e.At);
+        else if (e.Kind == WindowEventKind.Shown) HandleShown(e.Handle);
     }
 
     private void HandleForeground(WindowHandle handle, DateTimeOffset at)
@@ -477,6 +502,21 @@ public sealed class SessionEngine : IDisposable
         var overridden = classification.Class is not (WindowClass.Own or WindowClass.Game) && _policy.IsAllowed(window.Handle) ? "user-allowed" : null;
         if (_launch is { ShowWindows: true } && _state == SessionState.Launching)
             (decision, overridden) = (decision with { Action = FocusAction.Allow }, "show-windows");
+        else if (_launch is { Window: null } starting && _state == SessionState.Launching && _surface && MayBeLauncher(window, classification))
+        {
+            // Before the game shows, a window like this is most likely its launcher. If it only passes by, it may do
+            // so behind the splash. If it stays, it waits for the user, and CheckWaiting brings it forward.
+            if (starting.Surfaced.Contains(window.Handle)) overridden = "launcher-surfaced";
+            else if (decision.Action == FocusAction.Correct)
+            {
+                if (starting.Interactive || _surfaceAfter <= TimeSpan.Zero)
+                {
+                    Surface(starting, window);
+                    (decision, overridden) = (decision with { Action = FocusAction.Allow, NeedsAttention = false }, "launcher-surfaced");
+                }
+                else starting.Waiting.TryAdd(window.Handle, Now);
+            }
+        }
 
         if (classification.Class == WindowClass.Game && _state is SessionState.InGame or SessionState.Launching)
         {
@@ -503,6 +543,11 @@ public sealed class SessionEngine : IDisposable
         }
         if (decision.NeedsAttention)
             AddAttention(window, decision.Action == FocusAction.Yield ? "focus-fight" : classification.Class == WindowClass.Required ? "required" : "unknown");
+
+        // A window that stays in front and is neither ours nor the game needs a mouse. The controller becomes one.
+        _pointerAuto = !own && classification.Class != WindowClass.Game && decision.Action != FocusAction.Correct && handle != _pointerDeclinedFor;
+        if (_pointerManual && handle != _pointerManualFor) _pointerManual = false;
+        ApplyPointer();
 
         Timeline.Add(new()
         {
@@ -531,9 +576,70 @@ public sealed class SessionEngine : IDisposable
         return launch.Pids.Contains(window.Pid);
     }
 
+    /// <summary>A window nobody knows, or one that a rule marks as a launcher's. Overlays, updaters and other known noise never qualify.</summary>
+    private static bool MayBeLauncher(WindowInfo window, Classification classification) =>
+        window.IsRealWindow && (classification.Class == WindowClass.Unknown || classification is { Class: WindowClass.Noise, Launcher: true });
+
+    /// <summary>
+    /// Windows does not let a background program put its new window in front, so a launcher's window can open
+    /// behind the splash without ever asking for focus. Shown windows are therefore looked at as well.
+    /// </summary>
+    private void HandleShown(WindowHandle handle)
+    {
+        if (_launch is not { } launch || _state is not (SessionState.Launching or SessionState.InGame) || handle == _uiWindow) return;
+        if (_os.Foreground.Describe(handle) is not { IsRealWindow: true } window || _ownPids.Contains(window.Pid)) return;
+        var classification = _classifier.Classify(window, new(launch.Game.Id, launch.Pids, _ownPids));
+        var starting = _state == SessionState.Launching && launch.Window is null && _surface;
+        if (classification.Class == WindowClass.Required)
+        {
+            AddAttention(window, "required");
+            // Something the user has to answer before the game can start. It gets the screen at once.
+            if (starting && _os.Foreground.Foreground != handle) Take(handle, "required-shown");
+        }
+        else if (starting && MayBeLauncher(window, classification)) launch.Waiting.TryAdd(handle, Now);
+    }
+
+    private void Surface(Launch launch, WindowInfo window)
+    {
+        launch.Interactive = true;
+        launch.Surfaced.Add(window.Handle);
+        launch.Waiting.Remove(window.Handle);
+        _attention.Remove(window.Handle);
+        _policy.Allow(window.Handle);
+        _log.Info("launch.window-surfaced", ("game", launch.Game.Id), ("process", window.ProcessName), ("title", window.Title));
+    }
+
+    /// <summary>
+    /// A game's launcher can stop and wait for a click: an update notice, a choice of versions, a Play button. Behind
+    /// the splash nobody would see it, and the launch would hang. So a window that came forward during a launch and
+    /// is still there after a moment is brought to the front and left there.
+    /// </summary>
+    private void CheckWaiting()
+    {
+        if (_launch is not { Window: null, Waiting.Count: > 0 } launch || _state != SessionState.Launching) return;
+        WindowInfo? longest = null;
+        foreach (var (handle, since) in launch.Waiting.ToList())
+        {
+            if (_os.Foreground.Describe(handle) is not { Visible: true } window) launch.Waiting.Remove(handle);
+            else if (Now - since >= _surfaceAfter && (longest is null || since < launch.Waiting[longest.Handle])) longest = window;
+        }
+        if (longest is null) return;
+        Surface(launch, longest);
+        Take(longest.Handle, "launcher-surfaced");
+    }
+
+    private void ApplyPointer()
+    {
+        var wanted = (_pointerAuto && _pointerAutoEnabled) || _pointerManual;
+        if (_os.Input.PointerMode == wanted) return;
+        _os.Input.PointerMode = wanted;
+        _log.Info("input.pointer", ("on", wanted), ("by", _pointerManual ? "user" : "window"), ("active", string.Join(",", _os.Input.Active)));
+    }
+
     /// <summary>Catches what the event stream missed: a dropped event, or a game window that came back without taking focus.</summary>
     private void CheckFocus()
     {
+        CheckWaiting();
         // The helper starts in the background. Its outcome belongs in the log, where a remote diagnosis looks for it.
         if (_state != SessionState.Desktop && _os.Foreground.HelperState is var helper && helper != _helperState && helper != "starting")
         {
@@ -563,6 +669,18 @@ public sealed class SessionEngine : IDisposable
         if (signal == InputSignal.Exit)
         {
             ExitNow("exit-signal");
+            return;
+        }
+        if (signal == InputSignal.Pointer)
+        {
+            // The user's switch turns off whatever is on, and otherwise turns the mode on for the window in front.
+            var front = _os.Foreground.Foreground;
+            if (_os.Input.PointerMode) (_pointerAuto, _pointerManual, _pointerDeclinedFor) = (false, false, front);
+            // Our own UI reads the controller itself. A pointer on top of that would act twice.
+            else if (_os.Foreground.Describe(front) is { } window && !_ownPids.Contains(window.Pid))
+                (_pointerManual, _pointerManualFor, _pointerDeclinedFor) = (true, front, default);
+            ApplyPointer();
+            Signal?.Invoke(signal);
             return;
         }
         if (_state == SessionState.InGame && Move(SessionTrigger.OpenUi)) Take(_uiWindow, "menu");
@@ -602,7 +720,18 @@ public sealed class SessionEngine : IDisposable
     private static List<ProcessKey> Keys(Launch launch) => [.. launch.Processes.Select(p => p.Key)];
 
     private SessionView Snapshot() => new(_state, _launch?.Game.Id, _launch?.Lifetime.Phase, _launch?.Lifetime.TimedOut ?? false,
-        _os.Network.IsOnline, [.. _attention.Values], _error, _guarded, [.. _notices]);
+        _os.Network.IsOnline, [.. _attention.Values], _error, _guarded, Notices());
+
+    private IReadOnlyList<string> Notices()
+    {
+        var launcher = _state == SessionState.Launching && _launch is { Interactive: true };
+        var pointer = (_pointerAuto && _pointerAutoEnabled) || _pointerManual;
+        if (!launcher && !pointer) return [.. _notices];
+        var all = new SortedSet<string>(_notices);
+        if (launcher) all.Add("launcher-window");
+        if (pointer) all.Add("pointer");
+        return [.. all];
+    }
 
     public void Dispose()
     {

@@ -16,6 +16,10 @@ namespace App.Platform.Windows;
 /// (https://learn.microsoft.com/windows/win32/winmsg/lowlevelkeyboardproc);
 /// and XInput polling for the controller combination
 /// (https://learn.microsoft.com/windows/win32/api/xinput/nf-xinput-xinputgetstate).
+/// In pointer mode the controller also drives the mouse pointer, through ordinary system input
+/// (https://learn.microsoft.com/windows/win32/api/winuser/nf-winuser-sendinput). That input goes to whatever window
+/// is under the pointer, the way a mouse would; nothing is sent into a process. Windows drops it for windows that
+/// run with higher rights than this program.
 /// </summary>
 public sealed class InputGuard : IInputGuard, IDisposable
 {
@@ -37,6 +41,10 @@ public sealed class InputGuard : IInputGuard, IDisposable
     private bool _winDown, _winUsedAsModifier;
     private volatile bool _hotkey;
     private int _polling;
+    private PadButtons _comboSeen;
+    private volatile bool _pointerMode;
+    private Thread? _pointerThread;
+    private bool _relativeMove;
 
     public InputGuard() => _hookCallback = OnKey; // The field keeps the delegate alive while the hook exists.
 
@@ -45,10 +53,31 @@ public sealed class InputGuard : IInputGuard, IDisposable
     /// <summary>Keys the hook kept away from Windows since the start. For tests and diagnostics.</summary>
     public int BlockedKeys { get; private set; }
 
+    public bool PointerMode
+    {
+        get => _pointerMode;
+        set
+        {
+            if (value == _pointerMode || (value && _thread is null)) return;
+            _pointerMode = value;
+            if (value)
+            {
+                _pointerThread = new Thread(PointerLoop) { IsBackground = true, Name = "pad-pointer" };
+                _pointerThread.Start();
+            }
+            else
+            {
+                _pointerThread?.Join(500);
+                _pointerThread = null;
+            }
+        }
+    }
+
     public void Start(InputGuardOptions options)
     {
         if (_thread is not null) return;
         _options = options;
+        _relativeMove = options.PointerMove == "relative";
         lock (_active) _active.Clear();
         using var ready = new ManualResetEventSlim();
         _thread = new Thread(() => Run(options, ready)) { IsBackground = true, Name = "input-guard", Priority = ThreadPriority.Highest };
@@ -64,6 +93,7 @@ public sealed class InputGuard : IInputGuard, IDisposable
     public void Stop()
     {
         if (_thread is null) return;
+        PointerMode = false;
         _timer?.Dispose();
         _timer = null;
         PInvoke.PostThreadMessage(_threadId, PInvoke.WM_QUIT, default, default);
@@ -173,6 +203,7 @@ public sealed class InputGuard : IInputGuard, IDisposable
                 _nextRefresh = now + HookRefresh;
                 PInvoke.PostThreadMessage(_threadId, RefreshMessage, default, default);
             }
+            var held = PadButtons.None;
             for (uint i = 0; i < _pads.Length; i++)
             {
                 // Asking for a controller that isn't there is slow, so empty slots are asked rarely.
@@ -183,7 +214,16 @@ public sealed class InputGuard : IInputGuard, IDisposable
                     detector.Update(PadButtons.None, now);
                     continue;
                 }
-                if (detector.Update((PadButtons)(ushort)state.Gamepad.wButtons, now) is { } signal) Signaled?.Invoke(signal);
+                var buttons = (PadButtons)(ushort)state.Gamepad.wButtons;
+                held |= buttons;
+                if (detector.Update(buttons, now) is { } signal) Signaled?.Invoke(signal);
+            }
+            // The pointer switch acts on the press, once, and not again until a button of it was let go.
+            if (_options is { PointerCombo: not PadButtons.None and var combo })
+            {
+                var all = (held & combo) == combo;
+                if (all && _comboSeen != combo) Signaled?.Invoke(InputSignal.Pointer);
+                _comboSeen = all ? combo : PadButtons.None;
             }
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException)
@@ -193,5 +233,100 @@ public sealed class InputGuard : IInputGuard, IDisposable
             lock (_active) _active.Remove("controller");
         }
         finally { Volatile.Write(ref _polling, 0); }
+    }
+
+    /// <summary>Reads the controllers about 120 times a second while pointer mode is on, and moves the pointer accordingly.</summary>
+    private void PointerLoop()
+    {
+        var pointer = new PadPointer();
+        var retryAt = new long[4];
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var (last, fresh) = (0.0, true);
+        lock (_active) _active.Add(_relativeMove ? "pointer-relative" : "pointer-cursor");
+        try
+        {
+            while (_pointerMode)
+            {
+                Thread.Sleep(8);
+                var now = clock.Elapsed.TotalSeconds;
+                var dt = (float)Math.Min(now - last, 0.05);
+                last = now;
+                if (ReadPads(retryAt, clock.ElapsedMilliseconds) is not { } pad)
+                {
+                    Send(pointer.Release());
+                    fresh = true;
+                    continue;
+                }
+                // What is held while the mode begins, such as the buttons that switched it on, must not click.
+                if (fresh) pointer.Begin(pad.Buttons);
+                fresh = false;
+                Send(pointer.Update(pad, dt));
+            }
+        }
+        catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
+        finally
+        {
+            Send(pointer.Release());
+            lock (_active) _active.RemoveAll(a => a.StartsWith("pointer-", StringComparison.Ordinal));
+        }
+    }
+
+    /// <summary>All connected controllers act as one: whichever the user picks up works.</summary>
+    private static PadState? ReadPads(long[] retryAt, long nowMs)
+    {
+        PadState? all = null;
+        for (uint i = 0; i < retryAt.Length; i++)
+        {
+            if (nowMs < retryAt[i]) continue;
+            if (PInvoke.XInputGetState(i, out var state) != (uint)WIN32_ERROR.ERROR_SUCCESS)
+            {
+                retryAt[i] = nowMs + 2000;
+                continue;
+            }
+            var pad = state.Gamepad;
+            var one = new PadState((PadButtons)(ushort)pad.wButtons, Axis(pad.sThumbLX), Axis(pad.sThumbLY), Axis(pad.sThumbRX), Axis(pad.sThumbRY));
+            all = all is not { } sum ? one : new(sum.Buttons | one.Buttons,
+                Math.Clamp(sum.LeftX + one.LeftX, -1, 1), Math.Clamp(sum.LeftY + one.LeftY, -1, 1),
+                Math.Clamp(sum.RightX + one.RightX, -1, 1), Math.Clamp(sum.RightY + one.RightY, -1, 1));
+        }
+        return all;
+
+        static float Axis(short value) => Math.Max(value / 32767f, -1);
+    }
+
+    /// <summary>Turns pointer actions into system input. Public so that a test can check the real output path without a controller.</summary>
+    public void Send(PointerActions actions)
+    {
+        if (actions.IsNothing) return;
+        Span<INPUT> inputs = stackalloc INPUT[6 + actions.Keys.Count * 2];
+        var count = 0;
+        if (actions.MoveX != 0 || actions.MoveY != 0)
+        {
+            // Setting the position moves by exact pixels. Sent movement would pass through the user's mouse speed and
+            // acceleration settings first, so it is the fallback.
+            if (_relativeMove || !PInvoke.GetCursorPos(out var at) || !PInvoke.SetCursorPos(at.X + actions.MoveX, at.Y + actions.MoveY))
+                inputs[count++] = Mouse(MOUSE_EVENT_FLAGS.MOUSEEVENTF_MOVE, actions.MoveX, actions.MoveY);
+        }
+        if (actions.Release.HasFlag(MouseButtons.Left)) inputs[count++] = Mouse(MOUSE_EVENT_FLAGS.MOUSEEVENTF_LEFTUP);
+        if (actions.Release.HasFlag(MouseButtons.Right)) inputs[count++] = Mouse(MOUSE_EVENT_FLAGS.MOUSEEVENTF_RIGHTUP);
+        if (actions.Press.HasFlag(MouseButtons.Left)) inputs[count++] = Mouse(MOUSE_EVENT_FLAGS.MOUSEEVENTF_LEFTDOWN);
+        if (actions.Press.HasFlag(MouseButtons.Right)) inputs[count++] = Mouse(MOUSE_EVENT_FLAGS.MOUSEEVENTF_RIGHTDOWN);
+        if (actions.Wheel != 0) inputs[count++] = Mouse(MOUSE_EVENT_FLAGS.MOUSEEVENTF_WHEEL, data: actions.Wheel);
+        foreach (var key in actions.Keys)
+        {
+            inputs[count].type = INPUT_TYPE.INPUT_KEYBOARD;
+            inputs[count++].Anonymous.ki.wVk = (VIRTUAL_KEY)key;
+            inputs[count].type = INPUT_TYPE.INPUT_KEYBOARD;
+            inputs[count].Anonymous.ki.wVk = (VIRTUAL_KEY)key;
+            inputs[count++].Anonymous.ki.dwFlags = KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP;
+        }
+        if (count > 0) PInvoke.SendInput(inputs[..count], Marshal.SizeOf<INPUT>());
+
+        static INPUT Mouse(MOUSE_EVENT_FLAGS flags, int x = 0, int y = 0, int data = 0)
+        {
+            var input = new INPUT { type = INPUT_TYPE.INPUT_MOUSE };
+            input.Anonymous.mi = new() { dx = x, dy = y, mouseData = unchecked((uint)data), dwFlags = flags };
+            return input;
+        }
     }
 }

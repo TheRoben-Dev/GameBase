@@ -17,6 +17,8 @@ public enum InputSignal
     Menu,
     /// <summary>Leave the session and return to the desktop, now.</summary>
     Exit,
+    /// <summary>Switch the controller-as-mouse mode on or off.</summary>
+    Pointer,
 }
 
 [Flags]
@@ -102,7 +104,9 @@ public sealed class HoldDetector(PadButtons combo, TimeSpan menuHold, TimeSpan e
 }
 
 /// <param name="BlockSystemKeys">Keep the Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc away from Windows.</param>
-public sealed record InputGuardOptions(bool BlockSystemKeys, PadButtons Combo, TimeSpan MenuHold, TimeSpan ExitHold, Shortcut? ExitShortcut);
+/// <param name="PointerCombo">Pressed together, these raise the Pointer signal. None turns that off.</param>
+public sealed record InputGuardOptions(bool BlockSystemKeys, PadButtons Combo, TimeSpan MenuHold, TimeSpan ExitHold, Shortcut? ExitShortcut,
+    PadButtons PointerCombo = PadButtons.None, string PointerMove = "cursor");
 
 /// <summary>
 /// The Host's own reserved input. It works whatever has focus and whatever state the UI is in, which is what
@@ -116,4 +120,9 @@ public interface IInputGuard
     void Stop();
     /// <summary>The parts that are really running, such as "hotkey", "key-block" and "controller". For logs and the self-test.</summary>
     IReadOnlyList<string> Active { get; }
+    /// <summary>
+    /// While on, the controller moves the mouse pointer and clicks (see <see cref="PadPointer"/>). Only the session
+    /// engine switches it, and only while a window that is not a game needs the user.
+    /// </summary>
+    bool PointerMode { get; set; }
 }

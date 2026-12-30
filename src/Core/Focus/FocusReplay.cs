@@ -42,7 +42,7 @@ public static class FocusReplay
             if (record.Override == "user-allowed") policy.Allow(record.Window.Handle);
             var action = policy.Decide(record.Window, classification, record.At).Action;
             // Decisions the session made on top of the rules stand as recorded, as long as the rules still see the same kind of window.
-            if (record.Override is "show-windows" or "hand-to-game" or "quick-menu" && classification.Class == record.Class) action = record.Action;
+            if (record.Override is "show-windows" or "hand-to-game" or "quick-menu" or "launcher-surfaced" && classification.Class == record.Class) action = record.Action;
             steps.Add(new(record, classification.Class, classification.Rule, action));
         }
         return steps;

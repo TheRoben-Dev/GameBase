@@ -32,7 +32,8 @@ The **session engine** in `src/Core` owns all decisions and runs on one thread. 
 ## Carried forward
 
 - Milestone 4: the Host starts the UI and restarts it after a crash. Until then the UI is started by hand.
-- Milestone 4: the UI ignores controller input while it is not in front, and reacts to the Host's `input` events and `notices`.
+- Milestone 4: the UI ignores controller input while it is not in front or while the `pointer` notice is set, reacts to the Host's `input` events, and explains the `launcher-window` notice on the splash.
+- Milestone 6: an on-screen keyboard for launchers that ask for text.
 - Milestone 5: start Steam silently when a session begins.
 - Milestone 6: offer to turn off known overlays and updaters; settings screens for the input flags; show a diagnostics preview before exporting.
 - Milestone 9: sign the release if the owner provides a certificate, so the focus helper can run.

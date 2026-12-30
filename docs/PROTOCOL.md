@@ -21,13 +21,19 @@
 | `closeGame` | `force` | `ack` |
 | `resolveAttention` | `id`, `show` | `ack` |
 | `exportDiagnostics` | `preview` | `diagnostics` |
-| `simControl` (simulator only) | `scenario` or null, or `signal`: `menu`, `exit` | `ack` |
+| `simControl` (simulator only) | `scenario` or null, or `signal`: `menu`, `exit`, `pointer` | `ack` |
 
 `ack` means the request was accepted. Its effect arrives as a `session` event, which always carries the complete state: `state`, `gameId`, `phase`, `launchTimedOut`, `online`, `attention`, `error`, `guarded`, `notices`.
 
-`notices` lists things the user should know about the running game. So far: `game-elevated`, the game runs as administrator and can't be fully managed.
+`notices` lists things the user should know right now:
 
-**Reserved input:** the Host handles the exit shortcut, the controller combination and the Windows key itself (see [FOCUS.md](FOCUS.md)). After the session state has reacted, the Host sends an `input` event with `signal` `menu` or `exit`, so the UI can play the matching motion. The UI never has to act on it for the session to be correct. While the UI is not in front it must ignore controller input, because XInput also reaches background programs.
+| Notice | Meaning |
+|---|---|
+| `game-elevated` | The game runs as administrator and can't be fully managed. |
+| `launcher-window` | A launcher or dialog of the starting game is in front and waits for the user. The UI is behind it and should say so. |
+| `pointer` | The controller currently drives the mouse pointer (see [FOCUS.md](FOCUS.md)). The UI must ignore controller input while this is set, like whenever it isn't focused. |
+
+**Reserved input:** the Host handles the exit shortcut, the controller combination and the Windows key itself (see [FOCUS.md](FOCUS.md)). After the session state has reacted, the Host sends an `input` event with `signal` `menu`, `exit` or `pointer`, so the UI can play the matching motion. The UI never has to act on it for the session to be correct. While the UI is not in front it must ignore controller input, because XInput also reaches background programs.
 
 **Diagnostics:** `exportDiagnostics` with `preview` true answers with the list of files an export would contain (`name`, `bytes`, `contains`) and writes nothing. With `preview` false the Host writes the zip file into the data folder's `exports` folder and answers with the same list and the file's `path`. The UI can't choose the path.
 

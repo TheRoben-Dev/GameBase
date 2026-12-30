@@ -41,6 +41,8 @@ public sealed class SimWorld(TimeProvider time)
     public event Action<InputSignal>? Signaled;
     /// <summary>What the session asked the input guard for, or null while it is stopped.</summary>
     public InputGuardOptions? InputGuard { get; set; }
+    /// <summary>Whether the controller currently drives the mouse pointer.</summary>
+    public bool PointerMode { get; set; }
 
     /// <summary>The user holds the controller combination or presses the exit shortcut.</summary>
     public void Signal(InputSignal signal)
@@ -50,6 +52,16 @@ public sealed class SimWorld(TimeProvider time)
 
     public IReadOnlyList<ProcessInfo> Processes { get { lock (_gate) return [.. _processes.Values]; } }
     public IReadOnlyList<SimWindow> Windows { get { lock (_gate) return [.. _windows]; } }
+
+    /// <summary>Runs the action once the condition holds, checked at every step. For scripts that wait on what the session does.</summary>
+    public void When(Func<bool> condition, Action run, double checkEveryMs = 50)
+    {
+        After(checkEveryMs, () =>
+        {
+            if (condition()) run();
+            else When(condition, run, checkEveryMs);
+        });
+    }
 
     public void After(double ms, Action run)
     {

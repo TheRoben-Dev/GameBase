@@ -185,9 +185,14 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             case SimControl sim:
                 if (stores.OfType<SimStore>().FirstOrDefault() is not { } store) return new Failure("unsupported", "Not a simulator host");
                 if (sim.Scenario is not null && !SimScenarios.All.Contains(sim.Scenario)) return new Failure("invalid", "Unknown scenario");
-                if (sim.Signal is not (null or "menu" or "exit")) return new Failure("invalid", "Unknown signal");
+                if (sim.Signal is not (null or "menu" or "exit" or "pointer")) return new Failure("invalid", "Unknown signal");
                 if (sim.Signal is null) store.ForcedScenario = sim.Scenario;
-                else simulateSignal?.Invoke(sim.Signal == "menu" ? Core.Input.InputSignal.Menu : Core.Input.InputSignal.Exit);
+                else simulateSignal?.Invoke(sim.Signal switch
+                {
+                    "menu" => Core.Input.InputSignal.Menu,
+                    "pointer" => Core.Input.InputSignal.Pointer,
+                    _ => Core.Input.InputSignal.Exit,
+                });
                 return new Ack();
             default:
                 return new Failure("unsupported", "Unknown request");

@@ -55,6 +55,30 @@ public class TimelineTests
             rig.World.Activate(window.Handle);
             rig.Run(500);
         },
+        ["launcher-takes-focus-and-waits"] = rig =>
+        {
+            rig.Launch(SimScenarios.Slow);
+            rig.Run(500);
+            var launcher = rig.World.StartProcess("upc", @"C:\Program Files (x86)\Ubisoft\Ubisoft Game Launcher\upc.exe");
+            var first = rig.World.OpenWindow(launcher.Pid, "Ubisoft Connect", width: 1280, height: 720);
+            rig.Run(5000);
+            // The user answers it, and the launcher shows its next window.
+            rig.World.CloseWindow(first.Handle);
+            rig.World.OpenWindow(launcher.Pid, "Cloud save", width: 600, height: 300);
+            rig.Run(2000);
+        },
+        ["launcher-passes-by"] = rig =>
+        {
+            rig.Launch(SimScenarios.Normal);
+            var launcher = rig.World.StartProcess("epicgameslauncher", @"C:\Program Files\Epic Games\Launcher\EpicGamesLauncher.exe");
+            var window = rig.World.OpenWindow(launcher.Pid, "Epic Games Launcher", width: 1280, height: 720);
+            rig.Run(1200);
+            rig.World.CloseWindow(window.Handle);
+            rig.Run(4000);
+            // It comes back while the game runs, and is an interruption like any other.
+            rig.World.OpenWindow(launcher.Pid, "Epic Games Launcher", width: 1280, height: 720);
+            rig.Run(1000);
+        },
     };
 
     public static TheoryData<string> Names => [.. SimScenarios.All.Select(s => "scenario-" + s), .. Scripts.Keys];

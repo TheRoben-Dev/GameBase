@@ -52,6 +52,10 @@ Newest last. Each entry says what was chosen and why.
 
 **D-025 · Focus is checked on a timer as well as on events** (`focus.pollMs`, 500 ms). Windows can drop events, and a game window that comes back without taking focus sends none.
 
+**D-026 · A launcher window that keeps waiting during a launch is brought to the front by the Host** (`launch.surfaceWindows`, after `launch.surfaceAfterMs`, 3 seconds). The owner asked that a game's launcher can never leave them locked behind the splash. The wait keeps passing status windows out of sight, which is the "uninterrupted" half of the same goal. Only unknown windows and windows of rules marked as launchers qualify, so an overlay or updater can't use this to get in front. Windows that open without focus are watched too, because Windows does not let a background program put its window in front.
+
+**D-027 · The controller becomes a mouse while a window that is not the game needs the user** (`input.pointerAuto`, switch by hand with Back + right stick click). Without it, a surfaced launcher would still mean getting up for a mouse. The pointer logic is plain arithmetic in Core and is unit tested; the Windows side sends ordinary system input. It never targets a process, and it is off whenever the game or the UI is in front unless the user switched it on. The pointer is moved by setting its position, because sent movement passes through the user's mouse acceleration; `input.pointerMove` selects the other way.
+
 ## Dependencies
 
 | Package | Used by | Why |

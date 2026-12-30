@@ -29,6 +29,38 @@ The Host listens for foreground changes from outside all other processes (`SetWi
 
 No window is ever closed, hidden or killed. A hidden required dialog would look like a frozen game.
 
+## Launchers that wait
+
+Some games open a launcher of their own first, and it waits: for a Play button, an update notice, a choice between versions. Sent behind the splash, nobody would see it and the launch would hang. So while a game starts and has no window yet, launcher windows get different treatment:
+
+1. A window of a known launcher (rules marked `"launcher": true`) or of a program no rule knows is a candidate. Overlays, updaters and other plain noise never are.
+2. If it takes focus, it goes behind the splash at first, like any interruption. If it opens in the background, which is what Windows makes a program do that is not in front, it is noted as well.
+3. If it is still there after `launch.surfaceAfterMs` (3 seconds), it waits for the user. The Host brings it to the front and leaves it there. Status windows that pass by are gone before that and are never seen.
+4. From then on, the next windows of that launch come through at once, because the user is in the middle of dealing with a launcher.
+5. A `Required` dialog that opens in the background gets the screen immediately.
+6. When the game's own window shows, launcher windows are ordinary noise again.
+
+The session reports `launcher-window` while this is going on, so the UI can explain what is on screen. The timeline shows these decisions as `launcher-surfaced`. `launch.surfaceWindows` turns the behavior off, and `launch.surfaceAfterMs` set to 0 lets candidates through without the wait. After `launch.timeoutMs` (45 seconds) the UI still offers **Keep waiting**, **Show windows** and **Cancel**, as a last way out.
+
+A launcher that belongs to the game itself (started by it, or in its install folder) counts as the game and is in front anyway.
+
+### The controller as a mouse
+
+A launcher wants a mouse, and the user holds a controller. While a window that is neither the UI nor the game is deliberately left in front, such as a launcher that waits, a required dialog or a window the user chose to show, the Host turns the controller into a mouse:
+
+| Control | Does |
+|---|---|
+| Left stick | Moves the pointer. Small movements are fine, a full push is fast |
+| **A** | Left mouse button. Hold it to drag |
+| **X** | Right mouse button |
+| Right stick | Scrolls |
+| D-pad | Arrow keys |
+| **B** / **Y** | Escape / Enter |
+
+**Back + right stick click** switches the mode on or off by hand (`input.pointerCombo`). That is how to use it on a launcher that counts as part of the game, where the Host can't know that a mouse is needed. Switching it off on a window keeps it off for that window. `input.pointerAuto` turns the automatic part off.
+
+The mode ends by itself when the game or the UI comes to the front, and always when the session ends. The pointer is moved by setting its position (`input.pointerMove` `cursor`), with sent mouse movement as the other way (`relative`). Clicks and keys are ordinary system input (`SendInput`), which goes to the window under the pointer like a real mouse would. Nothing is sent into a game's process.
+
 If a window takes focus back more than `focus.refocusLimit` times (4) within `focus.refocusPeriodMs` (5 seconds), the guard stops and leaves it in front. The user then decides in **Needs attention**. The same limit applies when a game keeps handing focus to the UI: the session then opens the quick menu instead of fighting.
 
 Focus events can get lost. Every `focus.pollMs` (500 ms) the engine looks at the foreground window itself and treats a change it was not told about like an event.
@@ -55,6 +87,7 @@ Built-in rules are in [`src/Core/Focus/window-rules.json`](../src/Core/Focus/win
 
 - `process`, `windowClass` and `title` are case-insensitive regular expressions. All that are given must match.
 - `class` is `Required`, `Noise` or `Game`.
+- `"launcher": true` on a `Noise` rule marks a game launcher. Its windows are brought forward when they keep waiting while a game starts (see below).
 - Rules with `games` apply to those games only and are checked before all others.
 - Patterns run on an engine that can't stall, which in return has no lookarounds or backreferences. A rule that can't be used is skipped and named in the log.
 
@@ -89,6 +122,7 @@ These work whatever has focus and whatever the UI is doing, because the Host han
 | Hold **Back+Start** (View+Menu) for 3 seconds | Exit to the desktop, now | `input.combo`, `input.exitHoldMs` |
 | Hold **Back+Start** for 0.6 seconds | Open or close the quick menu | `input.menuHoldMs` |
 | **Windows key** alone | Open or close the quick menu | `input.blockKeys` |
+| **Back + right stick click** | Controller as mouse, on or off | `input.pointerCombo` |
 
 The exit shortcut is a registered hotkey. If another program already holds that shortcut, the keyboard hook catches it instead, and `--self-test` says so. Controllers are read with XInput.
 
@@ -120,6 +154,9 @@ Timelines under `tests/Timelines` are regression tests. The simulator's scripted
 - **Games that read the keyboard at a low level** still see the Windows key and Alt+Tab being pressed. Blocking keeps the keys from Windows, not from the game.
 - **Key blocking depends on a hook that Windows can remove** when the Host answers too slowly. The Host installs it again every 30 seconds, so a gap can exist for that long.
 - **Controllers that are not XInput devices** can't give the hold combination. The keyboard shortcut always works.
+- **The controller mouse can't reach a window with higher rights.** Windows drops input that a normal program sends to a window running as administrator. A launcher that runs elevated needs a real mouse or keyboard. The same holds for UAC prompts.
+- **No on-screen keyboard yet.** A launcher that asks for a password still needs a keyboard. It is planned with the full UI.
+- **A launcher that never shows a window** while it waits, or waits inside a window that already counts as the game, can't be told apart from a slow start. The pointer switch and the 45-second choice cover it.
 - **Adoption can be wrong.** A fullscreen window of an unrelated new program would be taken for the game. Give that program a `Noise` rule, or turn `focus.adoptFullscreen` off.
 
 Everything on this page that has not run on a real PC has an entry in [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md).

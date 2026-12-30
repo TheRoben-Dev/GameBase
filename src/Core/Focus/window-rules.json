@@ -1,19 +1,20 @@
 // First match wins. Rules with "games" are checked before all others.
 // Copy entries into window-rules.json in the data folder to override them.
+// "launcher": true marks game launchers: while a game starts, their windows are brought forward if they keep waiting.
 [
   { "id": "steam-required", "class": "Required", "process": "^steam(webhelper)?$",
     "title": "sync|conflict|agreement|eula|sign in|login|steam guard|error|unable|support",
     "note": "Steam dialogs that hold a launch until they are answered" },
-  { "id": "steam-window", "class": "Noise", "process": "^steam(webhelper)?$" },
+  { "id": "steam-window", "class": "Noise", "launcher": true, "process": "^steam(webhelper)?$" },
   { "id": "anticheat", "class": "Required", "process": "easyanticheat|^eac|beservice|battleye|vgtray|faceit" },
   { "id": "epic-required", "class": "Required", "process": "^epicgameslauncher|^epicwebhelper", "title": "sign in|log in|agreement|conflict" },
-  { "id": "epic-window", "class": "Noise", "process": "^epicgameslauncher|^epicwebhelper" },
-  { "id": "gog-window", "class": "Noise", "process": "^galaxyclient" },
+  { "id": "epic-window", "class": "Noise", "launcher": true, "process": "^epicgameslauncher|^epicwebhelper" },
+  { "id": "gog-window", "class": "Noise", "launcher": true, "process": "^galaxyclient" },
   { "id": "ea-required", "class": "Required", "process": "^eadesktop|^ealauncher|^origin$", "title": "sign in|log in|agreement|conflict" },
-  { "id": "ea-window", "class": "Noise", "process": "^eadesktop|^ealauncher|^eabackgroundservice|^origin$" },
+  { "id": "ea-window", "class": "Noise", "launcher": true, "process": "^eadesktop|^ealauncher|^eabackgroundservice|^origin$" },
   { "id": "ubisoft-required", "class": "Required", "process": "^upc$|^ubisoftconnect", "title": "log in|sign in|agreement|conflict" },
-  { "id": "ubisoft-window", "class": "Noise", "process": "^upc$|^ubisoftconnect" },
-  { "id": "battlenet-window", "class": "Noise", "process": "^battle\\.net" },
+  { "id": "ubisoft-window", "class": "Noise", "launcher": true, "process": "^upc$|^ubisoftconnect" },
+  { "id": "battlenet-window", "class": "Noise", "launcher": true, "process": "^battle\\.net" },
   { "id": "windows-crash", "class": "Required", "process": "^werfault$", "note": "A crashed game can stay alive until this is closed" },
   { "id": "windows-security", "class": "Required", "process": "^credentialuibroker$|^consent$" },
   { "id": "windows-shell", "class": "Noise", "process": "^(explorer|searchhost|searchapp|startmenuexperiencehost|shellexperiencehost|textinputhost|widgets|lockapp|phoneexperiencehost)$" },

@@ -45,6 +45,8 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | Controller polling runs on a PC without controllers | VERIFIED-CI | `InputGuardTests.Controller_polling_survives_a_pc_without_controllers` |
 | Windows refuses to start the unsigned focus helper, and the guard goes on with its other methods | VERIFIED-CI | `FocusHelperTests.The_unsigned_helper_never_counts_as_ready_and_the_guard_uses_its_other_methods` |
 | A signed copy of the focus helper under Program Files gets uiAccess and sets the foreground window | VERIFIED-CI | `FocusHelperTests` (certificate made on the runner) |
+| A launcher that waits for a click is brought forward by the real session engine, whether it took focus or opened without it; the click starts the game and the game ends up in front | VERIFIED-CI | `LauncherTests.A_session_brings_a_waiting_launcher_forward_and_the_click_leads_into_the_game` |
+| The controller pointer's output moves the pointer by exact pixels, clicks a button and sends Enter | VERIFIED-CI | `LauncherTests` (no controller on the runner; the output path is driven directly) |
 | The system summary names Windows build, processor, memory and graphics card | VERIFIED-CI | `ServiceTests.System_summary_describes_this_windows` |
 | A diagnostics export holds no user name, PC name or stored secret, and includes a log that is still open | VERIFIED-CI | `ServiceTests`, `DiagnosticsTests` |
 
@@ -195,6 +197,24 @@ Expected:    Borderless: the UI appears over the game and the game continues aft
 Assumption:  The Host may take focus right after a key that it handled itself
 If it fails: Reorder `focus.takeMethods`, then export diagnostics
 Code:        src/Core/Session/SessionEngine.cs (OnSignal, OpenUi, ReturnToGame)
+
+### WV-019: A launcher that waits for a click comes to the front by itself
+Status:      UNVERIFIED-LIVE
+Risk:        High
+Steps:       1. Start a game that opens its own launcher first (for example one with a Play button or an update notice). 2. Touch nothing for 5 seconds.
+Expected:    The launcher is in front after about 3 seconds and stays there. A launcher that only flashes a status window is never seen. After Play, the game comes up and the launcher no longer interrupts
+Assumption:  The launcher's window is a normal visible window of a known launcher or of a program no rule knows, and one of the focus methods may bring it forward
+If it fails: Set `launch.surfaceAfterMs` to 0. If the window still stays behind, export diagnostics; the timeline names its program for a `"launcher": true` rule. The 45-second choice **Show windows** remains
+Code:        src/Core/Session/SessionEngine.cs (CheckWaiting, HandleShown)
+
+### WV-020: The controller works as a mouse on a launcher
+Status:      UNVERIFIED-LIVE
+Risk:        Medium
+Steps:       1. With a launcher in front as in WV-019, move the left stick and press A on its Play button. 2. In a running game, press Back + right stick click, move the stick, press the combination again.
+Expected:    1. The pointer moves smoothly and the button reacts. 2. The pointer appears and moves, then the controller is the game's again
+Assumption:  The controller is an XInput device, and the launcher runs with normal rights
+If it fails: Set `input.pointerMove` to `relative`. An elevated launcher can't be reached at all (see Known limits in FOCUS.md)
+Code:        src/Core/Input/PadPointer.cs, src/Platform.Windows/InputGuard.cs
 
 ## Stores
 

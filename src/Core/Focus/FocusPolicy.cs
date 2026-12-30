@@ -31,6 +31,8 @@ public sealed class FocusPolicy(FeatureFlags flags)
     /// <summary>The user chose to see this window, so it stays in front from now on.</summary>
     public void Allow(WindowHandle handle) => _userAllowed.Add(handle);
 
+    public void Revoke(WindowHandle handle) => _userAllowed.Remove(handle);
+
     public bool IsAllowed(WindowHandle handle) => _userAllowed.Contains(handle);
 
     public void Reset() { _attempts.Clear(); _yielded.Clear(); _userAllowed.Clear(); }

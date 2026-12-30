@@ -51,10 +51,22 @@ public sealed class FeatureFlags
     public static readonly FlagDefinition SafeMode = new("session.safeMode", "off",
         "Never close Explorer or change system settings. Same as starting with --safe-mode.", "on", "off");
 
+    public static readonly FlagDefinition SurfaceWindows = new("launch.surfaceWindows", "on",
+        "While a game starts, bring a launcher or dialog to the front when it keeps waiting, so a launch can't get stuck behind the splash.", "on", "off");
+    public static readonly FlagDefinition SurfaceAfterMs = new("launch.surfaceAfterMs", "3000",
+        "How long such a window may wait behind the splash before it is brought to the front. Short-lived status windows are gone by then. 0 lets every window through at once.");
+    public static readonly FlagDefinition PointerCombo = new("input.pointerCombo", "back+rightthumb",
+        "Controller buttons that switch the controller-as-mouse mode on and off.");
+    public static readonly FlagDefinition PointerMove = new("input.pointerMove", "cursor",
+        "How the controller moves the pointer: 'cursor' sets its position, 'relative' sends mouse movement.", "cursor", "relative");
+    public static readonly FlagDefinition PointerAuto = new("input.pointerAuto", "on",
+        "Switch the controller-as-mouse mode on by itself while a launcher or dialog is in front.", "on", "off");
+
     public static IReadOnlyList<FlagDefinition> All { get; } =
         [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
          TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode,
-         AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut];
+         AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
+         SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove];
 
     private readonly Dictionary<string, string> _values;
 

@@ -57,11 +57,77 @@ public static class SimReplay
         var consumed = 0;
         var showedWindows = false;
 
+        // A window that the engine brought forward by itself had been waiting behind the splash for a while, without a
+        // record of its own. It has to be there, unseen, that much earlier.
+        var surfaceAfter = flags.GetMs(FeatureFlags.SurfaceAfterMs);
+        var surfaced = records.Where(r => r.Override == "launcher-surfaced").Select(r => r.Window.Handle).ToHashSet();
+        var waiting = new Queue<FocusRecord>();
+        var known = new HashSet<WindowHandle>();
+        foreach (var record in records)
+            if (known.Add(record.Window.Handle) && record is { Override: "launcher-surfaced", Relation: not "own" }) waiting.Enqueue(record);
+        // And the other way round: a window that was sent behind during a launch and never brought forward was gone
+        // before its wait was over. Recorded handle and the time by which it must have closed.
+        var leaving = new List<(WindowHandle Handle, DateTimeOffset At)>();
+
         void Step(double ms = 0)
         {
             clock.Advance(ms);
+            while (waiting.Count > 0 && waiting.Peek().At - surfaceAfter <= clock.GetUtcNow())
+            {
+                var record = waiting.Dequeue();
+                if (handles.ContainsKey(record.Window.Handle)) continue;
+                if (record.GameId is { } gameId) Launch(gameId);
+                Open(record, activate: false);
+            }
+            foreach (var (recorded, at) in leaving.Where(l => l.At <= clock.GetUtcNow()).ToList())
+            {
+                leaving.Remove((recorded, at));
+                var gameShows = world.Windows.Any(w => gamePids.Contains(w.Pid));
+                if (engine.View.State != SessionState.Launching || gameShows || !handles.Remove(recorded, out var handle)) continue;
+                world.CloseWindow(handle);
+            }
             world.Step();
             engine.Step();
+        }
+
+        void Launch(string gameId)
+        {
+            if (engine.View.GameId is not null || engine.View.State != SessionState.Home) return;
+            var parts = gameId.Split(':', 2);
+            var game = new Game { Store = parts[0], StoreGameId = parts.Length > 1 ? parts[1] : "", Title = gameId, Installed = true };
+            // Stands in for whatever the store started. It has no window, and keeps the launch alive until the recording moves on.
+            root = world.StartProcess("replay-launch");
+            gamePids.Add(root.Pid);
+            var session = new LaunchSession { Game = game, Root = root.Key };
+            // The launch answer arrives from another thread, as from a real store. Wait for it, so that the replay
+            // does not depend on how busy the thread pool is.
+            using var answered = new ManualResetEventSlim();
+            void Answered() => answered.Set();
+            engine.WorkAvailable += Answered;
+            engine.StartGame(game, _ => Task.FromResult(session));
+            answered.Reset();
+            world.Step();
+            engine.Step();
+            answered.Wait(TimeSpan.FromSeconds(5));
+            engine.WorkAvailable -= Answered;
+            world.Step();
+            engine.Step();
+        }
+
+        WindowHandle Open(FocusRecord record, bool activate)
+        {
+            var w = record.Window;
+            if (!pids.ContainsKey(w.Pid))
+            {
+                // A window that the engine had to adopt belongs to a program it could not tie to the launch.
+                var child = record.Relation == "game" && record.Rule != "adopted-fullscreen" && root is not null;
+                var process = world.StartProcess(w.ProcessName, parent: child ? root!.Pid : 0);
+                pids[w.Pid] = process.Pid;
+                if (record.Relation == "game") gamePids.Add(process.Pid);
+            }
+            // The simulated screen is 1920 by 1080. What matters is whether the window covered its monitor.
+            var (width, height) = w.CoversMonitor ? (1920, 1080) : (Math.Clamp(w.Width, 1, 1900), Math.Clamp(w.Height, 1, 1060));
+            return handles[w.Handle] = world.OpenWindow(pids[w.Pid], w.Title, w.ClassName, activate, width: width, height: height).Handle;
         }
 
         void EndGame()
@@ -98,26 +164,7 @@ public static class SimReplay
             }
             while (clock.GetUtcNow() < record.At) Step(Math.Min(StepMs, (record.At - clock.GetUtcNow()).TotalMilliseconds));
 
-            if (record.GameId is { } gameId && engine.View.GameId is null && engine.View.State == SessionState.Home)
-            {
-                var parts = gameId.Split(':', 2);
-                var game = new Game { Store = parts[0], StoreGameId = parts.Length > 1 ? parts[1] : "", Title = gameId, Installed = true };
-                // Stands in for whatever the store started. It has no window, and keeps the launch alive until the recording moves on.
-                root = world.StartProcess("replay-launch");
-                gamePids.Add(root.Pid);
-                var session = new LaunchSession { Game = game, Root = root.Key };
-                // The launch answer arrives from another thread, as from a real store. Wait for it, so that the replay
-                // does not depend on how busy the thread pool is.
-                using var answered = new ManualResetEventSlim();
-                void Answered() => answered.Set();
-                engine.WorkAvailable += Answered;
-                engine.StartGame(game, _ => Task.FromResult(session));
-                answered.Reset();
-                Step();
-                answered.Wait(TimeSpan.FromSeconds(5));
-                engine.WorkAvailable -= Answered;
-                Step();
-            }
+            if (record.GameId is { } gameId) Launch(gameId);
 
             // The recorded state is the one after the engine reacted. Only the user's own moves have to be made for it.
             if (record.Override is not "quick-menu")
@@ -133,15 +180,6 @@ public static class SimReplay
             Step();
 
             var own = record.Relation == "own";
-            if (!own && !pids.ContainsKey(record.Window.Pid))
-            {
-                // A window that the engine had to adopt belongs to a program it could not tie to the launch.
-                var child = record.Relation == "game" && record.Rule != "adopted-fullscreen" && root is not null;
-                var process = world.StartProcess(record.Window.ProcessName, parent: child ? root!.Pid : 0);
-                pids[record.Window.Pid] = process.Pid;
-                if (record.Relation == "game") gamePids.Add(process.Pid);
-            }
-
             handles.TryGetValue(record.Window.Handle, out var handle);
             if (own) handle = uiWindow;
             var exists = !handle.IsNone && world.Windows.Any(w => w.Handle == handle);
@@ -162,21 +200,24 @@ public static class SimReplay
             }
 
             var replayed = exists ? Next(handle) : null;
+            // The engine brings a waiting window forward on its own clock. Give it the moment it may still need.
+            for (var i = 0; replayed is null && exists && record.Override == "launcher-surfaced" && i < 20 && world.Foreground != handle; i++)
+            {
+                Step(StepMs);
+                replayed = Next(handle);
+            }
             if (replayed is null)
             {
                 if (exists) world.Activate(handle);
-                else
-                {
-                    var w = record.Window;
-                    // The simulated screen is 1920 by 1080. What matters is whether the window covered its monitor.
-                    var (width, height) = w.CoversMonitor ? (1920, 1080) : (Math.Clamp(w.Width, 1, 1900), Math.Clamp(w.Height, 1, 1060));
-                    handle = world.OpenWindow(pids[w.Pid], w.Title, w.ClassName, width: width, height: height).Handle;
-                    handles[w.Handle] = handle;
-                }
+                else handle = Open(record, activate: true);
                 Step();
                 replayed = Next(handle);
             }
             steps.Add(new(record, replayed));
+
+            if (!own && record is { State: nameof(SessionState.Launching), Action: FocusAction.Correct, Class: WindowClass.Noise or WindowClass.Unknown }
+                && !surfaced.Contains(record.Window.Handle) && leaving.All(l => l.Handle != record.Window.Handle))
+                leaving.Add((record.Window.Handle, record.At + surfaceAfter - TimeSpan.FromMilliseconds(StepMs)));
         }
         return steps;
     }
