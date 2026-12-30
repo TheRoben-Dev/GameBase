@@ -124,7 +124,7 @@ These work whatever has focus and whatever the UI is doing, because the Host han
 | **Windows key** alone | Open or close the quick menu | `input.blockKeys` |
 | **Back + right stick click** | Controller as mouse, on or off | `input.pointerCombo` |
 
-The exit shortcut is a registered hotkey. If another program already holds that shortcut, the keyboard hook catches it instead, and `--self-test` says so. Controllers are read with XInput.
+The exit shortcut is a registered hotkey. If another program already holds that shortcut, the keyboard hook catches it instead, and `--self-test` says so. The Host reads controllers with XInput. Controllers that are not XInput devices (PlayStation, Switch Pro, others in their own modes) are read by the UI, whose engine knows them, and the UI passes on what it sees (`input.reportedPads`, D-044). The Host forgets such a report after 0.4 seconds, so a UI that stops can never leave a button held.
 
 ## Timeline and replay
 
@@ -153,7 +153,7 @@ Timelines under `tests/Timelines` are regression tests. The simulator's scripted
 - **A focus steal is corrected, not prevented.** A window that slips through prevention is in front for a moment before it is sent behind. In exclusive fullscreen that moment can be enough to minimize the game. The guard restores a minimized game window when it gives focus back.
 - **Games that read the keyboard at a low level** still see the Windows key and Alt+Tab being pressed. Blocking keeps the keys from Windows, not from the game.
 - **Key blocking depends on a hook that Windows can remove** when the Host answers too slowly. The Host installs it again every 30 seconds, so a gap can exist for that long.
-- **Controllers that are not XInput devices** can't give the hold combination. The keyboard shortcut always works.
+- **Controllers that are not XInput devices** give the hold combination and drive the pointer only while the UI's program is running, because the UI is what reads them. If the UI has ended and not yet been restarted, the keyboard shortcut still works, and so does every XInput controller.
 - **The controller mouse can't reach a window with higher rights.** Windows drops input that a normal program sends to a window running as administrator. A launcher that runs elevated needs a real mouse or keyboard. The same holds for UAC prompts.
 - **No on-screen keyboard yet.** A launcher that asks for a password still needs a keyboard. It is planned with the full UI.
 - **A launcher that never shows a window** while it waits, or waits inside a window that already counts as the game, can't be told apart from a slow start. The pointer switch and the 45-second choice cover it.

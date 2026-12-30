@@ -82,4 +82,32 @@ public class InputTests
         Assert.Equal([(3.0, InputSignal.Exit)], Feed(new(Combo, TimeSpan.Zero, TimeSpan.FromSeconds(3)), (0, 5, Combo)));
         Assert.Equal([(0.6, InputSignal.Menu)], Feed(new(Combo, TimeSpan.FromMilliseconds(600), TimeSpan.Zero), (0, 5, Combo)));
     }
+
+    [Fact]
+    public void A_reported_controller_counts_only_for_a_moment()
+    {
+        long now = 1000;
+        var pad = new ReportedPad(() => now);
+        Assert.Null(pad.Read());
+        pad.Report(new(Combo, 0.5f, 0, 0, 0));
+        Assert.Equal(Combo, pad.Held);
+        now += 300;
+        Assert.Equal(0.5f, pad.Read()!.Value.LeftX);
+        // The UI stopped talking: nothing is held any more, whatever it said last.
+        now += 200;
+        Assert.Null(pad.Read());
+        Assert.Equal(PadButtons.None, pad.Held);
+    }
+
+    [Theory]
+    [InlineData(0x0030, 0, 0, 0, 0, true)]
+    [InlineData(0xF3FF, 1, -1, 0.5, -0.5, true)]
+    [InlineData(0x0400, 0, 0, 0, 0, false)]   // not a button
+    [InlineData(-1, 0, 0, 0, 0, false)]
+    [InlineData(0x10000, 0, 0, 0, 0, false)]
+    [InlineData(0, 1.5, 0, 0, 0, false)]
+    [InlineData(0, 0, double.NaN, 0, 0, false)]
+    [InlineData(0, 0, 0, double.PositiveInfinity, 0, false)]
+    public void Only_what_a_controller_could_say_is_taken_as_a_report(int buttons, double lx, double ly, double rx, double ry, bool valid) =>
+        Assert.Equal(valid, ReportedPad.IsValid(buttons, lx, ly, rx, ry));
 }

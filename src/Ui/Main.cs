@@ -30,6 +30,8 @@ public partial class Main : Control
     private Sounds _sounds = null!;
     private FrameStats _stats = new(60);
     private Script? _script;
+    private PadRelay? _pads;
+    public PadRelay? Pads => _pads;
     private SessionChanged? _session;
     private string _product = "";
     private string? _pendingLaunch, _shownFocus;
@@ -129,6 +131,7 @@ public partial class Main : Control
         _sim = welcome.Platform == "simulator" && !_args.Contains("--real-idle");
         if (_sim) _hud.SetWordmark($"{_product}  ·  simulator");
         (_canDemo, _canUpdate) = (welcome.Features.Contains("demo"), welcome.Features.Contains("updates"));
+        if (welcome.Features.Contains("pads")) _pads = new();
         RequestLibrary();
         if (_canUpdate) _link.Send(new GetUpdates(), reply => { if (reply is UpdatesChanged updates) OnUpdates(updates); });
     }
@@ -259,6 +262,8 @@ public partial class Main : Control
         _link.Pump();
         if (_quitting) return;
         if (_args.Contains("--quit") && _frames > 3) { Leave("asked to quit"); return; }
+
+        _pads?.Step(_link, Time.GetTicksMsec());
 
         // The Host closes Explorer the moment a session begins, so it is only asked once our window is really showing.
         if (!_enterSent && !_noEnter && _frames > 2 && _libraryAsked && _session is { State: "desktop" })

@@ -24,6 +24,7 @@
 | `startDemo` (feature `demo`) | | `ack` |
 | `getUpdates` (feature `updates`) | | `updates` |
 | `chooseUpdates` (feature `updates`) | `automatic` | `updates` |
+| `reportPad` | `buttons` (XInput's bit values), `leftX`, `leftY`, `rightX`, `rightY` (-1 to 1, up and right positive) | `ack`, or `failure` `invalid` / `unsupported` |
 | `reportFrames` | `when` (`startup`, `idle`, `leaving`), `frames`, `missed`, `worstFrameMs`, `worstWorkMs`, `averageWorkMs`, `refreshHz` | `ack` |
 | `simControl` (simulator only) | `scenario` or null, or `signal`: `menu`, `exit`, `pointer` | `ack` |
 
@@ -40,6 +41,8 @@
 **Features:** `welcome` carries `features`, the list of things this Host can do beyond the basics. `demo`: the Host can end its session and open the simulator demo (`startDemo`); the UI offers that on an empty home screen and closes when the session reaches `desktop`. `updates`: this is an installed copy that can update itself.
 
 **Updates:** the `updates` message is the reply to `getUpdates` and `chooseUpdates`, and an event whenever something changes. It carries `choice` (`ask`, `on`, `off`), `current`, `available` (a newer version, or null), `ready` (downloaded and checked; it installs when the Host ends) and `problem` (`check-failed`, `download-failed`, `not-newer`, or null). While `choice` is `ask` the Host looks nothing up; the UI asks the user once and sends the answer with `chooseUpdates`. The UI never installs anything and can't name a source.
+
+**Controller reports:** offered when `welcome.features` has `pads`. The Host reads XInput controllers itself. With `reportPad` the UI passes on what it sees on every other controller, merged into one state: at once on every change, every tenth of a second while something is held, once more at rest, and never while all are at rest. The Host counts such a state like a controller of its own, for the held combination and for the pointer, and forgets it after 0.4 seconds without a new report. Unknown buttons and values outside the range are refused.
 
 **Frame reports:** with `reportFrames` the UI tells the Host how smoothly it ran since its last report: after its first frames, each time a game takes the screen, and when the user leaves. The Host only writes the numbers into its log (`ui.frames`), where a diagnostics export finds them.
 

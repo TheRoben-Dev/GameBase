@@ -103,6 +103,45 @@ public sealed class HoldDetector(PadButtons combo, TimeSpan menuHold, TimeSpan e
     }
 }
 
+/// <summary>
+/// A controller's state as someone else saw it. The Host reads XInput itself. Controllers that are not XInput
+/// devices (PlayStation, Switch Pro, and others in their own modes) are read by the UI, whose engine knows them,
+/// and the UI passes on what it sees. A report counts for a short time only, so that a UI that stops talking can
+/// never leave a button held.
+/// </summary>
+public sealed class ReportedPad(Func<long>? clockMs = null)
+{
+    public static readonly TimeSpan GoodFor = TimeSpan.FromMilliseconds(400);
+    public const PadButtons Known = PadButtons.DpadUp | PadButtons.DpadDown | PadButtons.DpadLeft | PadButtons.DpadRight | PadButtons.Start | PadButtons.Back
+        | PadButtons.LeftThumb | PadButtons.RightThumb | PadButtons.LeftShoulder | PadButtons.RightShoulder | PadButtons.A | PadButtons.B | PadButtons.X | PadButtons.Y;
+
+    private readonly Func<long> _clock = clockMs ?? (() => Environment.TickCount64);
+    private readonly Lock _lock = new();
+    private PadState _state;
+    private long _at = long.MinValue;
+
+    /// <summary>True when the numbers could have come from a controller: known buttons, sticks within their range.</summary>
+    public static bool IsValid(int buttons, double leftX, double leftY, double rightX, double rightY) =>
+        buttons >= 0 && (buttons & ~(int)Known) == 0 && new[] { leftX, leftY, rightX, rightY }.All(v => double.IsFinite(v) && v is >= -1 and <= 1);
+
+    public void Report(PadState state)
+    {
+        lock (_lock) (_state, _at) = (state, _clock());
+    }
+
+    /// <summary>What was reported last, or nothing when that is too long ago or everything was at rest.</summary>
+    public PadState? Read()
+    {
+        lock (_lock)
+        {
+            if (_at == long.MinValue || _clock() - _at > GoodFor.TotalMilliseconds) return null;
+            return _state;
+        }
+    }
+
+    public PadButtons Held => Read()?.Buttons ?? PadButtons.None;
+}
+
 /// <param name="BlockSystemKeys">Keep the Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc away from Windows.</param>
 /// <param name="PointerCombo">Pressed together, these raise the Pointer signal. None turns that off.</param>
 public sealed record InputGuardOptions(bool BlockSystemKeys, PadButtons Combo, TimeSpan MenuHold, TimeSpan ExitHold, Shortcut? ExitShortcut,
@@ -120,6 +159,11 @@ public interface IInputGuard
     void Stop();
     /// <summary>The parts that are really running, such as "hotkey", "key-block" and "controller". For logs and the self-test.</summary>
     IReadOnlyList<string> Active { get; }
+    /// <summary>
+    /// Takes in what the UI saw on a controller this guard cannot read itself (see <see cref="ReportedPad"/>). It
+    /// then counts like any other controller, for the held combination and for the pointer.
+    /// </summary>
+    void Report(PadState state);
     /// <summary>
     /// While on, the controller moves the mouse pointer and clicks (see <see cref="PadPointer"/>). Only the session
     /// engine switches it, and only while a window that is not a game needs the user.

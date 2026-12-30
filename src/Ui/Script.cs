@@ -62,7 +62,7 @@ public sealed class Script
 
     // ----- a run with real button presses -----
 
-    private bool _real;
+    private bool _real, _relayed;
     private const int PadDevice = 7;
 
     /// <summary>A press and release as the engine gets them from a controller, so the whole path from button to action is used.</summary>
@@ -75,11 +75,13 @@ public sealed class Script
     }
 
     /// <summary>Waits a few seconds of UI time for what should follow, and ends the run as failed if it does not.</summary>
-    private void Expect(string what, Func<bool> expected)
+    /// <param name="realSeconds">Wait this long by the wall clock instead. The Host counts real time, while a scripted run's frames can pass faster.</param>
+    private void Expect(string what, Func<bool> expected, double realSeconds = 0)
     {
         var left = 0.0;
-        Do(() => left = 8);
-        When(() => expected() || (left -= 1 / 60.0) < 0, () =>
+        var until = TimeSpan.Zero;
+        Do(() => (left, until) = (8, _clock.Elapsed + TimeSpan.FromSeconds(realSeconds)));
+        When(() => expected() || (realSeconds > 0 ? _clock.Elapsed > until : (left -= 1 / 60.0) < 0), () =>
         {
             if (expected()) { GD.Print($"pad: {what}: yes"); return; }
             GD.PrintErr($"pad: {what}: NO, in stage {_main.Stage}");
@@ -112,6 +114,23 @@ public sealed class Script
         Shot("02-quick-menu-by-Start");
         Press(JoyButton.B, "closes the quick menu", () => _main.Stage == Stage.InGame);
         Pause(0.4);
+        // Held Back+Start is the Host's business: this program only passes on what the controller does. Here the
+        // Start press opens the quick menu at once, as before. Only the Host's answer to the hold can close it again.
+        Do(() =>
+        {
+            if (_main.Pads is not { } pads) { GD.Print("pad: this host takes no controller reports, so the held combination is not tried"); return; }
+            (pads.Pretend, _relayed) = (PadDevice, true);
+            foreach (var button in new[] { JoyButton.Back, JoyButton.Start })
+                Input.ParseInputEvent(new InputEventJoypadButton { Device = PadDevice, ButtonIndex = button, Pressed = true });
+        });
+        Expect("Start opens the quick menu while Back is held too", () => !_relayed || _main.Stage == Stage.QuickMenu);
+        Expect("held Back+Start reaches the Host, which closes the quick menu again", () => !_relayed || _main.Stage == Stage.InGame, realSeconds: 2.5);
+        Do(() =>
+        {
+            foreach (var button in new[] { JoyButton.Back, JoyButton.Start })
+                Input.ParseInputEvent(new InputEventJoypadButton { Device = PadDevice, ButtonIndex = button, Pressed = false });
+        });
+        Pause(0.6);
         Press(JoyButton.Start, "opens the quick menu again", () => _main.Stage == Stage.QuickMenu);
         Pause(0.6);
         Press(JoyButton.DpadDown, "moves in the quick menu", () => true);

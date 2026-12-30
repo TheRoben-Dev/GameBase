@@ -135,6 +135,28 @@ public sealed class InputGuardTests : IDisposable
         Assert.Empty(signals);
     }
 
+    [Fact]
+    public void A_controller_the_ui_reports_counts_for_the_held_combination()
+    {
+        var (guard, signals) = Start(blockKeys: false, shortcut: "ctrl+alt+f10");
+        var combo = new PadState(PadButtons.Back | PadButtons.Start, 0, 0, 0, 0);
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        // As the UI does it: what is held is repeated every tenth of a second.
+        while (clock.ElapsedMilliseconds < 1200) { guard.Report(combo); Thread.Sleep(100); }
+        Assert.Equal([InputSignal.Menu], signals);
+        while (clock.ElapsedMilliseconds < 3600) { guard.Report(combo); Thread.Sleep(100); }
+        Assert.Equal([InputSignal.Menu, InputSignal.Exit], signals);
+
+        // A UI that stops talking while the buttons are down must not leave them down.
+        guard.Report(default);
+        Thread.Sleep(300);
+        signals.Clear();
+        guard.Report(combo);
+        Thread.Sleep(4000);
+        Assert.Empty(signals);
+        Support.Report("Controllers the UI reports: the held combination raised the menu after 0.6 s and the exit after 3 s through the real input guard; a report that is not repeated was forgotten");
+    }
+
     public void Dispose()
     {
         foreach (var guard in _guards) guard.Dispose();

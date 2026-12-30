@@ -2,6 +2,7 @@ using System.IO.Pipes;
 using App.Core;
 using App.Core.Diagnostics;
 using App.Core.Focus;
+using App.Core.Input;
 using App.Core.Safety;
 using App.Core.Session;
 using App.Host;
@@ -45,7 +46,7 @@ public sealed class IpcTests : IAsyncLifetime
             return (world.OpenWindow(ui.Pid, "UI").Handle, ui.Pid);
         }, world.Signal, new DiagnosticsExport(new(_home), platform, new(), TimeProvider.System),
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
-            () => _demoAsked = true, () => _refreshAsked++);
+            () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report);
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -73,7 +74,7 @@ public sealed class IpcTests : IAsyncLifetime
             lock (seen) seen.Add(u);
             if (u.Ready) ready.TrySetResult();
         });
-        Assert.Equal(["demo", "updates", "stores"], client.Welcome.Features);
+        Assert.Equal(["demo", "updates", "stores", "pads"], client.Welcome.Features);
         var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
         Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
         // Nothing was asked of anyone yet. Give it time to prove that.
@@ -209,6 +210,18 @@ public sealed class IpcTests : IAsyncLifetime
             Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(nonsense, Ct))).Message);
         // The connection is still good after a refusal.
         Assert.IsType<Ack>(await client.SendAsync(new ReportFrames("leaving", 10, 1, 33.3, 2, 0.5, 144), Ct));
+    }
+
+    [Fact]
+    public async Task The_ui_can_pass_on_a_controller_the_host_cannot_read_and_nonsense_is_refused()
+    {
+        await using var client = await Connect();
+        Assert.Contains("pads", client.Welcome.Features);
+        Assert.IsType<Ack>(await client.SendAsync(new ReportPad(0x0030, 0.25, -1, 0, 1), Ct));
+        Assert.Equal((PadButtons.Back | PadButtons.Start, 0.25f, -1f), (_world.ReportedPad!.Value.Buttons, _world.ReportedPad.Value.LeftX, _world.ReportedPad.Value.LeftY));
+        foreach (var nonsense in new[] { new ReportPad(0x0400, 0, 0, 0, 0), new ReportPad(-1, 0, 0, 0, 0), new ReportPad(0, 2, 0, 0, 0), new ReportPad(0, 0, double.MaxValue, 0, 0) })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(nonsense, Ct))).Message);
+        Assert.Equal(PadButtons.Back | PadButtons.Start, _world.ReportedPad!.Value.Buttons);
     }
 
     [Fact]

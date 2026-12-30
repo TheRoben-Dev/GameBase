@@ -97,7 +97,7 @@ Risk:        High
 Steps:       1. Enter a session and start a game. 2. Hold Back+Start (View+Menu) for 3 seconds. 3. Repeat with a second controller, and with a Bluetooth controller.
 Expected:    After about 0.6 seconds the quick menu opens, after 3 seconds the taskbar is back
 Assumption:  XInput reports buttons to a background process while a game has focus, for every controller slot
-If it fails: Use Ctrl+Alt+Backspace. Try another `input.combo`, then export diagnostics. Controllers that are not XInput devices are a known limit
+If it fails: Use Ctrl+Alt+Backspace. Try another `input.combo`, then export diagnostics. Controllers that are not XInput devices take another path (WV-031)
 Code:        src/Platform.Windows/InputGuard.cs (Poll), src/Core/Input/Input.cs (HoldDetector)
 
 ### WV-002: Display mode and HDR are restored
@@ -294,6 +294,15 @@ Expected:    None of the three folders exists, and the Start menu entry is gone
 Assumption:  Nothing else, such as an antivirus scan, holds a file in those folders open at that moment
 If it fails: Say what was left
 Code:        src/Host/Installed.cs (Uninstall), src/Core/AppInfo.cs (Owned)
+
+### WV-031: A controller that is not an XInput device opens the menu, leaves, and moves the pointer
+Status:      UNVERIFIED-LIVE (the path from engine input to the Host's signal is VERIFIED-CI with events handed to the engine; no such controller was ever connected)
+Risk:        High
+Steps:       1. Connect a PlayStation or Switch Pro controller (cable, then Bluetooth), with Steam closed so that nothing translates it. 2. In the demo, move and press A. 3. Start a real game, hold Back+Start (Share+Options, Minus+Plus) for 1 second, then for 3 seconds. 4. Start a game with a launcher and use the stick as a mouse on it.
+Expected:    2. The UI answers as with any controller. 3. The quick menu opens after 0.6 s; the session ends after 3 s. 4. The pointer moves and A clicks
+Assumption:  Godot (SDL 3) keeps reading such controllers while another window has the focus and while the UI idles at 20 looks a second, and a game reading the same controller does not shut the UI out
+If it fails: Use Ctrl+Alt+Backspace. Say which controller and how it is connected, and export diagnostics. `input.reportedPads` = `off` switches this path off. The fallback is to read such controllers in the Host with Raw Input (D-044)
+Code:        src/Ui/PadRelay.cs, src/Ui.Logic/PadRelayPolicy.cs, src/Core/Input/Input.cs (ReportedPad), src/Platform.Windows/InputGuard.cs
 
 ### WV-029: The installed Host prints into the terminal it was started from
 Status:      UNVERIFIED-LIVE (CI reads its output through a file, which works)

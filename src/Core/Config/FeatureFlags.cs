@@ -68,6 +68,8 @@ public sealed class FeatureFlags
     public static readonly FlagDefinition UpdateSource = new("update.source", "",
         "Where new versions come from: the address of a GitHub repository, or a folder. Empty means the place this build was made for.");
 
+    public static readonly FlagDefinition ReportedPads = new("input.reportedPads", "on",
+        "on: controllers that are not XInput devices count for the held combination and the pointer, as the UI reports them. off: only XInput controllers do.", "on", "off");
     public static readonly FlagDefinition SteamLinkMethod = new("steam.linkMethod", "auto",
         "How steam:// addresses reach Steam: 'exe' starts steam.exe with the address, 'shell' asks Windows for the program registered for steam://, 'auto' tries exe, then shell.", "auto", "exe", "shell");
     public static readonly FlagDefinition SteamStartSilently = new("steam.startSilently", "on",
@@ -83,7 +85,7 @@ public sealed class FeatureFlags
         [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
          TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode,
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
-         SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, UpdateCheck, UpdateSource,
+         SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, ReportedPads, UpdateCheck, UpdateSource,
          SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay];
 
     private readonly Dictionary<string, string> _values;

@@ -31,6 +31,7 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(GetUpdates), "getUpdates")]
 [JsonDerivedType(typeof(ChooseUpdates), "chooseUpdates")]
 [JsonDerivedType(typeof(ReportFrames), "reportFrames")]
+[JsonDerivedType(typeof(ReportPad), "reportPad")]
 [JsonDerivedType(typeof(RefreshLibrary), "refreshLibrary")]
 [JsonDerivedType(typeof(InstallGame), "installGame")]
 [JsonDerivedType(typeof(UninstallGame), "uninstallGame")]
@@ -71,6 +72,11 @@ public sealed record ChooseUpdates(bool Automatic) : Request;
 /// </summary>
 /// <param name="When">startup, idle (a game took the screen) or leaving.</param>
 /// <param name="Missed">Screen refreshes that passed without a new picture.</param>
+/// <summary>
+/// What the UI sees on controllers the Host cannot read itself. Buttons use the bit values of XInput; the sticks
+/// run from -1 to 1 with up and right positive. Sent only while something is held or moved, and once more at rest.
+/// </summary>
+public sealed record ReportPad(int Buttons, double LeftX, double LeftY, double RightX, double RightY) : Request;
 public sealed record ReportFrames(string When, int Frames, int Missed, double WorstFrameMs, double WorstWorkMs, double AverageWorkMs, double RefreshHz) : Request;
 /// <summary>Asks every store again what is installed and owned. The answer is an ack; the library follows as an event.</summary>
 public sealed record RefreshLibrary : Request;

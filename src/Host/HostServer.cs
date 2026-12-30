@@ -15,7 +15,8 @@ namespace App.Host;
 public sealed class HostServer(string pipeName, string sessionId, string platform, SessionEngine engine,
     App.Library.LibraryService library, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null,
     Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
-    Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null)
+    Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
+    Action<Core.Input.PadState>? reportPad = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -197,6 +198,11 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 log.Info("ui.frames", ("when", frames.When), ("frames", frames.Frames), ("missed", frames.Missed), ("worstFrameMs", Math.Round(frames.WorstFrameMs, 1)),
                     ("worstWorkMs", Math.Round(frames.WorstWorkMs, 2)), ("averageWorkMs", Math.Round(frames.AverageWorkMs, 3)), ("refreshHz", Math.Round(frames.RefreshHz, 1)));
                 return new Ack();
+            case ReportPad pad:
+                if (reportPad is null) return new Failure("unsupported", "Controller reports are switched off in this host");
+                if (!Core.Input.ReportedPad.IsValid(pad.Buttons, pad.LeftX, pad.LeftY, pad.RightX, pad.RightY)) return new Failure("invalid", "Not a controller state");
+                reportPad(new((Core.Input.PadButtons)pad.Buttons, (float)pad.LeftX, (float)pad.LeftY, (float)pad.RightX, (float)pad.RightY));
+                return new Ack();
             case StartDemo:
                 if (startDemo is null) return new Failure("unsupported", "No demo in this host");
                 log.Info("demo.requested");
@@ -319,7 +325,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
 
     private static string? Name(StoreProblem problem) => problem == StoreProblem.None ? null : Camel(problem);
 
-    private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores" }.OfType<string>()];
+    private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores",
+        reportPad is not null ? "pads" : null }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

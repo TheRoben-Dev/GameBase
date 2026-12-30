@@ -228,7 +228,8 @@ Action? startDemo = (world is not null && !simEmpty) || uiCommand is null || Env
     engine.Exit("demo");
     stop.CancelAfter(TimeSpan.FromSeconds(1));
 };
-var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, mapUi, world is null ? null : world.Signal, diagnostics, updater, startDemo, hostLibrary.RefreshSoon);
+var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, mapUi, world is null ? null : world.Signal, diagnostics, updater, startDemo, hostLibrary.RefreshSoon,
+    flags.Get(FeatureFlags.ReportedPads) == "on" ? os.Input.Report : null);
 
 var entered = false;
 engine.Changed += view =>

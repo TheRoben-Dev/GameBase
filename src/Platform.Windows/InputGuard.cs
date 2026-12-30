@@ -33,6 +33,9 @@ public sealed class InputGuard : IInputGuard, IDisposable
     private readonly List<string> _active = [];
     private readonly HoldDetector?[] _pads = new HoldDetector?[4];
     private readonly DateTimeOffset[] _padRetryAt = new DateTimeOffset[4];
+    // Controllers that XInput does not know, as the UI sees them.
+    private readonly ReportedPad _reported = new();
+    private HoldDetector? _reportedHold;
     private InputGuardOptions? _options;
     private Thread? _thread;
     private uint _threadId;
@@ -85,6 +88,7 @@ public sealed class InputGuard : IInputGuard, IDisposable
         ready.Wait();
 
         for (var i = 0; i < _pads.Length; i++) _pads[i] = new(options.Combo, options.MenuHold, options.ExitHold);
+        _reportedHold = new(options.Combo, options.MenuHold, options.ExitHold);
         _nextRefresh = DateTimeOffset.UtcNow + HookRefresh;
         _timer = new(_ => Poll(), null, PadPoll, PadPoll);
         lock (_active) _active.Add("controller");
@@ -218,6 +222,9 @@ public sealed class InputGuard : IInputGuard, IDisposable
                 held |= buttons;
                 if (detector.Update(buttons, now) is { } signal) Signaled?.Invoke(signal);
             }
+            var reported = _reported.Held;
+            held |= reported;
+            if (_reportedHold?.Update(reported, now) is { } fromUi) Signaled?.Invoke(fromUi);
             // The pointer switch acts on the press, once, and not again until a button of it was let go.
             if (_options is { PointerCombo: not PadButtons.None and var combo })
             {
@@ -251,7 +258,7 @@ public sealed class InputGuard : IInputGuard, IDisposable
                 var now = clock.Elapsed.TotalSeconds;
                 var dt = (float)Math.Min(now - last, 0.05);
                 last = now;
-                if (ReadPads(retryAt, clock.ElapsedMilliseconds) is not { } pad)
+                if (Merge(ReadPads(retryAt, clock.ElapsedMilliseconds), _reported.Read()) is not { } pad)
                 {
                     Send(pointer.Release());
                     fresh = true;
@@ -271,6 +278,13 @@ public sealed class InputGuard : IInputGuard, IDisposable
         }
     }
 
+    public void Report(PadState state) => _reported.Report(state);
+
+    private static PadState? Merge(PadState? first, PadState? second) =>
+        first is not { } a ? second : second is not { } b ? first : new(a.Buttons | b.Buttons,
+            Math.Clamp(a.LeftX + b.LeftX, -1, 1), Math.Clamp(a.LeftY + b.LeftY, -1, 1),
+            Math.Clamp(a.RightX + b.RightX, -1, 1), Math.Clamp(a.RightY + b.RightY, -1, 1));
+
     /// <summary>All connected controllers act as one: whichever the user picks up works.</summary>
     private static PadState? ReadPads(long[] retryAt, long nowMs)
     {
@@ -285,9 +299,7 @@ public sealed class InputGuard : IInputGuard, IDisposable
             }
             var pad = state.Gamepad;
             var one = new PadState((PadButtons)(ushort)pad.wButtons, Axis(pad.sThumbLX), Axis(pad.sThumbLY), Axis(pad.sThumbRX), Axis(pad.sThumbRY));
-            all = all is not { } sum ? one : new(sum.Buttons | one.Buttons,
-                Math.Clamp(sum.LeftX + one.LeftX, -1, 1), Math.Clamp(sum.LeftY + one.LeftY, -1, 1),
-                Math.Clamp(sum.RightX + one.RightX, -1, 1), Math.Clamp(sum.RightY + one.RightY, -1, 1));
+            all = Merge(all, one);
         }
         return all;
 

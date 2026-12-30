@@ -624,3 +624,46 @@ public class UiRestartPolicyTests
         }
     }
 }
+
+public class PadRelayTests
+{
+    private static readonly RelayedPad Combo = new(0x30, 0, 0, 0, 0);
+
+    [Fact]
+    public void Nothing_is_sent_while_every_controller_is_at_rest()
+    {
+        var policy = new PadRelayPolicy();
+        for (var t = 0; t < 5000; t += 16) Assert.Null(policy.Next(new(0, 0.05f, -0.08f, 0, 0), t));
+    }
+
+    [Fact]
+    public void A_held_button_is_sent_at_once_then_every_tenth_of_a_second_and_once_more_when_let_go()
+    {
+        var policy = new PadRelayPolicy();
+        var sent = new List<(int At, int Buttons)>();
+        for (var t = 0; t <= 1000; t += 10)
+            if (policy.Next(t < 500 ? Combo : default, t) is { } pad) sent.Add((t, pad.Buttons));
+        Assert.Equal([(0, 0x30), (100, 0x30), (200, 0x30), (300, 0x30), (400, 0x30), (500, 0)], sent);
+    }
+
+    [Fact]
+    public void Every_change_is_sent_without_waiting()
+    {
+        var policy = new PadRelayPolicy();
+        Assert.NotNull(policy.Next(Combo, 0));
+        Assert.Null(policy.Next(Combo, 10));
+        Assert.Equal(0x1030, policy.Next(Combo with { Buttons = 0x1030 }, 20)!.Value.Buttons);
+        Assert.Equal(0.5f, policy.Next(new(0x1030, 0.5f, 0, 0, 0), 30)!.Value.LeftX);
+        // A stick that trembles in place is not a change.
+        Assert.Null(policy.Next(new(0x1030, 0.51f, 0, 0, 0), 40));
+    }
+
+    [Fact]
+    public void Several_controllers_act_as_one()
+    {
+        var both = new RelayedPad(0x10, 0.8f, 0, 0, 0).With(new(0x20, 0.8f, -0.3f, 0, 0));
+        Assert.Equal((0x30, 1f, -0.3f), (both.Buttons, both.LeftX, both.LeftY));
+        Assert.True(new RelayedPad(0, 0.1f, 0.1f, 0, 0).AtRest);
+        Assert.False(new RelayedPad(0, 0.2f, 0, 0, 0).AtRest);
+    }
+}

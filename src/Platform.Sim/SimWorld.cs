@@ -53,6 +53,34 @@ public sealed class SimWorld(TimeProvider time)
     /// <summary>Whether the controller currently drives the mouse pointer.</summary>
     public bool PointerMode { get; set; }
 
+    private HoldDetector? _reportedHold;
+    private InputGuardOptions? _reportedFor;
+    private PadButtons _comboSeen;
+    /// <summary>The last controller state the UI passed on, for tests to look at.</summary>
+    public PadState? ReportedPad { get; private set; }
+
+    /// <summary>A controller as the UI saw it. The simulated guard has no controllers of its own, so this is its only one.</summary>
+    public void ReportPad(PadState state)
+    {
+        InputSignal? signal = null;
+        var pointer = false;
+        lock (_gate)
+        {
+            ReportedPad = state;
+            if (InputGuard is not { } options) return;
+            if (!ReferenceEquals(options, _reportedFor)) (_reportedFor, _reportedHold) = (options, new(options.Combo, options.MenuHold, options.ExitHold));
+            signal = _reportedHold!.Update(state.Buttons, time.GetUtcNow());
+            if (options.PointerCombo != PadButtons.None)
+            {
+                var all = (state.Buttons & options.PointerCombo) == options.PointerCombo;
+                pointer = all && _comboSeen != options.PointerCombo;
+                _comboSeen = all ? options.PointerCombo : PadButtons.None;
+            }
+        }
+        if (signal is { } s) Signaled?.Invoke(s);
+        if (pointer) Signaled?.Invoke(InputSignal.Pointer);
+    }
+
     /// <summary>The user holds the controller combination or presses the exit shortcut.</summary>
     public void Signal(InputSignal signal)
     {

@@ -50,6 +50,32 @@ public class FocusSessionTests
     }
 
     [Fact]
+    public void A_controller_the_ui_reports_opens_the_menu_and_leaves_like_any_other()
+    {
+        using var rig = new SimRig();
+        rig.Launch(SimScenarios.Normal);
+        rig.Run(3000);
+        var combo = new PadState(PadButtons.Back | PadButtons.Start, 0, 0, 0, 0);
+        // The UI repeats what is held every tenth of a second.
+        void Hold(int ms) { for (var t = 0; t < ms; t += 100) { rig.World.ReportPad(combo); rig.Run(100); } }
+        Hold(500);
+        Assert.Equal(SessionState.InGame, rig.View.State);
+        Hold(300);
+        Assert.Equal(SessionState.Overlay, rig.View.State);
+        // Let go and hold again, this time for the three seconds that mean leaving.
+        rig.World.ReportPad(default);
+        rig.Run(200);
+        Hold(2800);
+        Assert.NotEqual(SessionState.Desktop, rig.View.State);
+        Hold(400);
+        Assert.Equal((SessionState.Desktop, true), (rig.View.State, rig.World.ShellRunning));
+        // Outside a session a report is taken and does nothing.
+        rig.World.ReportPad(combo);
+        rig.Run(100);
+        Assert.Equal(SessionState.Desktop, rig.View.State);
+    }
+
+    [Fact]
     public void Signals_outside_a_session_do_nothing()
     {
         using var rig = new SimRig(enter: false);
