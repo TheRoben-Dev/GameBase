@@ -56,6 +56,13 @@ public partial class Shelf : Node2D
         foreach (var index2 in _bound.Keys.ToList()) Unbind(index2);
     }
 
+    /// <summary>The same games in the same order, with newer facts about them. Nothing moves.</summary>
+    public void Refresh(IReadOnlyList<HomeGame> games)
+    {
+        if (games.Count != _games.Count) { SetGames(games); return; }
+        _games = games;
+    }
+
     /// <summary>Lets the cards come in, the focused one first and the others in its wake.</summary>
     public void Appear() => _appearClock = 0;
 
@@ -175,7 +182,11 @@ public partial class Shelf : Node2D
             var opacity = hidden ? 0 : Mathf.Clamp(appear, 0, 1) * (focused ? 1 : 1 - away);
             card.Place(center, size, scale);
             // The focused game's name stands large under the row, so its card shows the picture alone.
-            card.Look(focus, shade: (1 - focus) * 0.22f, loaded, heroMix: 0, Card.Radius, opacity, shadow: 1, titleAlpha: 1 - focus);
+            var shown = _games[i];
+            card.SetProgress(shown.State is "working" or "paused" ? shown.Progress ?? 0 : null, shown.State == "paused");
+            // A game the store is busy with stands back a little, like one that is out of reach for now.
+            var busy = HomeRow.CanStart(shown) ? 0 : 0.30f;
+            card.Look(focus, shade: Math.Max((1 - focus) * 0.22f, busy), loaded, heroMix: 0, Card.Radius, opacity, shadow: 1, titleAlpha: 1 - focus);
             card.Visible = opacity > 0.003f;
             card.ZIndex = focused ? 1 : 0;
             if (focused) (FocusCenter, FocusSize) = (center, size);

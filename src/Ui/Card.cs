@@ -18,6 +18,10 @@ public partial class Card : Node2D
     private readonly Sprite2D _quad = new();
     private readonly ShaderMaterial _material = new();
     private readonly Label _title = new();
+    private readonly Sprite2D _track = new(), _fill = new();
+    private double? _progress;
+    private bool _paused;
+    private float _barOpacity = 1;
     private readonly Dictionary<string, float> _sent = [];
     private Vector2 _size;
 
@@ -48,6 +52,38 @@ public partial class Card : Node2D
         _title.TextOverrunBehavior = TextServer.OverrunBehavior.TrimEllipsis;
         _title.MouseFilter = Control.MouseFilterEnum.Ignore;
         AddChild(_title);
+
+        // A download's progress, along the lower edge. Two plain rectangles, hidden for nearly every card.
+        foreach (var bar in new[] { _track, _fill })
+        {
+            bar.Texture = _pixel;
+            bar.Centered = false;
+            bar.Visible = false;
+            AddChild(bar);
+        }
+        _track.Modulate = new(0, 0, 0, 0.55f);
+    }
+
+    /// <param name="progress">0 to 1, or nothing for a card without a bar.</param>
+    public void SetProgress(double? progress, bool paused)
+    {
+        if (progress == _progress && paused == _paused) return;
+        (_progress, _paused) = (progress, paused);
+        _track.Visible = _fill.Visible = progress is not null;
+        if (progress is null) return;
+        _fill.Modulate = paused ? new(0.75f, 0.75f, 0.78f, 0.9f) : new(1, 1, 1, 0.95f);
+        LayOutBar();
+    }
+
+    private void LayOutBar()
+    {
+        if (_progress is not { } progress || _size == default) return;
+        const float inset = 14, height = 6;
+        var width = _size.X - inset * 2;
+        var at = new Vector2(-_size.X / 2 + inset, _size.Y / 2 - inset - height);
+        (_track.Position, _track.Scale) = (at, new(width, height));
+        // Never quite empty, so that a download that has just begun shows at all.
+        (_fill.Position, _fill.Scale) = (at, new(width * (float)Math.Clamp(progress, 0.02, 1), height));
     }
 
     private static ImageTexture MakePixel()
@@ -61,6 +97,7 @@ public partial class Card : Node2D
     {
         GameId = gameId;
         RealArt = false;
+        SetProgress(null, false);
         var palette = CoverDesign.For(gameId).Palette;
         _material.SetShaderParameter("c_deep", Styles.Vec(palette.Deep));
         _material.SetShaderParameter("c_primary", Styles.Vec(palette.Primary));
@@ -97,6 +134,7 @@ public partial class Card : Node2D
             var quad = size + new Vector2(Margin, Margin) * 2;
             _quad.Scale = quad;
             _material.SetShaderParameter("quad_size", quad);
+            LayOutBar();
         }
         const float pad = 16;
         var room = new Vector2(size.X / titleScale - pad * 2, size.Y / titleScale * 0.5f);
@@ -114,6 +152,11 @@ public partial class Card : Node2D
         Send("radius", radius);
         Send("opacity", opacity);
         Send("shadow", shadow);
+        if (_fill.Visible && !Mathf.IsEqualApprox(_barOpacity, opacity))
+        {
+            _barOpacity = opacity;
+            _track.SelfModulate = _fill.SelfModulate = new(1, 1, 1, opacity);
+        }
         var alpha = RealArt ? 0 : Mathf.Clamp(titleAlpha * opacity, 0, 1);
         if (!Mathf.IsEqualApprox(_title.Modulate.A, alpha)) _title.Modulate = new(1, 1, 1, alpha);
         _title.Visible = alpha > 0.01f;

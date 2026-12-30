@@ -1,7 +1,10 @@
 namespace App.Ui.Logic;
 
 /// <summary>What the home row needs to know about a game.</summary>
-public sealed record HomeGame(string Id, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed);
+/// <param name="State">ready, updateWaiting, working, paused, needsRepair, uninstalling or notInstalled, as the Host says it.</param>
+/// <param name="Progress">0 to 1 while the store downloads or installs, when it is known.</param>
+public sealed record HomeGame(string Id, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
+    string State = "ready", double? Progress = null, string Store = "");
 
 public static class HomeRow
 {
@@ -18,9 +21,37 @@ public static class HomeRow
             .Take(count),
     ];
 
-    /// <summary>One line under the title: how long the game was played, and when last.</summary>
+    /// <summary>True when both rows show the same games in the same order, whatever else changed about them.</summary>
+    public static bool SameGames(IReadOnlyList<HomeGame> a, IReadOnlyList<HomeGame> b)
+    {
+        if (a.Count != b.Count) return false;
+        for (var i = 0; i < a.Count; i++) if (a[i].Id != b[i].Id) return false;
+        return true;
+    }
+
+    /// <summary>A game can be started unless its store is busy with its files right now.</summary>
+    public static bool CanStart(HomeGame game) => game.State is not ("working" or "paused" or "uninstalling" or "notInstalled");
+
+    /// <summary>What the store is doing with the game's files, or nothing when the game is simply ready. Progress is approximate.</summary>
+    public static string? Status(HomeGame game)
+    {
+        var percent = game.Progress is { } p ? $"  ·  about {Math.Clamp((int)Math.Round(p * 100), 0, 100)} %" : "";
+        return game.State switch
+        {
+            "working" => "Downloading" + percent,
+            "paused" => "Download paused" + percent,
+            "updateWaiting" => "An update is waiting. It installs before the game starts.",
+            "needsRepair" => "Some files are missing. The store repairs them before the game starts.",
+            "uninstalling" => "Being removed",
+            "notInstalled" => "Not installed",
+            _ => null,
+        };
+    }
+
+    /// <summary>One line under the title: what the store is doing with the game, or how long it was played, and when last.</summary>
     public static string Describe(HomeGame game, DateTimeOffset now)
     {
+        if (Status(game) is { } status) return status;
         if (game.PlaytimeMinutes <= 0 && game.LastPlayed is null) return "Not played yet";
         var played = game.PlaytimeMinutes switch
         {

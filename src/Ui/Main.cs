@@ -151,17 +151,16 @@ public partial class Main : Control
         _library.Clear();
         foreach (var g in data.Games)
         {
-            _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed);
+            _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed, g.State, g.Progress, g.Store);
             _art.SetFile(Artwork.CoverKey(g.Id), g.Cover);
             _art.SetFile(Artwork.HeroKey(g.Id), g.Hero);
         }
         var row = HomeRow.Pick(_library.Values, HomeGames);
         // The row is only rebuilt when it really differs. A picture that arrived changes nothing about it.
-        if (!_libraryLoaded || !row.SequenceEqual(_row))
-        {
-            _row = row;
-            _shelf.SetGames(row);
-        }
+        if (!_libraryLoaded || !HomeRow.SameGames(row, _row)) _shelf.SetGames(row);
+        // The same games with other numbers, such as a download that moved on: nothing on screen starts over.
+        else if (!row.SequenceEqual(_row)) _shelf.Refresh(row);
+        _row = row;
         if (!_libraryLoaded && _stage.Stage == Stage.Home) _shelf.Appear();
         _libraryLoaded = true;
     }
@@ -383,7 +382,9 @@ public partial class Main : Control
         else if (_shelf.Focused is { } game)
         {
             _hud.SetFocus(game.Title, HomeRow.Describe(game, DateTimeOffset.Now));
-            _hud.SetHints((a, "Start"), (b, "Leave"));
+            if (HomeRow.CanStart(game)) _hud.SetHints((a, game.State == "updateWaiting" ? "Update and start" : "Start"), (b, "Leave"));
+            else if (game.Store == "steam") _hud.SetHints((x, "Downloads in Steam"), (b, "Leave"));
+            else _hud.SetHints((b, "Leave"));
         }
 
         if (_splash.GameId is not { } id) return;
@@ -490,7 +491,19 @@ public partial class Main : Control
                 Play(UiSound.Launch);
                 _link.Send(new StartDemo(), failed: _ => { _demoAsked = false; _hud.Toast("The demo could not be opened."); });
             }
+            else if (accept && _shelf.Focused is { } wanted && !HomeRow.CanStart(wanted))
+            {
+                // The store has the game's files in its hands. Starting it now would only open the store's own waiting window.
+                Play(UiSound.Edge);
+                Rumble(0, 0.35f, 0.06f);
+                _hud.Toast(wanted.State == "paused" ? "The download is paused in the store." : wanted.State == "uninstalling" ? "This game is being removed." : "Still downloading.");
+            }
             else if (accept) Launch();
+            else if (x && _shelf.Focused is { Store: "steam" } stuck && !HomeRow.CanStart(stuck))
+            {
+                Play(UiSound.Move);
+                _link.Send(new OpenInStore("steam", "downloads"));
+            }
             else if (cancel)
             {
                 _confirmLeave = !_confirmLeave;

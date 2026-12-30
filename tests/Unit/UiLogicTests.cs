@@ -667,3 +667,35 @@ public class PadRelayTests
         Assert.False(new RelayedPad(0, 0.2f, 0, 0, 0).AtRest);
     }
 }
+
+public class HomeRowStateTests
+{
+    private static HomeGame Game(string state, double? progress = null) => new("steam:730", "CS2", true, 90, null, state, progress, "steam");
+
+    [Theory]
+    [InlineData("ready", null, true, null)]
+    [InlineData("updateWaiting", null, true, "An update is waiting. It installs before the game starts.")]
+    [InlineData("needsRepair", null, true, "Some files are missing. The store repairs them before the game starts.")]
+    [InlineData("working", 0.426, false, "Downloading  ·  about 43 %")]
+    [InlineData("working", null, false, "Downloading")]
+    [InlineData("paused", 1.7, false, "Download paused  ·  about 100 %")]
+    [InlineData("uninstalling", null, false, "Being removed")]
+    public void A_game_says_what_its_store_is_doing_and_whether_it_can_start(string state, double? progress, bool canStart, string? status)
+    {
+        var game = Game(state, progress);
+        Assert.Equal((canStart, status), (HomeRow.CanStart(game), HomeRow.Status(game)));
+        if (status is not null) Assert.Equal(status, HomeRow.Describe(game, DateTimeOffset.UnixEpoch));
+        else Assert.Equal("1.5 h played", HomeRow.Describe(game, DateTimeOffset.UnixEpoch));
+    }
+
+    [Fact]
+    public void A_download_that_moves_on_is_the_same_row()
+    {
+        HomeGame[] before = [Game("working", 0.40), new("steam:620", "Portal 2", true, 0, null)];
+        HomeGame[] after = [Game("working", 0.45), new("steam:620", "Portal 2", true, 0, null)];
+        Assert.True(HomeRow.SameGames(before, after));
+        Assert.False(before.SequenceEqual(after));
+        Assert.False(HomeRow.SameGames(before, [after[1], after[0]]));
+        Assert.False(HomeRow.SameGames(before, [after[0]]));
+    }
+}
