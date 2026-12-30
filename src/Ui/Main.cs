@@ -73,6 +73,8 @@ public partial class Main : Control
             if (parts.Length == 2 && int.TryParse(parts[0], out var w) && int.TryParse(parts[1], out var h)) window.Size = new(w, h);
         }
         window.Title = _product;
+        // Closing the window means leaving the session. The Host puts the desktop back, and then the UI ends.
+        GetTree().AutoAcceptQuit = false;
         var screen = DisplayServer.WindowGetCurrentScreen();
         window.ContentScaleFactor = LayoutScale.For(DisplayServer.ScreenGetSize(screen).Y, DisplayServer.ScreenGetDpi(screen), _settings);
         var refresh = DisplayServer.ScreenGetRefreshRate(screen);
@@ -177,6 +179,13 @@ public partial class Main : Control
         GD.Print($"leaving: {why}; {_stats}");
         _link.Dispose();
         GetTree().Quit();
+    }
+
+    public override void _Notification(int what)
+    {
+        if (what != NotificationWMCloseRequest) return;
+        if (_session is { State: not "desktop" } && !_link.Lost) _link.Send(new ExitSession(), failed: _ => Leave("window closed"));
+        else Leave("window closed");
     }
 
     public override void _Input(InputEvent e)

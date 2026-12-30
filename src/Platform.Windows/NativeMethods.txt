@@ -92,3 +92,9 @@ CCH_RM_SESSION_KEY
 TOKEN_INFORMATION_CLASS
 GetCursorPos
 SetCursorPos
+MessageBox
+GetConsoleWindow
+GetStdHandle
+GetFileType
+AttachConsole
+CreateFile

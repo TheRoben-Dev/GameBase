@@ -53,6 +53,7 @@ public sealed class SessionEngine : IDisposable
     private readonly ConcurrentQueue<Action> _commands = new();
     private readonly ConcurrentQueue<WindowEvent> _windowEvents = new();
     private readonly HashSet<int> _ownPids;
+    private int _uiPid;
     private readonly Dictionary<WindowHandle, AttentionItem> _attention = [];
     private readonly SortedSet<string> _notices = [];
     private readonly InputGuardOptions _input;
@@ -149,6 +150,9 @@ public sealed class SessionEngine : IDisposable
 
     public void SetUiWindow(WindowHandle window, int pid) => Post(() =>
     {
+        // A restarted UI has a new process. The old number may be given to another program later.
+        if (_uiPid != 0 && _uiPid != pid) _ownPids.Remove(_uiPid);
+        _uiPid = pid;
         _ownPids.Add(pid);
         _uiWindow = window;
         if (_state is not SessionState.Desktop and not SessionState.InGame) Take(window, "ui-ready");

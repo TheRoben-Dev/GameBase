@@ -24,15 +24,25 @@ const string Usage = """
       --replay FILE  Run a recorded focus timeline (logs/focus-*.jsonl) through the current window rules and
                      print what would be decided differently now. Add --rules FILE to try another rules file, and
                      --in-simulator to play the windows back in a simulated Windows with the whole session engine.
+      --demo         The simulator with its fake library, on its own pipe, for looking at the UI. Nothing real is
+                     started or changed.
+      --ui PROGRAM   Start this program as the UI, and start it again if it ends during a session. Without this
+                     option the Host starts the UI that was installed next to it, if there is one.
+                     Add --ui-arg VALUE, once per value, for arguments that come before the Host's own.
+      --no-ui        Start no UI. One can be started by hand.
       --pipe NAME    Use another pipe name.
       --version      Print the version.
     """;
 
+HostPlatform.UseParentConsole();
+if (args is ["--tell", var telling]) { HostPlatform.ShowMessage(telling); return 0; }
 if (args.Contains("--version")) { Console.WriteLine($"{AppInfo.Name} {AppInfo.Version}"); return 0; }
 if (args.Contains("--help")) { Console.WriteLine(Usage); return 0; }
 
-var simulate = args.Contains("--simulate");
-var pipeName = Option("--pipe") ?? AppInfo.PipeName();
+var demo = args.Contains("--demo");
+var simulate = demo || args.Contains("--simulate");
+// The demo has its own pipe, so that it can run while a real Host is still putting the desktop back.
+var pipeName = Option("--pipe") ?? AppInfo.PipeName(demo ? "demo" : "host");
 var paths = AppPaths.Default();
 var sessionId = Guid.NewGuid().ToString("N")[..12];
 using var log = JsonLog.ToFile(paths.Logs, "host", sessionId);
@@ -150,26 +160,55 @@ Func<Hello, (WindowHandle, int)>? mapUi = world is null ? null : _ =>
 };
 var server = new HostServer(pipeName, sessionId, os.Name, engine, stores, log, mapUi, world is null ? null : world.Signal, diagnostics);
 
-if (world is null)
+var entered = false;
+engine.Changed += view =>
 {
+    if (view.State != SessionState.Desktop) Volatile.Write(ref entered, true);
     // A real session is over when the desktop is back. The Host then ends, and the UI closes with it.
-    var entered = false;
-    engine.Changed += view =>
-    {
-        if (view.State != SessionState.Desktop) entered = true;
-        else if (entered) stop.CancelAfter(TimeSpan.FromSeconds(1));
-    };
-}
+    else if (world is null && Volatile.Read(ref entered)) stop.CancelAfter(TimeSpan.FromSeconds(1));
+};
 
 log.Info("host.started", ("version", AppInfo.Version), ("platform", os.Name), ("elevated", os.Elevated));
 await server.LoadLibraryAsync(stop.Token);
 Console.WriteLine($"{(simulate ? "Simulator host" : "Host")} ready on pipe '{pipeName}'. Press Ctrl+C to stop.");
 
+var uiCommand = Option("--ui") is { } uiProgram ? new UiCommand(uiProgram, Options("--ui-arg"))
+    : args.Contains("--no-ui") ? null : UiCommand.Installed(AppContext.BaseDirectory, AppInfo.Name);
+var exitCode = 0;
+var uiTask = Task.CompletedTask;
+if (uiCommand is not null)
+{
+    var supervisor = new UiSupervisor(uiCommand, ["--pipe", pipeName, "--data", paths.Root],
+        new UiRestartPolicy(TimeProvider.System), log, TimeProvider.System);
+    uiTask = Task.Run(async () =>
+    {
+        // Until a session began, a UI that closed without an error simply had nothing to do. After that it is
+        // needed for as long as the desktop is away.
+        var end = await supervisor.RunAsync(code => Volatile.Read(ref entered) ? engine.View.State != SessionState.Desktop : code != 0, stop.Token);
+        if (end == UiEnd.GaveUp)
+        {
+            // A session nobody can see must not go on. The desktop comes back, and the reason is said out loud.
+            exitCode = 4;
+            engine.Exit("ui-lost");
+            var message = $"{AppInfo.Name} could not show its screen and has put the desktop back. Details are in the log folder: {paths.Logs}";
+            Console.Error.WriteLine(message);
+            HostPlatform.Tell(message);
+        }
+        stop.CancelAfter(end == UiEnd.GaveUp ? TimeSpan.FromMilliseconds(500) : TimeSpan.Zero);
+    }, CancellationToken.None);
+}
+else if (demo)
+{
+    Console.Error.WriteLine("The demo needs the UI. Name its program with --ui.");
+    return 2;
+}
+
 await Task.WhenAll(server.RunAsync(stop.Token), SessionLoop.RunAsync(engine, world is null ? null : world.Step, stop.Token));
 // However the Host was stopped, the desktop goes back first.
 engine.Shutdown("host-stopping");
-log.Info("host.stopped");
-return 0;
+await uiTask;
+log.Info("host.stopped", ("code", exitCode));
+return exitCode;
 
 static string Word(bool ok) => ok ? "ok" : "FAILED";
 
@@ -178,6 +217,8 @@ string? Option(string name)
     var index = Array.IndexOf(args, name);
     return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
 }
+
+string[] Options(string name) => [.. args.Select((value, index) => (value, index)).Where(a => a.index > 0 && args[a.index - 1] == name).Select(a => a.value)];
 
 internal sealed class SignalHandlers : IDisposable
 {

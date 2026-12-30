@@ -568,3 +568,47 @@ public class UiEnvironmentTests
         Assert.Null(UiEnvironment.Option(args, "--missing"));
     }
 }
+
+public class UiRestartPolicyTests
+{
+    private sealed class Clock : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+        public override DateTimeOffset GetUtcNow() => _now;
+        public void Advance(TimeSpan by) => _now += by;
+    }
+
+    private readonly Clock _time = new();
+
+    [Fact]
+    public void Each_restart_waits_longer_up_to_a_limit_and_then_it_gives_up()
+    {
+        var policy = new App.Core.Session.UiRestartPolicy(_time, limit: 7);
+        var waits = Enumerable.Range(0, 7).Select(_ => policy.AfterEnd()?.TotalMilliseconds).ToList();
+        Assert.Equal([250, 500, 1000, 2000, 4000, 4000, null], waits);
+    }
+
+    [Fact]
+    public void By_default_the_fifth_end_within_a_minute_is_the_last()
+    {
+        var policy = new App.Core.Session.UiRestartPolicy(_time);
+        for (var i = 0; i < 4; i++)
+        {
+            Assert.NotNull(policy.AfterEnd());
+            _time.Advance(TimeSpan.FromSeconds(5));
+        }
+        Assert.Null(policy.AfterEnd());
+    }
+
+    [Fact]
+    public void A_ui_that_fails_now_and_then_is_restarted_every_time()
+    {
+        var policy = new App.Core.Session.UiRestartPolicy(_time);
+        for (var i = 0; i < 50; i++)
+        {
+            Assert.Equal(TimeSpan.FromMilliseconds(250), policy.AfterEnd());
+            _time.Advance(TimeSpan.FromMinutes(2));
+            Assert.Equal(0, policy.Recent);
+        }
+    }
+}
