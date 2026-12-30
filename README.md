@@ -4,7 +4,7 @@ A Windows 11 app that turns a PC into a console-like gaming system until you exi
 
 > **Not yet tested on real Windows hardware.** Windows code is compiled and tested on GitHub's Windows runners only. [docs/WINDOWS_VERIFICATION.md](docs/WINDOWS_VERIFICATION.md) lists what still needs a real PC.
 
-**Status:** in development, milestone 2 of 9 done (see [docs/PLAN.md](docs/PLAN.md)). The safety net is complete and tested on Windows CI. There is no UI yet.
+**Status:** in development, milestone 3 of 9 done (see [docs/PLAN.md](docs/PLAN.md)). The safety net and the focus system are complete and tested on Windows CI. There is no UI yet.
 
 ## Build and run
 
@@ -27,10 +27,11 @@ dotnet run --project src/Host -f net10.0 -- --simulate
 | `src/Protocol` | Messages and transport between UI and Host |
 | `src/Host` | The host process |
 | `src/Watchdog` | Restores the desktop when the Host can't |
+| `src/Helper` | Optional focus helper. Only works from a signed copy under Program Files |
 | `src/Platform.Windows` | Real Windows implementations |
 | `src/Platform.Sim` | A simulated Windows with 240 fake games and scripted scenarios |
 | `tests` | Unit, simulation and Windows integration tests, and the dummy apps they use |
 
 ## Getting the desktop back by hand
 
-If Explorer is ever missing: press **Ctrl+Shift+Esc**, choose **Run new task**, type `explorer.exe` and press Enter. [docs/RECOVERY.md](docs/RECOVERY.md) has the restore command, safe mode and what happens automatically.
+If Explorer is ever missing: press **Ctrl+Shift+Esc**, choose **Run new task**, type `explorer.exe` and press Enter. [docs/RECOVERY.md](docs/RECOVERY.md) has the exit shortcuts, the restore command, safe mode and what happens automatically. [docs/FOCUS.md](docs/FOCUS.md) explains the focus system, its settings and its limits.

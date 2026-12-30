@@ -2,6 +2,13 @@
 
 A session closes Explorer, so the taskbar and desktop icons are gone while it runs. They come back when the session ends. This page is for the case that they don't.
 
+## From inside a session
+
+- Press **Ctrl+Alt+Backspace**, or
+- hold **Back+Start** (View+Menu on an Xbox controller) for 3 seconds.
+
+Both are handled by the Host itself, so they work when the UI or the game is frozen. If the Host is frozen too, the Watchdog restores the desktop after 20 seconds.
+
 ## By hand, with nothing installed
 
 1. Press **Ctrl+Shift+Esc**. Task Manager opens.
@@ -56,6 +63,14 @@ GameMode.Host.exe --self-test --with-explorer
 ```
 
 The first prints pass, fail or skipped for each system feature and changes nothing. The second also closes Explorer once and brings it back, guarded by the Watchdog like a real session.
+
+## Sending diagnostics
+
+```
+GameMode.Host.exe --export-diagnostics
+```
+
+This writes one zip file into `%LOCALAPPDATA%\GameMode\exports` and lists what is in it: logs, focus timelines, your settings, the Windows build and a hardware summary. User name, PC name and anything that looks like a key or token are removed. Nothing is sent anywhere; the file stays on your disk until you share it.
 
 ## Limits
 

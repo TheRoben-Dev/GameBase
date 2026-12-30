@@ -6,7 +6,7 @@ Milestones run in order. Each ends with passing tests, updated docs and a commit
 |---|---|---|
 | 1 | **Foundation:** repo, protocol, interfaces, simulator host, Windows CI, dummy apps | Done |
 | 2 | **Safety:** snapshot, Watchdog, Explorer handling, safe mode, restore command, self-test | Done |
-| 3 | **Focus system:** guard, classifier, game tracking, key blocking, exit shortcuts, replay tests, diagnostics export | |
+| 3 | **Focus system:** guard, classifier, game tracking, key blocking, exit shortcuts, focus helper, replay tests, diagnostics export | Done |
 | 4 | **UI vertical slice:** home, sound, haptics, launch transition against the simulator | |
 | 5 | **Steam** | |
 | 6 | **Full UI** | |
@@ -27,11 +27,13 @@ Milestones run in order. Each ends with passing tests, updated docs and a commit
 
 Three things guard the desktop, each one a fallback for the one before: the **Host** restores on exit, the **Watchdog** process restores when the Host dies or freezes, and a **snapshot file** lets the next start restore after a power loss. [RECOVERY.md](RECOVERY.md) lists every case.
 
-The **session engine** in `src/Core` owns all decisions and runs on one thread. It only sees platform interfaces and a clock, so tests drive exactly the code that Windows runs. `Platform.Sim` answers those interfaces from a simulated Windows; `Platform.Windows` answers them from the real one. The **Host** steps the engine and translates it to the [protocol](PROTOCOL.md) for the UI.
+The **session engine** in `src/Core` owns all decisions and runs on one thread. It only sees platform interfaces and a clock, so tests drive exactly the code that Windows runs. `Platform.Sim` answers those interfaces from a simulated Windows; `Platform.Windows` answers them from the real one. The **Host** steps the engine and translates it to the [protocol](PROTOCOL.md) for the UI. [FOCUS.md](FOCUS.md) describes the focus system and its limits.
 
 ## Carried forward
 
-- Milestone 3: adopt a fullscreen window as the game when Steam reports the game running but no process matches (games that live in another launcher's folder).
 - Milestone 4: the Host starts the UI and restarts it after a crash. Until then the UI is started by hand.
+- Milestone 4: the UI ignores controller input while it is not in front, and reacts to the Host's `input` events and `notices`.
 - Milestone 5: start Steam silently when a session begins.
+- Milestone 6: offer to turn off known overlays and updaters; settings screens for the input flags; show a diagnostics preview before exporting.
+- Milestone 9: sign the release if the owner provides a certificate, so the focus helper can run.
 - Milestone 9: build the Host without a console window, and measure the cost of process polling while a game runs.

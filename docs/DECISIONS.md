@@ -20,7 +20,7 @@ Newest last. Each entry says what was chosen and why.
 
 **D-009 · Own small JSON Lines logger.** It is about 60 lines, writes one format from every process, and avoids a logging framework in the Watchdog.
 
-**D-010 · `uiaccess` focus method is skipped until the signed helper exists.** The method order already contains it, and the log shows which methods were really tried.
+**D-010 · The `uiaccess` focus method is used only when the helper is ready.** The method order always contains it, and the log shows which methods were really tried. See D-022 for the helper itself.
 
 **D-011 · The Watchdog is driven over its standard input.** The Host starts it and sends one-word commands; it answers with one JSON line. A closed pipe is the crash signal, with the Host's process handle and a heartbeat as second and third signal. No named pipe means nothing else on the PC can talk to it. It takes no paths and no command lines.
 
@@ -40,6 +40,18 @@ Newest last. Each entry says what was chosen and why.
 
 **D-019 · A real session ends the Host.** One run of the Host is one session, which keeps start-up state simple: every start begins from a restored system.
 
+**D-020 · An unknown fullscreen window of a newly started program is taken for the game** while a game starts or runs (`focus.adoptFullscreen`). Some games can't be tied to their launch, and pushing their window behind would look like a game that never starts. Known launchers are classified by rules first, so they are never adopted. A wrong adoption costs one visible window; a missed game costs the whole session.
+
+**D-021 · The Host owns three inputs, and they work without the UI.** Ctrl+Alt+Backspace exits (a registered hotkey, with the keyboard hook as second path). Back+Start held for 3 seconds exits, held for 0.6 seconds opens the quick menu. The Windows key alone opens the quick menu, because it is blocked anyway and is the key people press to "get out". All are flags. Ctrl+Shift+Esc is never blocked.
+
+**D-022 · The focus helper is a pipe client with two requests.** The Host opens a pipe for the current user under a fresh random name and starts the helper through the shell, which is the only way Windows starts a uiAccess program. The helper connects, answers `ping` and `focus <handle>`, and ends when the pipe closes. It has more rights than the Host, so it accepts nothing else: no paths, no command lines. It is built always and works only from a signed copy under Program Files; everywhere else Windows refuses to start it and the Host goes on without it.
+
+**D-023 · A replay re-runs the rules and the refocus limit, not the whole session.** The timeline records which process was the game's or ours, and which decisions came from the user or the session state. A replay takes those as given and recomputes classification and action. That is the part a rule or flag change can alter, and it needs no simulated processes to do it.
+
+**D-024 · The diagnostics export reads a fixed list of files,** never a folder: config, window rules, a leftover snapshot, and `*.jsonl` in the log folder. Text is cleaned by pattern (profile paths, user and PC name, account identifiers, mail addresses, anything shaped like a key or token) and by value (every stored secret is cut out wherever it appears). Window titles stay, because focus problems can't be diagnosed without them; the export's README says so. The Host picks the file's place when the UI asks, so a request can't name a path.
+
+**D-025 · Focus is checked on a timer as well as on events** (`focus.pollMs`, 500 ms). Windows can drop events, and a game window that comes back without taking focus sends none.
+
 ## Dependencies
 
 | Package | Used by | Why |
@@ -51,3 +63,5 @@ Newest last. Each entry says what was chosen and why.
 ## Open for the owner
 
 No license has been chosen for this repository yet. That matters before the first public release, not before.
+
+A code-signing certificate costs money and is needed for two things: the optional focus helper only works from a signed release (D-022), and unsigned installers trigger a SmartScreen warning. The app works without both. Nothing is bought or assumed until you decide.

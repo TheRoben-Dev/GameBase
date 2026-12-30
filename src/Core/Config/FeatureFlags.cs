@@ -30,7 +30,7 @@ public sealed class FeatureFlags
     public static readonly FlagDefinition BlockKeys = new("input.blockKeys", "on",
         "Block the Windows key and Alt+Tab during a session.", "on", "off");
     public static readonly FlagDefinition AdoptFullscreen = new("focus.adoptFullscreen", "on",
-        "While a launch has found no game process, treat a new fullscreen window as the game.", "on", "off");
+        "While a game starts or runs, treat a fullscreen window of a newly started program that no rule knows as the game.", "on", "off");
     public static readonly FlagDefinition FocusPollMs = new("focus.pollMs", "500",
         "How often the foreground window is re-checked while a game runs, in case an event was missed. 0 turns this off.");
     public static readonly FlagDefinition PadCombo = new("input.combo", "back+start",

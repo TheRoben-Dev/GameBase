@@ -127,7 +127,9 @@ public sealed class FocusHelperClient(string path, bool requireUiAccess = true) 
                     default: State = "ready"; break;
                 }
             }
-            catch (Win32Exception e) { Fail($"Windows did not start it ({e.NativeErrorCode}: {e.Message})"); }
+            // 8235 is what Windows answers for a uiAccess program that is unsigned or outside a protected folder.
+            // The exception's own text holds full paths, which don't belong in a state that is logged and shown.
+            catch (Win32Exception e) { Fail($"Windows did not start it (error {e.NativeErrorCode}{(e.NativeErrorCode == 8235 ? ": not signed, or not in a protected folder" : "")})"); }
             catch (Exception e) when (e is IOException or InvalidOperationException or UnauthorizedAccessException) { Fail(e.Message); }
         }
     }
