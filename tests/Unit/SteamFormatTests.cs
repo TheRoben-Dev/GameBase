@@ -141,3 +141,43 @@ public class SteamCallBudgetTests
         Assert.False(new SteamCallBudget(0, TimeProvider.System, () => null, (_, _) => { }).TryTake());
     }
 }
+
+public class PaletteFromPictureTests
+{
+    private static byte[] Picture(int width, int height, Func<int, int, (byte, byte, byte)> color)
+    {
+        var data = new byte[width * height * 4];
+        for (var y = 0; y < height; y++)
+            for (var x = 0; x < width; x++)
+            {
+                var (r, g, b) = color(x, y);
+                var i = (y * width + x) * 4;
+                (data[i], data[i + 1], data[i + 2], data[i + 3]) = (r, g, b, 255);
+            }
+        return data;
+    }
+
+    [Fact]
+    public void A_cover_s_own_colors_set_the_mood_within_readable_lightness()
+    {
+        // Orange above, blue below, with grey noise that must not wash the colors out.
+        var palette = App.Ui.Logic.Palette.FromPicture(Picture(200, 300, (x, y) => (x + y) % 3 == 0 ? ((byte)128, (byte)128, (byte)128) : y < 150 ? ((byte)230, (byte)120, (byte)20) : ((byte)20, (byte)60, (byte)220)), 200, 300);
+        var (h1, s1, l1) = App.Ui.Logic.Palette.ToHsl(palette.Primary);
+        var (h2, s2, l2) = App.Ui.Logic.Palette.ToHsl(palette.Secondary);
+        Assert.InRange(h1, 15, 40);
+        Assert.InRange(h2, 215, 240);
+        Assert.True(s1 > 0.5f && s2 > 0.5f);
+        Assert.InRange(l1, 0.38f, 0.42f);
+        Assert.InRange(l2, 0.52f, 0.56f);
+        Assert.True(App.Ui.Logic.Palette.ToHsl(palette.Deep).L < 0.1f);
+    }
+
+    [Fact]
+    public void A_colorless_picture_gets_a_quiet_grey_and_nonsense_gets_the_neutral_palette()
+    {
+        var grey = App.Ui.Logic.Palette.FromPicture(Picture(64, 64, (x, _) => ((byte)(x * 4), (byte)(x * 4), (byte)(x * 4))), 64, 64);
+        Assert.True(App.Ui.Logic.Palette.ToHsl(grey.Primary).S < 0.2f);
+        Assert.Equal(App.Ui.Logic.Palette.Neutral, App.Ui.Logic.Palette.FromPicture([1, 2, 3], 10, 10));
+        Assert.Equal(App.Ui.Logic.Palette.Neutral, App.Ui.Logic.Palette.FromPicture([], 0, 0));
+    }
+}

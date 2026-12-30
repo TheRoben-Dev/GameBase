@@ -21,6 +21,7 @@ public partial class Main : Control
     private IReadOnlyList<string> _args = [];
     private UiSettings _settings = new();
     private Artwork _art = null!;
+    private IReadOnlyList<HomeGame> _row = [];
     private Backdrop _backdrop = null!;
     private Shelf _shelf = null!;
     private Splash _splash = null!;
@@ -137,13 +138,29 @@ public partial class Main : Control
         _libraryAsked = true;
         _link.Send(new GetLibrary(), reply =>
         {
-            if (reply is not LibraryData data) return;
-            _library.Clear();
-            foreach (var g in data.Games) _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed);
-            _shelf.SetGames(HomeRow.Pick(_library.Values, HomeGames));
-            _libraryLoaded = true;
-            if (_stage.Stage == Stage.Home) _shelf.Appear();
+            if (reply is LibraryData data) ApplyLibrary(data);
         });
+    }
+
+    // Called for the first answer and again whenever the Host found something new: a game, playtime, a picture.
+    private void ApplyLibrary(LibraryData data)
+    {
+        _library.Clear();
+        foreach (var g in data.Games)
+        {
+            _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed);
+            _art.SetFile(Artwork.CoverKey(g.Id), g.Cover);
+            _art.SetFile(Artwork.HeroKey(g.Id), g.Hero);
+        }
+        var row = HomeRow.Pick(_library.Values, HomeGames);
+        // The row is only rebuilt when it really differs. A picture that arrived changes nothing about it.
+        if (!_libraryLoaded || !row.SequenceEqual(_row))
+        {
+            _row = row;
+            _shelf.SetGames(row);
+        }
+        if (!_libraryLoaded && _stage.Stage == Stage.Home) _shelf.Appear();
+        _libraryLoaded = true;
     }
 
     private void OnUpdates(UpdatesChanged updates)
@@ -159,6 +176,7 @@ public partial class Main : Control
     {
         if (message is SessionChanged session) OnSession(session);
         else if (message is UpdatesChanged updates) OnUpdates(updates);
+        else if (message is LibraryData library) ApplyLibrary(library);
     }
 
     private void OnSession(SessionChanged session)
@@ -291,10 +309,11 @@ public partial class Main : Control
         _shelf.HideFocused = _splash.Active && !reduced;
         _shelf.Away = reduced ? 0 : _splash.Progress;
         _backdrop.Dim = stage == Stage.QuickMenu ? 1 : 0;
-        if (_shelf.Focused is { } focused && focused.Id != _shownFocus)
+        if (_shelf.Focused is { } focused)
         {
             _shownFocus = focused.Id;
-            _backdrop.SetPalette(CoverDesign.For(focused.Id).Palette);
+            // A real cover's colors, as soon as the cover was read; the painted cover's own until then.
+            _backdrop.SetPalette(_art.PaletteOf(Artwork.CoverKey(focused.Id)) ?? CoverDesign.For(focused.Id).Palette);
         }
         UpdateText(stage, launching);
         // The home screen's text waits until the returning picture is nearly back in its card.

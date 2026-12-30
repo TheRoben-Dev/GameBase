@@ -63,9 +63,9 @@ public partial class Splash : Node2D
         var fade = Mathf.Clamp(_fade.Step(_target, dt, FadeTuning), 0, 1);
 
         var key = Artwork.CoverKey(GameId!);
-        if (!_card.HasArt && _art.Get(key) is { } cover) _card.SetArt(cover);
+        if (_art.Get(key) is { } cover && !ReferenceEquals(_card.Art, cover)) _card.SetArt(cover);
         var heroKey = Artwork.HeroKey(GameId!);
-        if (_art.Get(heroKey) is { } hero) { if (!_card.HasHero) _card.SetHero(hero); }
+        if (_art.Get(heroKey) is { } hero) { if (!ReferenceEquals(_card.Hero, hero)) _card.SetHero(hero); }
         else
         {
             if (_card.HasHero) _card.SetHero(null);

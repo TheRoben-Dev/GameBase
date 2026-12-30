@@ -60,6 +60,7 @@ public sealed class LibraryService(LibraryDb db, IReadOnlyList<IStoreProvider> s
             {
                 if (ask(store) is not { } source) return;
                 var problem = StoreProblem.None;
+                var changedHere = false;
                 List<Game>? fresh = null;
                 using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
                 limit.CancelAfter(StoreTimeout);
@@ -93,13 +94,15 @@ public sealed class LibraryService(LibraryDb db, IReadOnlyList<IStoreProvider> s
                         if (!Same(mine, merged))
                         {
                             _games = _games.RemoveRange(mine.Select(g => g.Id)).SetItems(merged.Select(g => KeyValuePair.Create(g.Id, g)));
-                            changed = true;
+                            changed = changedHere = true;
                         }
                         else merged = [];
                     }
                     if (merged.Count > 0 || fresh.Count == 0) Save(store.Id);
                 }
-                log.Info("library.refresh", ("store", store.Id), ("what", what), ("games", fresh?.Count), ("problem", problem.ToString()));
+                // The regular look that finds nothing new is not worth a line every few seconds.
+                if (changedHere || problem != StoreProblem.None || setsProblems)
+                    log.Info("library.refresh", ("store", store.Id), ("what", what), ("games", fresh?.Count), ("problem", problem.ToString()));
                 if (setsProblems)
                 {
                     lock (_gate)

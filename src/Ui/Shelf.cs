@@ -151,17 +151,20 @@ public partial class Shelf : Node2D
             }
 
             var key = Artwork.CoverKey(card.GameId!);
-            if (!card.HasArt)
+            if (_art.Get(key) is { } texture)
             {
-                if (_art.Get(key) is { } texture) card.SetArt(texture);
-                else
+                // Also when the card already shows one: a real cover may have replaced the painted one meanwhile.
+                if (!ReferenceEquals(card.Art, texture)) card.SetArt(texture);
+                card.RealArt = _art.IsReal(key);
+            }
+            else if (!card.HasArt)
+            {
                 {
                     // Painted for the size it has with focus, so that the largest view of it is sharp.
                     var width = Mathf.CeilToInt(metrics.CardWidth * metrics.FocusScale * PixelsPerUnit);
                     _art.Want(key, card.GameId!, width, Mathf.CeilToInt(width * metrics.CardHeight / metrics.CardWidth), mipmaps: true);
                 }
             }
-            else _art.Get(key);
             var loaded = Mathf.Clamp(_loaded[i].Step(card.HasArt ? 1 : 0, dt, LoadTuning), 0, 1);
 
             var grown = (scale - 1) / (metrics.FocusScale - 1);

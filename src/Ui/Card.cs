@@ -22,8 +22,13 @@ public partial class Card : Node2D
     private Vector2 _size;
 
     public string? GameId { get; private set; }
-    public bool HasArt { get; private set; }
-    public bool HasHero { get; private set; }
+    public bool HasArt => Art is not null;
+    public bool HasHero => Hero is not null;
+    /// <summary>The very image objects on show, so that a newer one for the same game is noticed and taken.</summary>
+    public Texture2D? Art { get; private set; }
+    public Texture2D? Hero { get; private set; }
+    /// <summary>A real cover carries the game's name itself, so the card does not write it on top.</summary>
+    public bool RealArt { get; set; }
 
     public Card()
     {
@@ -55,6 +60,7 @@ public partial class Card : Node2D
     public void Bind(string gameId, string title)
     {
         GameId = gameId;
+        RealArt = false;
         var palette = CoverDesign.For(gameId).Palette;
         _material.SetShaderParameter("c_deep", Styles.Vec(palette.Deep));
         _material.SetShaderParameter("c_primary", Styles.Vec(palette.Primary));
@@ -67,14 +73,14 @@ public partial class Card : Node2D
 
     public void SetArt(Texture2D? texture)
     {
-        HasArt = texture is not null;
+        Art = texture;
         _material.SetShaderParameter("art", texture ?? _pixel!);
         if (texture is not null) _material.SetShaderParameter("art_aspect", (float)texture.GetWidth() / texture.GetHeight());
     }
 
     public void SetHero(Texture2D? texture)
     {
-        HasHero = texture is not null;
+        Hero = texture;
         _material.SetShaderParameter("hero", texture ?? _pixel!);
         if (texture is not null) _material.SetShaderParameter("hero_aspect", (float)texture.GetWidth() / texture.GetHeight());
     }
@@ -108,7 +114,7 @@ public partial class Card : Node2D
         Send("radius", radius);
         Send("opacity", opacity);
         Send("shadow", shadow);
-        var alpha = Mathf.Clamp(titleAlpha * opacity, 0, 1);
+        var alpha = RealArt ? 0 : Mathf.Clamp(titleAlpha * opacity, 0, 1);
         if (!Mathf.IsEqualApprox(_title.Modulate.A, alpha)) _title.Modulate = new(1, 1, 1, alpha);
         _title.Visible = alpha > 0.01f;
     }
