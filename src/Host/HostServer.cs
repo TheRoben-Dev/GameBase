@@ -14,7 +14,7 @@ namespace App.Host;
 /// <summary>Accepts UI connections, validates every request and translates between the protocol and the engine.</summary>
 public sealed class HostServer(string pipeName, string sessionId, string platform, SessionEngine engine,
     IReadOnlyList<IStoreProvider> stores, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null,
-    Action<Core.Input.InputSignal>? simulateSignal = null)
+    Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -169,6 +169,19 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             case ReturnToGame: engine.ReturnToGame(); return new Ack();
             case CloseGame close: engine.CloseGame(close.Force); return new Ack();
             case ResolveAttention resolve: engine.ResolveAttention(resolve.Id, resolve.Show); return new Ack();
+            case ExportDiagnostics export:
+                if (diagnostics is null) return new Failure("unsupported", "No diagnostics export in this host");
+                try
+                {
+                    var result = export.Preview ? diagnostics.Preview() : diagnostics.Write();
+                    log.Info("diagnostics.export", ("preview", export.Preview), ("files", result.Entries.Count));
+                    return new DiagnosticsData(result.Path, [.. result.Entries.Select(e => new DiagnosticsEntryDto(e.Name, e.Bytes, e.Contains))]);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    log.Warn("diagnostics.failed", ("error", e));
+                    return new Failure("failed", "The diagnostics file could not be written");
+                }
             case SimControl sim:
                 if (stores.OfType<SimStore>().FirstOrDefault() is not { } store) return new Failure("unsupported", "Not a simulator host");
                 if (sim.Scenario is not null && !SimScenarios.All.Contains(sim.Scenario)) return new Failure("invalid", "Unknown scenario");

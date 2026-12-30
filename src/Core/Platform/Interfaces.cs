@@ -115,6 +115,18 @@ public interface ISecretStore
     void Set(string name, string secret);
     string? Get(string name);
     void Delete(string name);
+    /// <summary>The names of all stored secrets. The diagnostics export uses them to make sure no stored value leaves the PC.</summary>
+    IReadOnlyList<string> Names { get; }
+}
+
+/// <param name="Os">Product and version as Windows names itself, such as "Windows 11 Pro 24H2".</param>
+/// <param name="OsBuild">Build with its update revision, such as "26100.2314".</param>
+public sealed record SystemSummary(string Os, string OsBuild, string Cpu, int LogicalCores, long MemoryMb, IReadOnlyList<string> Gpus);
+
+/// <summary>What a remote diagnosis needs to know about the PC, and nothing that identifies it.</summary>
+public interface ISystemInfo
+{
+    SystemSummary Describe();
 }
 
 public interface INetworkStatus
@@ -133,7 +145,8 @@ public sealed record PlatformServices(
     IPowerController Power,
     ISecretStore Secrets,
     INetworkStatus Network,
-    IInputGuard Input)
+    IInputGuard Input,
+    ISystemInfo Info)
 {
     /// <summary>
     /// True when this process has more rights than the user's desktop. A shell started from here would run with

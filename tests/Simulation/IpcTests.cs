@@ -30,7 +30,7 @@ public sealed class IpcTests : IAsyncLifetime
         {
             var ui = world.StartProcess("ui");
             return (world.OpenWindow(ui.Pid, "UI").Handle, ui.Pid);
-        });
+        }, world.Signal, new DiagnosticsExport(new(_home), platform, new(), TimeProvider.System));
         await server.LoadLibraryAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
     }
@@ -44,6 +44,21 @@ public sealed class IpcTests : IAsyncLifetime
 
     private Task<HostClient> Connect(Action<HostMessage>? received = null) =>
         HostClient.ConnectAsync(_pipe, "test", 1, TimeSpan.FromSeconds(10), Ct, received);
+
+    [Fact]
+    public async Task Diagnostics_can_be_previewed_and_written_over_the_pipe()
+    {
+        await using var client = await Connect();
+        var preview = Assert.IsType<DiagnosticsData>(await client.SendAsync(new ExportDiagnostics(Preview: true), Ct));
+        Assert.Null(preview.Path);
+        Assert.Contains(preview.Entries, e => e is { Name: "system.json", Bytes: > 0, Contains.Length: > 0 });
+        Assert.False(Directory.Exists(Path.Combine(_home, "exports")));
+
+        var written = Assert.IsType<DiagnosticsData>(await client.SendAsync(new ExportDiagnostics(Preview: false), Ct));
+        Assert.True(File.Exists(written.Path));
+        Assert.StartsWith(Path.Combine(_home, "exports"), written.Path);
+        Assert.Equal(preview.Entries.Select(e => e.Name), written.Entries.Select(e => e.Name));
+    }
 
     [Fact]
     public async Task Full_launch_over_the_pipe()

@@ -5,7 +5,7 @@ namespace App.Platform.Sim;
 
 /// <summary>The platform interfaces on top of a <see cref="SimWorld"/>.</summary>
 public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTracker, ISteamRuntime, IShellController,
-    IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard
+    IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard, ISystemInfo
 {
     private readonly Dictionary<string, string> _secrets = [];
     private DisplayState _display = new("SIM-1", 1920, 1080, 60, false);
@@ -14,7 +14,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public static PlatformServices Create(SimWorld world)
     {
         var p = new SimPlatform(world);
-        return new("simulator", p, p, p, p, p, p, p, p, p);
+        return new("simulator", p, p, p, p, p, p, p, p, p, p);
     }
 
     public event Action<WindowEvent>? WindowChanged
@@ -90,6 +90,9 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public void Set(string name, string secret) => _secrets[name] = secret;
     public string? Get(string name) => _secrets.GetValueOrDefault(name);
     public void Delete(string name) => _secrets.Remove(name);
+    public IReadOnlyList<string> Names => [.. _secrets.Keys];
+
+    public SystemSummary Describe() => new("Simulated Windows 11", "26100.0", "Simulated CPU", 8, 16384, ["Simulated GPU"]);
 
     public bool IsOnline => world.Online;
 

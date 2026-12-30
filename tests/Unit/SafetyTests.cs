@@ -14,7 +14,7 @@ public sealed class FakeSystem : IShellController, IDisplayController, IPowerCon
     public Guid? Plan = Balanced;
     public List<string> Calls = [];
 
-    public PlatformServices Services => new("fake", null!, null!, null!, this, this, this, null!, null!, null!);
+    public PlatformServices Services => new("fake", null!, null!, null!, this, this, this, null!, null!, null!, null!);
 
     public ShellState State => ShellRunning ? ShellState.Running : ShellState.NotRunning;
     public ShellCloseResult Close(string method)

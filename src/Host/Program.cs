@@ -18,6 +18,9 @@ const string Usage = """
       --restore      Put the desktop back as it was before the last session, then exit.
       --self-test    Check each system feature and print pass, fail or skipped. Changes nothing.
                      Add --with-explorer to also close and restore Explorer once.
+      --export-diagnostics [FILE]
+                     Write one zip file with logs, settings and a system summary, with names and secrets removed,
+                     and list what is in it. Nothing is sent anywhere.
       --replay FILE  Run a recorded focus timeline (logs/focus-*.jsonl) through the current window rules and
                      print what would be decided differently now. Add --rules FILE to try another rules file.
       --pipe NAME    Use another pipe name.
@@ -53,6 +56,23 @@ if (os is null)
 {
     Console.Error.WriteLine("Real sessions need Windows. On this system, use --simulate.");
     return 2;
+}
+var diagnostics = new DiagnosticsExport(paths, os, flags, TimeProvider.System);
+if (args.Contains("--export-diagnostics"))
+{
+    try
+    {
+        var result = diagnostics.Write(Option("--export-diagnostics") is { } target && !target.StartsWith("--", StringComparison.Ordinal) ? target : null);
+        Console.WriteLine($"Wrote {result.Path}");
+        foreach (var entry in result.Entries) Console.WriteLine($"  {entry.Name,-52} {entry.Bytes,10:N0} bytes   {entry.Contains}");
+        Console.WriteLine("User names, the PC name and anything that looks like a key or token were removed. Look inside before you share it.");
+        return 0;
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"The diagnostics file could not be written: {e.Message}");
+        return 1;
+    }
 }
 var store = new SnapshotStore(world is null ? paths.Snapshot : paths.SimSnapshot);
 
@@ -116,7 +136,7 @@ Func<Hello, (WindowHandle, int)>? mapUi = world is null ? null : _ =>
     var ui = world.StartProcess("ui");
     return (world.OpenWindow(ui.Pid, AppInfo.Name, "UI").Handle, ui.Pid);
 };
-var server = new HostServer(pipeName, sessionId, os.Name, engine, stores, log, mapUi, world is null ? null : world.Signal);
+var server = new HostServer(pipeName, sessionId, os.Name, engine, stores, log, mapUi, world is null ? null : world.Signal, diagnostics);
 
 if (world is null)
 {

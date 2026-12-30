@@ -36,7 +36,13 @@ public static class FocusHelperService
         var window = new HWND(handle);
         if (!PInvoke.IsWindow(window)) return false;
         PInvoke.SetForegroundWindow(window);
-        return PInvoke.GetForegroundWindow() == window;
+        // The change of foreground window is not instant, even when Windows accepts it.
+        for (var i = 0; i < 20; i++)
+        {
+            if (PInvoke.GetForegroundWindow() == window) return true;
+            Thread.Sleep(5);
+        }
+        return false;
     }
 
     /// <summary>Whether Windows really gave this process uiAccess, whatever its manifest asks for.</summary>

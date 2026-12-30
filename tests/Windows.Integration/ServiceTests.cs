@@ -39,5 +39,45 @@ public class ServiceTests
     }
 
     [Fact]
+    public void System_summary_describes_this_windows()
+    {
+        var summary = new SystemInfo().Describe();
+        Support.Report($"System summary: {summary.Os}, build {summary.OsBuild}, {summary.Cpu}, {summary.LogicalCores} cores, {summary.MemoryMb} MB, graphics: {string.Join(" / ", summary.Gpus)}");
+        Assert.StartsWith("Windows", summary.Os);
+        Assert.Matches(@"^\d{5}\.\d+$", summary.OsBuild);
+        Assert.NotEqual("unknown", summary.Cpu);
+        Assert.True(summary is { LogicalCores: > 0, MemoryMb: > 512 });
+    }
+
+    [Fact]
+    public void Diagnostics_export_of_a_real_data_folder_holds_no_user_name_and_no_secret()
+    {
+        var home = Directory.CreateTempSubdirectory("gm-diag-").FullName;
+        try
+        {
+            var paths = new App.Core.AppPaths(home);
+            var os = WindowsPlatform.Create(home);
+            os.Secrets.Set("steam-key", "0123456789ABCDEF0123456789ABCDEF");
+            using (var log = App.Core.Diagnostics.JsonLog.ToFile(paths.Logs, "host", "test"))
+            {
+                // What real logs hold: paths under the profile, and once in a while something that should not be there.
+                log.Write(App.Core.Diagnostics.LogLevel.Info, "paths", ("home", home), ("profile", Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)),
+                    ("user", Environment.UserName), ("pc", Environment.MachineName));
+                log.Write(App.Core.Diagnostics.LogLevel.Info, "leak", ("url", "https://api.steampowered.com/x?key=0123456789ABCDEF0123456789ABCDEF"));
+            }
+            var result = new App.Core.Diagnostics.DiagnosticsExport(paths, os, new(), TimeProvider.System).Write();
+            using var zip = System.IO.Compression.ZipFile.OpenRead(result.Path!);
+            var everything = string.Join("\n", zip.Entries.Select(e => new StreamReader(e.Open()).ReadToEnd()));
+            Assert.DoesNotContain("0123456789ABCDEF0123456789ABCDEF", everything);
+            Assert.DoesNotContain(Environment.UserName, everything, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(Environment.MachineName, everything, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("\"build\"", everything);
+            Assert.DoesNotContain("secrets/", string.Join(" ", zip.Entries.Select(e => e.FullName)));
+            Support.Report($"Diagnostics export on Windows: {string.Join(", ", result.Entries.Select(e => $"{e.Name} ({e.Bytes} bytes)"))}");
+        }
+        finally { Directory.Delete(home, recursive: true); }
+    }
+
+    [Fact]
     public void Steam_state_is_absent_without_steam() => Assert.Null(new SteamRuntime().RunningAppId);
 }

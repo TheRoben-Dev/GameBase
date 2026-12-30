@@ -72,7 +72,9 @@ public sealed class FocusHelperTests : IDisposable
 
         var first = OpenGame(guard);
         var second = OpenGame(guard);
-        Assert.True(helper.Focus((nint)first.Handle.Value) || helper.UiAccess == false, "A helper with uiAccess must be able to set the foreground window");
+        var focused = helper.Focus((nint)first.Handle.Value);
+        Support.Report($"Focus helper asked to bring a background window to the front: {(focused ? "did" : "could not")}");
+        Assert.True(focused || helper.UiAccess == false, "A helper with uiAccess must be able to set the foreground window");
         if (helper.UiAccess == true)
         {
             Assert.Equal(first.Handle, guard.Foreground);

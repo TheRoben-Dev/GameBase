@@ -6,6 +6,7 @@ using App.Core.Platform;
 using Microsoft.Win32;
 using Windows.Win32;
 using Windows.Win32.Foundation;
+using Windows.Win32.Graphics.Gdi;
 using Windows.Win32.Security;
 
 namespace App.Platform.Windows;
@@ -68,6 +69,33 @@ public sealed class SecretStore(string directory) : ISecretStore
     }
 
     public void Delete(string name) => File.Delete(PathOf(name));
+
+    public IReadOnlyList<string> Names => Directory.Exists(directory)
+        ? [.. Directory.EnumerateFiles(directory, "*.bin").Select(f => Path.GetFileNameWithoutExtension(f)!)] : [];
+}
+
+/// <summary>Read from the registry and the display list, without WMI: both are there on every Windows and answer at once.</summary>
+public sealed class SystemInfo : ISystemInfo
+{
+    public unsafe SystemSummary Describe()
+    {
+        using var windows = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
+        using var cpu = Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\CentralProcessor\0");
+        var build = Environment.OSVersion.Version.Build;
+        // The registry still says "Windows 10" on Windows 11. The build number is what tells them apart.
+        var product = (windows?.GetValue("ProductName") as string ?? "Windows").Replace("Windows 10", build >= 22000 ? "Windows 11" : "Windows 10");
+        var os = $"{product} {windows?.GetValue("DisplayVersion") as string}".Trim();
+
+        var gpus = new List<string>();
+        var device = new DISPLAY_DEVICEW { cb = (uint)sizeof(DISPLAY_DEVICEW) };
+        for (uint i = 0; PInvoke.EnumDisplayDevices(null, i, ref device, 0); i++)
+        {
+            var name = device.DeviceString.ToString();
+            if (name.Length > 0 && !gpus.Contains(name)) gpus.Add(name);
+        }
+        return new(os, $"{build}.{windows?.GetValue("UBR") as int? ?? 0}", (cpu?.GetValue("ProcessorNameString") as string ?? "unknown").Trim(),
+            Environment.ProcessorCount, GC.GetGCMemoryInfo().TotalAvailableMemoryBytes / (1024 * 1024), gpus);
+    }
 }
 
 public sealed class NetworkStatus : INetworkStatus
@@ -98,6 +126,6 @@ public static class Elevation
 public static class WindowsPlatform
 {
     public static PlatformServices Create(string dataFolder) => new("windows", new ForegroundGuard(new(FocusHelperClient.DefaultPath)), new ProcessTracker(), new SteamRuntime(),
-        new ShellController(), new DisplayController(), new PowerController(), new SecretStore(Path.Combine(dataFolder, "secrets")), new NetworkStatus(), new InputGuard())
+        new ShellController(), new DisplayController(), new PowerController(), new SecretStore(Path.Combine(dataFolder, "secrets")), new NetworkStatus(), new InputGuard(), new SystemInfo())
     { Elevated = Elevation.IsElevated() };
 }

@@ -26,6 +26,7 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(ReturnToGame), "returnToGame")]
 [JsonDerivedType(typeof(CloseGame), "closeGame")]
 [JsonDerivedType(typeof(ResolveAttention), "resolveAttention")]
+[JsonDerivedType(typeof(ExportDiagnostics), "exportDiagnostics")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
 {
@@ -45,6 +46,8 @@ public sealed record OpenUi : Request;
 public sealed record ReturnToGame : Request;
 public sealed record CloseGame(bool Force) : Request;
 public sealed record ResolveAttention(string Id, bool Show) : Request;
+/// <summary>Lists what a diagnostics export contains (preview), or writes the zip file into the data folder.</summary>
+public sealed record ExportDiagnostics(bool Preview) : Request;
 /// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu or exit.</summary>
 public sealed record SimControl(string? Scenario, string? Signal = null) : Request;
 
@@ -56,6 +59,7 @@ public sealed record SimControl(string? Scenario, string? Signal = null) : Reque
 [JsonDerivedType(typeof(LibraryData), "library")]
 [JsonDerivedType(typeof(SessionChanged), "session")]
 [JsonDerivedType(typeof(InputSignaled), "input")]
+[JsonDerivedType(typeof(DiagnosticsData), "diagnostics")]
 public abstract record HostMessage
 {
     public int Seq { get; init; }
@@ -63,7 +67,7 @@ public abstract record HostMessage
 
 public sealed record Welcome(int Protocol, string Product, string Version, string SessionId, string Platform, IReadOnlyList<string> Scenarios) : HostMessage;
 public sealed record Ack : HostMessage;
-/// <param name="Code">Stable identifier the UI can act on: protocol, invalid, not-found or unsupported.</param>
+/// <param name="Code">Stable identifier the UI can act on: protocol, invalid, not-found, unsupported or failed.</param>
 public sealed record Failure(string Code, string Message) : HostMessage;
 public sealed record LibraryData(IReadOnlyList<GameDto> Games) : HostMessage;
 public sealed record GameDto(string Id, string Store, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed);
@@ -75,6 +79,10 @@ public sealed record SessionChanged(string State, string? GameId, string? Phase,
 /// <summary>The user gave one of the Host's reserved inputs. Sent after the session state reacted to it.</summary>
 /// <param name="Signal">menu or exit.</param>
 public sealed record InputSignaled(string Signal) : HostMessage;
+/// <param name="Path">The written zip file. Null for a preview.</param>
+public sealed record DiagnosticsData(string? Path, IReadOnlyList<DiagnosticsEntryDto> Entries) : HostMessage;
+/// <param name="Bytes">Size after names and secrets were removed.</param>
+public sealed record DiagnosticsEntryDto(string Name, long Bytes, string Contains);
 public sealed record AttentionDto(string Id, string Process, string Title, string Reason);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
