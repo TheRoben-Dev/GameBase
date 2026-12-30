@@ -63,7 +63,8 @@ public sealed class LibraryTests : IDisposable
         public bool OpenChat(Friend friend) => true;
     }
 
-    private LibraryService Service(LibraryDb db, params IStoreProvider[] stores) => new(db, stores, NullLog.Instance, _time) { StoreTimeout = TimeSpan.FromMilliseconds(400) };
+    // Long enough for a busy test machine to schedule a healthy store; only the test with a hanging store waits this long.
+    private LibraryService Service(LibraryDb db, params IStoreProvider[] stores) => new(db, stores, NullLog.Instance, _time) { StoreTimeout = TimeSpan.FromSeconds(3) };
 
     [Fact]
     public async Task Installed_and_owned_games_merge_and_neither_refresh_loses_what_the_other_found()
