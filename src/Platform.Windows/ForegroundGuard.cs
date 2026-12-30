@@ -17,6 +17,7 @@ namespace App.Platform.Windows;
 public sealed class ForegroundGuard : IForegroundGuard, IDisposable
 {
     private readonly WINEVENTPROC _callback;
+    private readonly HashSet<HWND> _reported = []; // Only touched by the hook thread.
     private Thread? _thread;
     private uint _threadId;
 
@@ -78,8 +79,11 @@ public sealed class ForegroundGuard : IForegroundGuard, IDisposable
             _ => (WindowEventKind?)null,
         };
         if (kind is null) return;
-        // Child windows appear and disappear constantly. A destroyed window can't be asked any more, so those all pass.
-        if (kind == WindowEventKind.Shown && PInvoke.GetAncestor(window, GET_ANCESTOR_FLAGS.GA_ROOT) != window) return;
+        // Child windows appear and disappear constantly, and a destroyed window can't be asked what it was.
+        // So only top-level windows are reported, and a destruction only for a window that was reported before.
+        if (kind == WindowEventKind.Destroyed) { if (!_reported.Remove(window)) return; }
+        else if (PInvoke.GetAncestor(window, GET_ANCESTOR_FLAGS.GA_ROOT) != window) return;
+        else _reported.Add(window);
         WindowChanged?.Invoke(new(kind.Value, new((nint)window.Value), DateTimeOffset.UtcNow));
     }
 
@@ -150,15 +154,13 @@ public sealed class ForegroundGuard : IForegroundGuard, IDisposable
     }
 
     /// <summary>
-    /// The process that received the last input event may set the foreground window. VK 0xE8 is unassigned,
-    /// so no application reacts to it.
+    /// The process that received the last input event may set the foreground window. An empty mouse event counts
+    /// as input from this process but moves nothing and presses nothing, so no game can react to it.
     /// </summary>
     private static void TakeWithInput(HWND window)
     {
-        Span<INPUT> input = stackalloc INPUT[2];
-        input[0].type = input[1].type = INPUT_TYPE.INPUT_KEYBOARD;
-        input[0].Anonymous.ki.wVk = input[1].Anonymous.ki.wVk = (VIRTUAL_KEY)0xE8;
-        input[1].Anonymous.ki.dwFlags = KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP;
+        Span<INPUT> input = stackalloc INPUT[1];
+        input[0].type = INPUT_TYPE.INPUT_MOUSE;
         PInvoke.SendInput(input, Marshal.SizeOf<INPUT>());
         PInvoke.SetForegroundWindow(window);
     }

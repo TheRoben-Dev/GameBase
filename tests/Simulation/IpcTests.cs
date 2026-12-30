@@ -91,7 +91,14 @@ public sealed class IpcTests : IAsyncLifetime
         await using (var pipe = new NamedPipeClientStream(".", _pipe, PipeDirection.InOut, PipeOptions.Asynchronous))
         {
             await pipe.ConnectAsync(10_000, Ct);
-            await pipe.WriteAsync(new byte[] { 255, 255, 255, 255, 1, 2, 3 }, Ct);
+            // The host may hang up while the rest is still being written. That is the expected outcome.
+            try
+            {
+                await pipe.WriteAsync(new byte[] { 255, 255, 255, 255, 1, 2, 3 }, Ct);
+                Assert.Equal("protocol", Assert.IsType<Failure>(
+                    await Frames.ReadAsync(pipe, ProtocolJson.Default.HostMessage, ProtocolInfo.MaxEventBytes, Ct)).Code);
+            }
+            catch (IOException) { }
         }
         Assert.IsType<LibraryData>(await good.SendAsync(new GetLibrary(), Ct));
     }
