@@ -44,12 +44,34 @@ public class FocusTests
     }
 
     [Fact]
-    public void Broken_or_empty_rules_never_match_and_never_throw()
+    public void Unusable_rules_are_reported_and_left_out()
     {
+        var warnings = new List<string>();
         var c = new WindowClassifier([
             new() { Id = "broken", Class = WindowClass.Noise, Process = "(" },
-            new() { Id = "empty", Class = WindowClass.Noise }]);
+            new() { Id = "lookahead", Class = WindowClass.Noise, Process = "a(?=b)" },
+            new() { Id = "empty", Class = WindowClass.Noise },
+            new() { Id = "fine", Class = WindowClass.Noise, Process = "^z$" }], warnings.Add);
         Assert.Equal(WindowClass.Unknown, c.Classify(W("a"), Context).Class);
+        Assert.Equal(WindowClass.Noise, c.Classify(W("z"), Context).Class);
+        Assert.Equal(3, warnings.Count);
+    }
+
+    [Fact]
+    public void A_pattern_that_would_backtrack_forever_answers_at_once()
+    {
+        var c = new WindowClassifier([new() { Id = "evil", Class = WindowClass.Noise, Title = "^(a+)+$" }]);
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(WindowClass.Unknown, c.Classify(W("p", new string('a', 5000) + "!"), Context).Class);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(2), watch.Elapsed.ToString());
+    }
+
+    [Fact]
+    public void Every_built_in_rule_is_usable()
+    {
+        var warnings = new List<string>();
+        _ = new WindowClassifier(WindowClassifier.BuiltInRules(), warnings.Add);
+        Assert.Empty(warnings);
     }
 
     [Fact]
