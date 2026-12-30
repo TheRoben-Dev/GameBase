@@ -67,6 +67,9 @@ public sealed class ShellController : IShellController, IDisposable
         return State == ShellState.Running;
     }
 
+    /// <summary>Null when there is no taskbar.</summary>
+    public bool? TaskbarVisible => PInvoke.FindWindow("Shell_TrayWnd", null) is { IsNull: false } bar ? PInvoke.IsWindowVisible(bar) : null;
+
     public void SetTaskbarVisible(bool visible)
     {
         var command = visible ? SHOW_WINDOW_CMD.SW_SHOWNA : SHOW_WINDOW_CMD.SW_HIDE;

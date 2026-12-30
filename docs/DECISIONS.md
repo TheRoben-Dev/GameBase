@@ -22,6 +22,24 @@ Newest last. Each entry says what was chosen and why.
 
 **D-010 · `uiaccess` focus method is skipped until the signed helper exists.** The method order already contains it, and the log shows which methods were really tried.
 
+**D-011 · The Watchdog is driven over its standard input.** The Host starts it and sends one-word commands; it answers with one JSON line. A closed pipe is the crash signal, with the Host's process handle and a heartbeat as second and third signal. No named pipe means nothing else on the PC can talk to it. It takes no paths and no command lines.
+
+**D-012 · The Watchdog owns closing and restoring Explorer.** Restart Manager can only restart what its own session shut down, so the process that survives a Host crash must be the one that holds that session.
+
+**D-013 · The snapshot file means "a restore is owed".** It is written before anything changes and deleted once the shell is back. Every start of the Host restores a leftover file first. Deleting it from outside (the restore command does) tells a running session to stop changing the system.
+
+**D-014 · A frozen Host is ended by the Watchdog** after 20 seconds without a heartbeat (`watchdog.heartbeatTimeoutMs`). The exit shortcuts live in the Host, so a frozen Host would otherwise leave no way out. Ending it also closes the UI's connection, so the UI can quit.
+
+**D-015 · A Host crash ends the session; nothing restarts the Host.** The desktop comes back and the game keeps running on it. Restarting into a half-known state would put priority 1 at risk for little gain.
+
+**D-016 · "Elevated" means holding the elevated half of a UAC split token.** Then the Host leaves Explorer alone, and the restore command starts Explorer through a scheduled task with run level "limited". An account without a split token (standard user, or UAC off) has the same rights as its desktop and is treated normally.
+
+**D-017 · Explorer returning is closed again at most 3 times per game** (`explorer.recloseLimit`), then only the taskbar is hidden. A new launch gets a new allowance.
+
+**D-018 · The simulator keeps its own snapshot file,** so a real Host can never "restore" simulated display or power values.
+
+**D-019 · A real session ends the Host.** One run of the Host is one session, which keeps start-up state simple: every start begins from a restored system.
+
 ## Dependencies
 
 | Package | Used by | Why |

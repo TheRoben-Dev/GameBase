@@ -214,6 +214,61 @@ public sealed class SafetyProcessTests : IDisposable
     }
 
     [Fact]
+    public void The_taskbar_can_be_hidden_and_shown()
+    {
+        RequireExplorer();
+        _shell.SetTaskbarVisible(false);
+        Assert.True(Support.WaitUntil(() => _shell.TaskbarVisible == false, 5));
+        _shell.SetTaskbarVisible(true);
+        Assert.True(Support.WaitUntil(() => _shell.TaskbarVisible == true, 5));
+    }
+
+    private (int Code, string Output) RunHost(params string[] args)
+    {
+        var host = Start(Support.HostProgram("Host"), args);
+        var output = host.StandardOutput.ReadToEndAsync(Ct);
+        Assert.True(host.WaitForExit(120_000));
+        return (host.ExitCode, output.Result);
+    }
+
+    [Fact]
+    public void The_next_start_restores_what_a_crashed_session_left_behind()
+    {
+        RequireExplorer();
+        SaveSnapshot();
+        _shell.SetTaskbarVisible(false);
+        // Any start of the Host does it. The self-test is one that ends by itself.
+        var (code, output) = RunHost("--self-test");
+        Support.Report(output);
+        Assert.Equal(0, code);
+        Assert.False(_store.Exists);
+        Assert.True(_shell.TaskbarVisible);
+    }
+
+    [Fact]
+    public void Self_test_closes_and_restores_explorer_when_asked()
+    {
+        RequireExplorer();
+        var (code, output) = RunHost("--self-test", "--with-explorer");
+        Support.Report(output);
+        Assert.Equal(0, code);
+        Assert.Contains("[pass   ] Explorer closes and comes back", output);
+        Assert.DoesNotContain("[fail", output);
+        Assert.Equal(ShellState.Running, _shell.State);
+    }
+
+    [Fact]
+    public void The_restore_command_of_the_host_reports_what_it_did()
+    {
+        RequireExplorer();
+        SaveSnapshot();
+        var (code, output) = RunHost("--restore");
+        Assert.Equal(0, code);
+        Assert.Contains("Desktop: ok", output);
+        Assert.False(_store.Exists);
+    }
+
+    [Fact]
     public async Task A_second_host_refuses_to_start()
     {
         var (_, client, _) = await StartSession("--safe-mode");

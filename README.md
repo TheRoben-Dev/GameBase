@@ -4,7 +4,7 @@ A Windows 11 app that turns a PC into a console-like gaming system until you exi
 
 > **Not yet tested on real Windows hardware.** Windows code is compiled and tested on GitHub's Windows runners only. [docs/WINDOWS_VERIFICATION.md](docs/WINDOWS_VERIFICATION.md) lists what still needs a real PC.
 
-**Status:** in development. Milestone 1 of 9 (see [docs/PLAN.md](docs/PLAN.md)). Real Windows sessions can't be started yet; the host runs against a simulated Windows.
+**Status:** in development, milestone 2 of 9 done (see [docs/PLAN.md](docs/PLAN.md)). The safety net is complete and tested on Windows CI. There is no UI yet.
 
 ## Build and run
 
@@ -26,10 +26,11 @@ dotnet run --project src/Host -f net10.0 -- --simulate
 | `src/Core` | OS-independent logic: session engine, focus rules, game tracking, flags, logs |
 | `src/Protocol` | Messages and transport between UI and Host |
 | `src/Host` | The host process |
+| `src/Watchdog` | Restores the desktop when the Host can't |
 | `src/Platform.Windows` | Real Windows implementations |
 | `src/Platform.Sim` | A simulated Windows with 240 fake games and scripted scenarios |
 | `tests` | Unit, simulation and Windows integration tests, and the dummy apps they use |
 
 ## Getting the desktop back by hand
 
-If Explorer is ever missing: press **Ctrl+Shift+Esc**, choose **Run new task**, type `explorer.exe` and press Enter.
+If Explorer is ever missing: press **Ctrl+Shift+Esc**, choose **Run new task**, type `explorer.exe` and press Enter. [docs/RECOVERY.md](docs/RECOVERY.md) has the restore command, safe mode and what happens automatically.

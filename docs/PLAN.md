@@ -5,8 +5,8 @@ Milestones run in order. Each ends with passing tests, updated docs and a commit
 | # | Milestone | Status |
 |---|---|---|
 | 1 | **Foundation:** repo, protocol, interfaces, simulator host, Windows CI, dummy apps | Done |
-| 2 | **Safety:** snapshot, Watchdog, Explorer handling, safe mode, restore command | |
-| 3 | **Focus system:** guard, classifier, game tracking, input hooks, replay tests | |
+| 2 | **Safety:** snapshot, Watchdog, Explorer handling, safe mode, restore command, self-test | Done |
+| 3 | **Focus system:** guard, classifier, game tracking, key blocking, exit shortcuts, replay tests, diagnostics export | |
 | 4 | **UI vertical slice:** home, sound, haptics, launch transition against the simulator | |
 | 5 | **Steam** | |
 | 6 | **Full UI** | |
@@ -21,8 +21,17 @@ Milestones run in order. Each ends with passing tests, updated docs and a commit
 | Godot | 4.8-stable, .NET build | Current stable |
 | .NET | 10 LTS (supported to 2028-11) | Godot 4.8 requires it for C#. .NET 11 is a short-term release |
 | Windows CI | `windows-2025` | Build 26100, the Windows 11 24H2 generation |
-| Other CI | `ubuntu-26.04`, `macos-26` | Current stable images; macOS is Apple Silicon |
+| Other CI | `ubuntu-26.04`, `macos-15` | macOS is Apple Silicon. `macos-26` jobs stayed queued for over 15 minutes each on 2026-12-30, so the older image is used for now |
 
 ## How it fits together
 
+Three things guard the desktop, each one a fallback for the one before: the **Host** restores on exit, the **Watchdog** process restores when the Host dies or freezes, and a **snapshot file** lets the next start restore after a power loss. [RECOVERY.md](RECOVERY.md) lists every case.
+
 The **session engine** in `src/Core` owns all decisions and runs on one thread. It only sees platform interfaces and a clock, so tests drive exactly the code that Windows runs. `Platform.Sim` answers those interfaces from a simulated Windows; `Platform.Windows` answers them from the real one. The **Host** steps the engine and translates it to the [protocol](PROTOCOL.md) for the UI.
+
+## Carried forward
+
+- Milestone 3: adopt a fullscreen window as the game when Steam reports the game running but no process matches (games that live in another launcher's folder).
+- Milestone 4: the Host starts the UI and restarts it after a crash. Until then the UI is started by hand.
+- Milestone 5: start Steam silently when a session begins.
+- Milestone 9: build the Host without a console window, and measure the cost of process polling while a game runs.

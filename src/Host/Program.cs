@@ -16,6 +16,8 @@ const string Usage = """
       --simulate     Run against a simulated Windows with a fake library. Works on macOS and Linux.
       --safe-mode    Never close Explorer or change system settings.
       --restore      Put the desktop back as it was before the last session, then exit.
+      --self-test    Check each system feature and print pass, fail or skipped. Changes nothing.
+                     Add --with-explorer to also close and restore Explorer once.
       --pipe NAME    Use another pipe name.
       --version      Print the version.
     """;
@@ -68,6 +70,20 @@ if (store.Exists)
     // The last session did not end cleanly and nothing has restored the system since.
     log.Warn("startup.leftover-snapshot");
     SystemRestorer.RestoreAndClear(store, os.Shell, os.Display, os.Power, log);
+}
+
+if (args.Contains("--self-test"))
+{
+    Console.WriteLine($"{AppInfo.Name} {AppInfo.Version} self-test on {os.Name}");
+    var results = new SelfTest(os, paths, s => world is null ? HostPlatform.CreateSafetyNet(s, os, "selftest", log) : new DirectSafetyNet(s, os, log),
+        args.Contains("--with-explorer")).Run(result =>
+    {
+        Console.WriteLine(result);
+        log.Info("self-test", ("check", result.Name), ("status", result.Status), ("detail", result.Detail));
+    });
+    var failed = results.Count(r => r.Status == CheckStatus.Fail);
+    Console.WriteLine(failed == 0 ? "No check failed." : $"{failed} check(s) failed.");
+    return failed == 0 ? 0 : 1;
 }
 
 using var stop = new CancellationTokenSource();

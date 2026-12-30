@@ -197,3 +197,43 @@ public class SafetySessionTests
         public void Dispose() { }
     }
 }
+
+public class SelfTestTests
+{
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Self_test_passes_on_the_simulator_and_leaves_nothing_behind(bool withExplorer)
+    {
+        var home = Directory.CreateTempSubdirectory("gm-selftest-").FullName;
+        try
+        {
+            var world = new SimWorld(TimeProvider.System);
+            var os = SimPlatform.Create(world);
+            var results = new SelfTest(os, new(home), store => new DirectSafetyNet(store, os, NullLog.Instance), withExplorer).Run();
+            Assert.DoesNotContain(results, r => r.Status == CheckStatus.Fail);
+            Assert.Equal(withExplorer ? CheckStatus.Pass : CheckStatus.Skipped, results.Single(r => r.Name.StartsWith("Explorer closes")).Status);
+            Assert.True(world.ShellRunning);
+            Assert.Empty(Directory.GetFiles(home));
+        }
+        finally { Directory.Delete(home, recursive: true); }
+    }
+
+    [Fact]
+    public void A_missing_watchdog_fails_its_check_and_skips_the_explorer_test()
+    {
+        var home = Directory.CreateTempSubdirectory("gm-selftest-").FullName;
+        try
+        {
+            var world = new SimWorld(TimeProvider.System);
+            var os = SimPlatform.Create(world);
+            var results = new SelfTest(os, new(home),
+                store => new WatchdogSafetyNet(store, () => throw new FileNotFoundException(), os, NullLog.Instance), withExplorer: true).Run();
+            Assert.Equal(CheckStatus.Fail, results.Single(r => r.Name.StartsWith("Watchdog")).Status);
+            Assert.Equal(CheckStatus.Skipped, results.Single(r => r.Name.StartsWith("Explorer closes")).Status);
+            Assert.True(world.ShellRunning);
+            Assert.Empty(Directory.GetFiles(home));
+        }
+        finally { Directory.Delete(home, recursive: true); }
+    }
+}

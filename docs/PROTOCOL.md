@@ -22,6 +22,12 @@
 | `resolveAttention` | `id`, `show` | `ack` |
 | `simControl` (simulator only) | `scenario` or null | `ack` |
 
-`ack` means the request was accepted. Its effect arrives as a `session` event, which always carries the complete state: `state`, `gameId`, `phase`, `launchTimedOut`, `online`, `attention`, `error`.
+`ack` means the request was accepted. Its effect arrives as a `session` event, which always carries the complete state: `state`, `gameId`, `phase`, `launchTimedOut`, `online`, `attention`, `error`, `guarded`.
+
+`guarded` is false in safe mode and after the session had to stop changing the system. `error` then says why: `elevated`, `watchdog-failed`, `watchdog-lost` or `restored-externally`. Other error codes: `launch-failed`, `game-ended-early`, `restore-incomplete`.
+
+**Entering:** the UI sends `enterSession` only after its fullscreen window is showing, because the Host closes Explorer right away. After `exitSession` the UI waits for state `desktop` and then closes. A real Host ends itself about a second later.
+
+**Losing the Host:** when the connection drops, the Host has crashed or was ended, and the Watchdog is restoring the desktop. The UI closes.
 
 Raise `ProtocolInfo.Version` whenever an older peer could misread a message.
