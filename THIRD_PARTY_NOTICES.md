@@ -1,7 +1,14 @@
 # Third-party notices
 
-| Component | License | Shipped |
-|---|---|---|
-| .NET runtime and System.Security.Cryptography.ProtectedData | MIT | Yes |
-| Microsoft.Windows.CsWin32 | MIT | No, build only |
-| xunit.v3 | Apache-2.0 | No, tests only |
+This program is built with the work of others. The full license texts are in the `licenses` folder, in the repository and in every package.
+
+| Component | What it is here | License | Shipped |
+|---|---|---|---|
+| [Godot Engine](https://godotengine.org) 4.8 | The UI runs on it | MIT (`licenses/godot-LICENSE.txt`) | Yes |
+| Libraries inside Godot, among them FreeType, HarfBuzz, ICU, mbed TLS, zlib, zstd, libpng, ANGLE, and the Open Sans font the UI's text is set in | Part of the Godot program | Various; all listed with their texts in `licenses/godot-COPYRIGHT.txt` | Yes |
+| [.NET](https://dotnet.microsoft.com) 10 runtime, with System.Security.Cryptography.ProtectedData | Runs the Host, the Watchdog and the UI's own code | MIT (`licenses/dotnet-LICENSE.txt`, and `licenses/dotnet-ThirdPartyNotices.txt` for what it contains) | Yes |
+| [Velopack](https://github.com/velopack/velopack) 1.2 | The Windows installer and the updater | MIT (`licenses/velopack-LICENSE.txt`) | Yes, Windows only |
+| Microsoft.Windows.CsWin32 | Generates the Windows bindings at build time | MIT | No, build only |
+| xunit.v3 | Test framework | Apache-2.0 | No, tests only |
+
+The cover pictures and sounds in the demo are drawn and synthesized by this program's own code. The icon is drawn by `tools/make-icon.py`. None of them come from anywhere else.

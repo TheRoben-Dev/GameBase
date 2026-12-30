@@ -30,6 +30,7 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(StartDemo), "startDemo")]
 [JsonDerivedType(typeof(GetUpdates), "getUpdates")]
 [JsonDerivedType(typeof(ChooseUpdates), "chooseUpdates")]
+[JsonDerivedType(typeof(ReportFrames), "reportFrames")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
 {
@@ -56,6 +57,13 @@ public sealed record StartDemo : Request;
 public sealed record GetUpdates : Request;
 /// <summary>The user's answer to "look for new versions automatically?". Only where welcome lists the feature "updates".</summary>
 public sealed record ChooseUpdates(bool Automatic) : Request;
+/// <summary>
+/// How smoothly the UI ran since its last report. The Host writes it into its log, so that "smooth" is a number
+/// a diagnostics export carries, measured on the PC in question.
+/// </summary>
+/// <param name="When">startup, idle (a game took the screen) or leaving.</param>
+/// <param name="Missed">Screen refreshes that passed without a new picture.</param>
+public sealed record ReportFrames(string When, int Frames, int Missed, double WorstFrameMs, double WorstWorkMs, double AverageWorkMs, double RefreshHz) : Request;
 /// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu or exit.</summary>
 public sealed record SimControl(string? Scenario, string? Signal = null) : Request;
 

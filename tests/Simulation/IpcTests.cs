@@ -92,6 +92,17 @@ public sealed class IpcTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_frame_report_is_accepted_and_nonsense_is_refused()
+    {
+        await using var client = await Connect();
+        Assert.IsType<Ack>(await client.SendAsync(new ReportFrames("idle", 600, 0, 16.7, 0.9, 0.2, 60), Ct));
+        foreach (var nonsense in new[] { new ReportFrames("whenever", 600, 0, 16.7, 0.9, 0.2, 60), new ReportFrames("idle", -1, 0, 16.7, 0.9, 0.2, 60), new ReportFrames("idle", 600, 0, -16.7, 0.9, 0.2, 60) })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(nonsense, Ct))).Message);
+        // The connection is still good after a refusal.
+        Assert.IsType<Ack>(await client.SendAsync(new ReportFrames("leaving", 10, 1, 33.3, 2, 0.5, 144), Ct));
+    }
+
+    [Fact]
     public async Task The_demo_can_be_asked_for_where_the_host_offers_it()
     {
         await using var client = await Connect();

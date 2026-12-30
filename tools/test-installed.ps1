@@ -92,12 +92,12 @@ Check (Test-Path $uninstallKey) "Windows lists the program under installed apps"
 Say "Installer: silent install took $([math]::Round(((Get-Date) - $started).TotalSeconds)) s; program, Watchdog, UI, Start menu entry and uninstall entry are there"
 
 # The installer starts the program when it is done. If it did so here, ask that copy to leave.
-if (WaitUntil { (Running).Count -gt 0 } 12) {
+if (WaitUntil { @(Running).Count -gt 0 } 12) {
     Say "Installer: started the program after installing (processes: $((Running | ForEach-Object ProcessName | Sort-Object -Unique) -join ', '))"
     Start-Sleep -Seconds 8
     $leave = RunHost @('--leave') 60
     Write-Host "  --leave said: $($leave.Text)"
-    Check (WaitUntil { (Running).Count -eq 0 } 40) "the copy the installer started has ended"
+    Check (WaitUntil { @(Running).Count -eq 0 } 40) "the copy the installer started has ended"
 } else {
     Say "Installer: did not start the program after a silent install"
 }
@@ -119,18 +119,18 @@ $log = LastLog
 Check ($log -match '"ui\.started"') "the Host started the installed UI"
 Check ($log -match '"session\.unguarded".*"safe-mode"') "the session ran in safe mode, the preview's default"
 Check ($log -notmatch '"ui\.ended-early"') "the UI did not end before its time"
-Check ((Pictures 'first-start').Count -ge 3) "the UI drew and saved its pictures ($((Pictures 'first-start').Count))"
+Check (@(Pictures 'first-start').Count -ge 3) "the UI drew and saved its pictures ($(@(Pictures 'first-start').Count))"
 $config = Get-Content (Join-Path $data 'config.json') -Raw
 Check ($config -match '"update\.check":\s*"off"') "the answer 'no' to the update question was saved"
 Check ($log -notmatch '"update\.(found|none|check-failed)"') "nothing was looked up before or after that answer"
-Say "Installed copy: started its UI on this runner, entered and left a safe-mode session, saved $((Pictures 'first-start').Count) screenshots; the update question was answered 'no' and nothing was looked up"
+Say "Installed copy: started its UI on this runner, entered and left a safe-mode session, saved $(@(Pictures 'first-start').Count) screenshots; the update question was answered 'no' and nothing was looked up"
 
 # ---------------------------------------------------------------- the demo
 $demo = RunHost (@('--demo') + (UiArgs 'tour' 'demo')) 300
 Write-Host $demo.Text
 Check ($demo.Code -eq 0) "the demo runs its whole tour and ends cleanly (code $($demo.Code))"
-Check ((Pictures 'demo').Count -ge 15) "the tour saved all its pictures ($((Pictures 'demo').Count))"
-Say "Installed copy: the demo ran the whole tour with $((Pictures 'demo').Count) screenshots"
+Check (@(Pictures 'demo').Count -ge 15) "the tour saved all its pictures ($(@(Pictures 'demo').Count))"
+Say "Installed copy: the demo ran the whole tour with $(@(Pictures 'demo').Count) screenshots"
 
 # ---------------------------------------------------------------- an update that was tampered with
 $newer = (Get-Content (Join-Path $Feed 'releases.win.json') -Raw | ConvertFrom-Json).Assets | Sort-Object { [version]$_.Version } | Select-Object -Last 1
@@ -168,10 +168,10 @@ Check ($log -match '"host\.update-handed-over"') "it was handed over for install
 $wanted = "$product $($newer.Version)"
 $started = Get-Date
 Start-Sleep -Seconds 5
-Check (WaitUntil { (Running).Count -eq 0 -and (InstalledVersion) -eq $wanted } 120) "after leaving, the installed version is $($newer.Version) (it says: '$(InstalledVersion)')"
+Check (WaitUntil { @(Running).Count -eq 0 -and (InstalledVersion) -eq $wanted } 120) "after leaving, the installed version is $($newer.Version) (it says: '$(InstalledVersion)')"
 Check (Test-Path $shortcut) "the Start menu entry is still there"
 Check ((Get-Content (Join-Path $data 'config.json') -Raw) -match 'update\.check') "the user's settings survived the update"
-Check ((Running).Count -eq 0) "the update did not start the program again"
+Check (@(Running).Count -eq 0) "the update did not start the program again"
 Say "Update: version $($newer.Version) was found, downloaded, checked and installed after the Host ended ($([math]::Round(((Get-Date) - $started).TotalSeconds)) s after leaving); settings kept, program not restarted"
 $again = RunHost (UiArgs 'preview' 'after-update') 240
 Check ($again.Code -eq 0) "the updated version starts its UI and leaves cleanly (code $($again.Code))"
@@ -188,6 +188,6 @@ if (Test-Path $data) { Get-ChildItem $data -Recurse -Force | ForEach-Object { Wr
 Check (-not (Test-Path $data)) "the data folder with settings and logs is gone"
 if (Test-Path $roaming) { Get-ChildItem $roaming -Recurse -Force | ForEach-Object { Write-Host "  left behind: $($_.FullName)" } }
 Check (-not (Test-Path $roaming)) "the UI's own folder is gone"
-Check ((Running).Count -eq 0) "none of its processes is running"
+Check (@(Running).Count -eq 0) "none of its processes is running"
 Check (@(Get-Process explorer -ErrorAction SilentlyContinue).Count -gt 0) "Explorer is running"
 Say "Uninstall: program folder, Start menu entry, uninstall entry, settings, logs and the UI's folder are all gone; Explorer is running"

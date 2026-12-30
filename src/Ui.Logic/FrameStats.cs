@@ -15,6 +15,8 @@ public sealed class FrameStats(double refreshHz)
     /// <summary>The longest time the UI's own code took within one frame.</summary>
     public double WorstWorkMs { get; private set; }
     public double TotalWorkMs { get; private set; }
+    public double AverageWorkMs => Frames == 0 ? 0 : TotalWorkMs / Frames;
+    public double RefreshHz { get; } = Math.Clamp(refreshHz, 24, 1000);
 
     /// <param name="delta">Time since the previous frame, in seconds.</param>
     /// <param name="workMs">Time the UI's own code took in this frame.</param>

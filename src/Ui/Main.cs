@@ -34,12 +34,13 @@ public partial class Main : Control
     private string? _pendingLaunch, _shownFocus;
     private double _pendingFor, _inStage, _clock;
     private bool _sim, _idle, _confirmLeave, _lastWasPad, _enterSent, _libraryAsked, _quitting, _noEnter;
-    private bool _libraryLoaded, _askUpdates, _updatesAsked, _canDemo, _canUpdate, _demoAsked;
+    private bool _startupReported, _libraryLoaded, _askUpdates, _updatesAsked, _canDemo, _canUpdate, _demoAsked;
     private string? _updateNote;
     private UpdatesChanged? _updates;
     private int _padDevice = -1, _frames;
 
     private const double SlowFrameMs = 8;
+    private const int StartupFrames = 45;
     private readonly List<(string Name, double Ms)> _marks = [];
     private long _markAt;
 
@@ -247,6 +248,14 @@ public partial class Main : Control
             _link.Send(new EnterSession(), failed: reason => Leave($"could not enter: {reason}"));
         }
 
+        // The first frames open the window, make the letters and compile the shaders. They are reported by themselves,
+        // so that what comes after describes the UI in use.
+        if (!_startupReported && _frames >= StartupFrames && _session is not null)
+        {
+            _startupReported = true;
+            ReportFrames("startup");
+        }
+
         var stage = _stage.Stage;
         if (_script is null) ReadInput(dt, stage);
         else
@@ -444,6 +453,7 @@ public partial class Main : Control
             {
                 _confirmLeave = false;
                 Play(UiSound.Back);
+                ReportFrames("leaving");
                 _link.Send(new ExitSession());
             }
             else if (accept && _shelf.Count == 0)
@@ -539,9 +549,18 @@ public partial class Main : Control
         if (idle)
         {
             GD.Print($"idle: {_stats}");
+            ReportFrames("idle");
             _art.Release(key => _splash.Wants(key) || _shelf.InUse(key));
         }
         else _stats.Reset();
+    }
+
+    /// <summary>Tells the Host how smoothly the UI ran since the last report, for its log, and starts counting afresh.</summary>
+    private void ReportFrames(string when)
+    {
+        if (_stats.Frames > 0 && !_link.Lost)
+            _link.Send(new ReportFrames(when, _stats.Frames, _stats.Missed, _stats.WorstFrameMs, _stats.WorstWorkMs, _stats.AverageWorkMs, _stats.RefreshHz));
+        if (when != "leaving") _stats.Reset();
     }
 
     public void SaveShot(string path) => GetViewport().GetTexture()?.GetImage()?.SavePng(path);

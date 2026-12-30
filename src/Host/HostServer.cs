@@ -187,6 +187,13 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                     log.Warn("diagnostics.failed", ("error", e));
                     return new Failure("failed", "The diagnostics file could not be written");
                 }
+            case ReportFrames frames:
+                if (frames.When is not ("startup" or "idle" or "leaving") || frames.Frames < 0 || frames.Missed < 0
+                    || !new[] { frames.WorstFrameMs, frames.WorstWorkMs, frames.AverageWorkMs, frames.RefreshHz }.All(v => double.IsFinite(v) && v >= 0))
+                    return new Failure("invalid", "Not a frame report");
+                log.Info("ui.frames", ("when", frames.When), ("frames", frames.Frames), ("missed", frames.Missed), ("worstFrameMs", Math.Round(frames.WorstFrameMs, 1)),
+                    ("worstWorkMs", Math.Round(frames.WorstWorkMs, 2)), ("averageWorkMs", Math.Round(frames.AverageWorkMs, 3)), ("refreshHz", Math.Round(frames.RefreshHz, 1)));
+                return new Ack();
             case StartDemo:
                 if (startDemo is null) return new Failure("unsupported", "No demo in this host");
                 log.Info("demo.requested");

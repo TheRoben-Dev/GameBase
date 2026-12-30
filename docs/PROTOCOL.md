@@ -1,6 +1,6 @@
 # UI and Host protocol, version 1
 
-**Transport:** a named pipe called `GameMode.host`, limited to the current user. On macOS and Linux .NET backs it with a Unix socket.
+**Transport:** a named pipe called `GameMode.host` (`GameMode.demo` for the demo), limited to the current user. On macOS and Linux .NET backs it with a Unix socket.
 
 **Frame:** a 4-byte little-endian length, then that many bytes of UTF-8 JSON. Requests may be 64 KiB, host messages 8 MiB.
 
@@ -21,6 +21,10 @@
 | `closeGame` | `force` | `ack` |
 | `resolveAttention` | `id`, `show` | `ack` |
 | `exportDiagnostics` | `preview` | `diagnostics` |
+| `startDemo` (feature `demo`) | | `ack` |
+| `getUpdates` (feature `updates`) | | `updates` |
+| `chooseUpdates` (feature `updates`) | `automatic` | `updates` |
+| `reportFrames` | `when` (`startup`, `idle`, `leaving`), `frames`, `missed`, `worstFrameMs`, `worstWorkMs`, `averageWorkMs`, `refreshHz` | `ack` |
 | `simControl` (simulator only) | `scenario` or null, or `signal`: `menu`, `exit`, `pointer` | `ack` |
 
 `ack` means the request was accepted. Its effect arrives as a `session` event, which always carries the complete state: `state`, `gameId`, `phase`, `launchTimedOut`, `online`, `attention`, `error`, `guarded`, `notices`.
@@ -33,6 +37,12 @@
 | `launcher-window` | A launcher or dialog of the starting game is in front and waits for the user. The UI is behind it and should say so. |
 | `pointer` | The controller currently drives the mouse pointer (see [FOCUS.md](FOCUS.md)). The UI must ignore controller input while this is set, like whenever it isn't focused. |
 
+**Features:** `welcome` carries `features`, the list of things this Host can do beyond the basics. `demo`: the Host can end its session and open the simulator demo (`startDemo`); the UI offers that on an empty home screen and closes when the session reaches `desktop`. `updates`: this is an installed copy that can update itself.
+
+**Updates:** the `updates` message is the reply to `getUpdates` and `chooseUpdates`, and an event whenever something changes. It carries `choice` (`ask`, `on`, `off`), `current`, `available` (a newer version, or null), `ready` (downloaded and checked; it installs when the Host ends) and `problem` (`check-failed`, `download-failed`, `not-newer`, or null). While `choice` is `ask` the Host looks nothing up; the UI asks the user once and sends the answer with `chooseUpdates`. The UI never installs anything and can't name a source.
+
+**Frame reports:** with `reportFrames` the UI tells the Host how smoothly it ran since its last report: after its first frames, each time a game takes the screen, and when the user leaves. The Host only writes the numbers into its log (`ui.frames`), where a diagnostics export finds them.
+
 **Reserved input:** the Host handles the exit shortcut, the controller combination and the Windows key itself (see [FOCUS.md](FOCUS.md)). After the session state has reacted, the Host sends an `input` event with `signal` `menu`, `exit` or `pointer`, so the UI can play the matching motion. The UI never has to act on it for the session to be correct. While the UI is not in front it must ignore controller input, because XInput also reaches background programs.
 
 **Diagnostics:** `exportDiagnostics` with `preview` true answers with the list of files an export would contain (`name`, `bytes`, `contains`) and writes nothing. With `preview` false the Host writes the zip file into the data folder's `exports` folder and answers with the same list and the file's `path`. The UI can't choose the path.
@@ -40,6 +50,8 @@
 `guarded` is false in safe mode and after the session had to stop changing the system. `error` then says why: `elevated`, `watchdog-failed`, `watchdog-lost` or `restored-externally`. Other error codes: `launch-failed`, `game-ended-early`, `restore-incomplete`.
 
 **Entering:** the UI sends `enterSession` only after its fullscreen window is showing, because the Host closes Explorer right away. After `exitSession` the UI waits for state `desktop` and then closes. A real Host ends itself about a second later.
+
+**Starting and losing the UI:** the Host starts the UI with `--pipe NAME --data FOLDER` and starts it again if it ends during a session (D-034 in [DECISIONS.md](DECISIONS.md)). A UI that connects while a session is running gets the current `session` event like any other and shows that state without the entry motion. Closing the UI's window sends `exitSession`.
 
 **Losing the Host:** when the connection drops, the Host has crashed or was ended, and the Watchdog is restoring the desktop. The UI closes.
 

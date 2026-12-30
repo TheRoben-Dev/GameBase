@@ -51,7 +51,7 @@ self_contained() { # folder: fails if a program in it would need an installed .N
   done
 }
 
-notices() { cp THIRD_PARTY_NOTICES.md "$1/"; }
+notices() { cp THIRD_PARTY_NOTICES.md "$1/" && cp -r licenses "$1/licenses"; }
 
 windows_tfm=$(sed -n 's:.*<WindowsTfm>\(.*\)</WindowsTfm>.*:\1:p' Directory.Build.props)
 
