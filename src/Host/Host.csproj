@@ -16,5 +16,9 @@
     <!-- The optional focus helper. Windows only starts it from a signed copy under Program Files. -->
     <ProjectReference Include="../Helper/Helper.csproj" Condition="'$(TargetFramework)' == '$(WindowsTfm)'" ReferenceOutputAssembly="false" OutputItemType="None" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
+  <ItemGroup Condition="'$(TargetFramework)' == '$(WindowsTfm)'">
+    <!-- Installer and updater. Only the Windows Host can be an installed copy. -->
+    <PackageReference Include="Velopack" />
+  </ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="App.Tests.Simulation" /></ItemGroup>
 </Project>

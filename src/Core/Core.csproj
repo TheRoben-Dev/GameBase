@@ -6,6 +6,7 @@
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="ProductName" Value="$(ProductName)" />
+    <AssemblyMetadata Include="UpdateSource" Value="$(UpdateSource)" />
     <EmbeddedResource Include="Focus/window-rules.json" LogicalName="window-rules.json" />
   </ItemGroup>
 </Project>

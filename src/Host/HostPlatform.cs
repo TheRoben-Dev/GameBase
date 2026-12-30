@@ -14,6 +14,21 @@ internal static class HostPlatform
     public static PlatformServices? Create(AppPaths paths) => null;
 #endif
 
+    /// <summary>Handles the installer's and updater's own starts of this program. See <see cref="Installed"/>.</summary>
+    public static void InstalledStartup(AppPaths paths, App.Core.Config.FeatureFlags flags)
+    {
+#if WINDOWS
+        Installed.Startup(paths, flags);
+#endif
+    }
+
+    public static App.Core.Updates.IUpdateBackend Updates(string source, ILog log) =>
+#if WINDOWS
+        Installed.Updates(source, log);
+#else
+        new App.Core.Updates.NoUpdates(AppInfo.Version);
+#endif
+
     /// <summary>
     /// Tells the user something when there is no UI to do it and nobody reads what the Host prints: a plain message
     /// window from a short-lived second copy of this program, so that the Host itself can end.

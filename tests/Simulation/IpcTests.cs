@@ -17,6 +17,10 @@ public sealed class IpcTests : IAsyncLifetime
     private readonly CancellationTokenSource _stop = new();
     private readonly string _home = Directory.CreateTempSubdirectory("gm-ipc-").FullName;
     private Task _host = Task.CompletedTask;
+    private readonly SimUpdates _updates = new("1.4.2", TimeSpan.FromMilliseconds(50), TimeSpan.FromMilliseconds(50));
+    private App.Core.Updates.Updater _updater = null!;
+    private App.Core.Updates.UpdateChoice? _saved;
+    private volatile bool _demoAsked;
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public async ValueTask InitializeAsync()
@@ -30,7 +34,9 @@ public sealed class IpcTests : IAsyncLifetime
         {
             var ui = world.StartProcess("ui");
             return (world.OpenWindow(ui.Pid, "UI").Handle, ui.Pid);
-        }, world.Signal, new DiagnosticsExport(new(_home), platform, new(), TimeProvider.System));
+        }, world.Signal, new DiagnosticsExport(new(_home), platform, new(), TimeProvider.System),
+            _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
+            () => _demoAsked = true);
         await server.LoadLibraryAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
     }
@@ -44,6 +50,54 @@ public sealed class IpcTests : IAsyncLifetime
 
     private Task<HostClient> Connect(Action<HostMessage>? received = null) =>
         HostClient.ConnectAsync(_pipe, "test", 1, TimeSpan.FromSeconds(10), Ct, received);
+
+    [Fact]
+    public async Task Updates_wait_for_the_users_yes_and_then_report_each_step()
+    {
+        var seen = new List<UpdatesChanged>();
+        var ready = new TaskCompletionSource();
+        await using var client = await Connect(m =>
+        {
+            if (m is not UpdatesChanged u) return;
+            lock (seen) seen.Add(u);
+            if (u.Ready) ready.TrySetResult();
+        });
+        Assert.Equal(["demo", "updates"], client.Welcome.Features);
+        var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
+        Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
+        // Nothing was asked of anyone yet. Give it time to prove that.
+        await Task.Delay(200, Ct);
+        Assert.Empty(seen);
+
+        var answer = Assert.IsType<UpdatesChanged>(await client.SendAsync(new ChooseUpdates(true), Ct));
+        Assert.Equal("on", answer.Choice);
+        await ready.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        Assert.Equal(App.Core.Updates.UpdateChoice.On, _saved);
+        lock (seen) Assert.Equal(("on", "1.5.0", true), (seen[^1].Choice, seen[^1].Available, seen[^1].Ready));
+        Assert.False(_updates.InstallRequested);
+        Assert.True(_updater.InstallOnExit());
+        Assert.True(_updates.InstallRequested);
+    }
+
+    [Fact]
+    public async Task A_no_to_updates_is_remembered_and_nothing_is_looked_up()
+    {
+        await using var client = await Connect();
+        var answer = Assert.IsType<UpdatesChanged>(await client.SendAsync(new ChooseUpdates(false), Ct));
+        Assert.Equal(("off", null), (answer.Choice, answer.Available));
+        await Task.Delay(300, Ct);
+        Assert.Equal(App.Core.Updates.UpdateChoice.Off, _saved);
+        Assert.Null(_updater.Status.Available);
+        Assert.False(_updater.InstallOnExit());
+    }
+
+    [Fact]
+    public async Task The_demo_can_be_asked_for_where_the_host_offers_it()
+    {
+        await using var client = await Connect();
+        Assert.IsType<Ack>(await client.SendAsync(new StartDemo(), Ct));
+        Assert.True(_demoAsked);
+    }
 
     [Fact]
     public async Task Diagnostics_can_be_previewed_and_written_over_the_pipe()

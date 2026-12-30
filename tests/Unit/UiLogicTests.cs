@@ -552,9 +552,21 @@ public class UiEnvironmentTests
     [Fact]
     public void The_product_name_comes_from_the_programs_own_name()
     {
-        Assert.Equal("GameMode", UiEnvironment.ProductOf("GameMode.Ui"));
-        Assert.Equal("Other", UiEnvironment.ProductOf("Other"));
-        Assert.Equal("GameMode.host", UiEnvironment.DefaultPipe("GameMode"));
+        // Core carries the product name the same way the UI's assembly does. An assembly without it gives its own name.
+        Assert.Equal(App.Core.AppInfo.Name, UiEnvironment.ProductOf(typeof(App.Core.AppInfo).Assembly));
+        Assert.Equal("App.Tests.Unit", UiEnvironment.ProductOf(typeof(UiEnvironmentTests).Assembly));
+        Assert.Equal(App.Core.AppInfo.PipeName(), UiEnvironment.DefaultPipe(App.Core.AppInfo.Name));
+    }
+
+    [Fact]
+    public void The_few_places_godot_makes_us_repeat_the_product_name_agree_with_the_one_place_it_is_set()
+    {
+        var folder = AppContext.BaseDirectory;
+        while (folder is not null && !File.Exists(Path.Combine(folder, "Directory.Build.props"))) folder = Path.GetDirectoryName(folder);
+        Assert.NotNull(folder);
+        var project = File.ReadAllText(Path.Combine(folder, "src", "Ui", "project.godot"));
+        Assert.Contains($"config/name=\"{App.Core.AppInfo.Name}\"", project);
+        Assert.Contains($"config/custom_user_dir_name=\"{App.Core.AppInfo.Name}/ui\"", project);
     }
 
     [Fact]

@@ -62,11 +62,14 @@ public sealed class FeatureFlags
     public static readonly FlagDefinition PointerAuto = new("input.pointerAuto", "on",
         "Switch the controller-as-mouse mode on by itself while a launcher or dialog is in front.", "on", "off");
 
+    public static readonly FlagDefinition UpdateCheck = new("update.check", "ask",
+        "Look for a newer version when the program starts. 'ask' means the user has not chosen yet, and nothing is looked up.", "ask", "on", "off");
+
     public static IReadOnlyList<FlagDefinition> All { get; } =
         [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
          TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode,
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
-         SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove];
+         SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, UpdateCheck];
 
     private readonly Dictionary<string, string> _values;
 
@@ -81,6 +84,10 @@ public sealed class FeatureFlags
 
     public bool IsOn(FlagDefinition flag) => Get(flag) == "on";
 
+    /// <summary>True when config.json names the flag with a valid value, whatever that value is.</summary>
+    public bool IsSet(FlagDefinition flag) =>
+        _values.TryGetValue(flag.Name, out var value) && (flag.Allowed.Length == 0 || flag.Allowed.Contains(value));
+
     public int GetInt(FlagDefinition flag) =>
         int.TryParse(Get(flag), out var parsed) && parsed >= 0 ? parsed : int.Parse(flag.Default);
 
@@ -88,6 +95,30 @@ public sealed class FeatureFlags
 
     public string[] GetList(FlagDefinition flag) =>
         Get(flag).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>
+    /// Writes one flag into config.json and leaves everything else in the file as it is, except comments, which
+    /// JSON does not keep. A damaged file is replaced, because it was being ignored anyway.
+    /// </summary>
+    public static void Save(string path, FlagDefinition flag, string value)
+    {
+        if (flag.Allowed.Length > 0 && !flag.Allowed.Contains(value)) throw new ArgumentException($"'{value}' is not a value of {flag.Name}", nameof(value));
+        JsonObject root;
+        try
+        {
+            var options = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+            root = File.Exists(path) && JsonNode.Parse(File.ReadAllText(path), documentOptions: options) is JsonObject existing ? existing : [];
+        }
+        catch (JsonException) { root = []; }
+        if (root["flags"] is not JsonObject flags) root["flags"] = flags = [];
+        foreach (var other in flags.Where(f => f.Key.Equals(flag.Name, StringComparison.OrdinalIgnoreCase)).Select(f => f.Key).ToList()) flags.Remove(other);
+        flags[flag.Name] = value;
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        // Written beside the file and moved over it, so a crash can't leave half a file.
+        var temporary = path + ".new";
+        File.WriteAllText(temporary, root.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
+        File.Move(temporary, path, overwrite: true);
+    }
 
     /// <summary>Reads flags from config.json. A missing or damaged file yields defaults, never an exception.</summary>
     public static FeatureFlags Load(string path, Action<string>? warn = null)

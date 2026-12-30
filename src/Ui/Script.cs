@@ -30,7 +30,9 @@ public sealed class Script
             case "launcher": Launcher(); break;
             case "scroll": Scroll(); break;
             case "idle": Idle(); break;
-            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle."); break;
+            case "updates": Updates(); break;
+            case "empty": Empty(); break;
+            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty."); break;
         }
     }
 
@@ -107,6 +109,35 @@ public sealed class Script
         Pause(0.6);
         Shot("15-leave-question");
         Do(() => _accept = true);
+    }
+
+    /// <summary>For a host started with --sim-update: the question, a yes, and the note that a version is ready.</summary>
+    private void Updates()
+    {
+        When(HomeReady, () => { });
+        Pause(1.2);
+        Shot("01-update-question");
+        Do(() => _accept = true);
+        Pause(0.8);
+        Shot("02-answered");
+        When(() => _main.Updates?.Ready == true, () => { });
+        Pause(0.8);
+        Shot("03-update-ready");
+        Pause(0.5);
+        Do(() => _cancel = true);
+        Pause(0.6);
+        Do(() => _accept = true);
+    }
+
+    /// <summary>For a host started with --sim-empty: the screen without games, and the way into the demo.</summary>
+    private void Empty()
+    {
+        When(() => _main.Stage == Stage.Home, () => { });
+        Pause(1.5);
+        Shot("01-no-games");
+        Do(() => _accept = true);
+        Pause(0.4);
+        Shot("02-opening-demo");
     }
 
     private void Launcher()

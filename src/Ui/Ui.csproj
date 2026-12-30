@@ -3,10 +3,12 @@
     <TargetFramework>net10.0</TargetFramework>
     <EnableDynamicLoading>true</EnableDynamicLoading>
     <RootNamespace>App.Ui</RootNamespace>
-    <AssemblyName>$(ProductName).Ui</AssemblyName>
+    <!-- Godot wants the project file, the solution file and the assembly to share one name, so the product name stays out of all three. -->
+    <AssemblyName>Ui</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <AssemblyMetadata Include="ProductName" Value="$(ProductName)" />
     <ProjectReference Include="../Protocol/Protocol.csproj" />
     <ProjectReference Include="../Ui.Logic/Ui.Logic.csproj" />
   </ItemGroup>

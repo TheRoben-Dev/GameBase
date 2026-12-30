@@ -27,6 +27,9 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(CloseGame), "closeGame")]
 [JsonDerivedType(typeof(ResolveAttention), "resolveAttention")]
 [JsonDerivedType(typeof(ExportDiagnostics), "exportDiagnostics")]
+[JsonDerivedType(typeof(StartDemo), "startDemo")]
+[JsonDerivedType(typeof(GetUpdates), "getUpdates")]
+[JsonDerivedType(typeof(ChooseUpdates), "chooseUpdates")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
 {
@@ -48,6 +51,11 @@ public sealed record CloseGame(bool Force) : Request;
 public sealed record ResolveAttention(string Id, bool Show) : Request;
 /// <summary>Lists what a diagnostics export contains (preview), or writes the zip file into the data folder.</summary>
 public sealed record ExportDiagnostics(bool Preview) : Request;
+/// <summary>Ends the session and opens the demo: the simulator with its fake library. Only where welcome lists the feature "demo".</summary>
+public sealed record StartDemo : Request;
+public sealed record GetUpdates : Request;
+/// <summary>The user's answer to "look for new versions automatically?". Only where welcome lists the feature "updates".</summary>
+public sealed record ChooseUpdates(bool Automatic) : Request;
 /// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu or exit.</summary>
 public sealed record SimControl(string? Scenario, string? Signal = null) : Request;
 
@@ -60,12 +68,15 @@ public sealed record SimControl(string? Scenario, string? Signal = null) : Reque
 [JsonDerivedType(typeof(SessionChanged), "session")]
 [JsonDerivedType(typeof(InputSignaled), "input")]
 [JsonDerivedType(typeof(DiagnosticsData), "diagnostics")]
+[JsonDerivedType(typeof(UpdatesChanged), "updates")]
 public abstract record HostMessage
 {
     public int Seq { get; init; }
 }
 
-public sealed record Welcome(int Protocol, string Product, string Version, string SessionId, string Platform, IReadOnlyList<string> Scenarios) : HostMessage;
+/// <param name="Features">What this Host can do beyond the basics: demo, updates.</param>
+public sealed record Welcome(int Protocol, string Product, string Version, string SessionId, string Platform, IReadOnlyList<string> Scenarios,
+    IReadOnlyList<string> Features) : HostMessage;
 public sealed record Ack : HostMessage;
 /// <param name="Code">Stable identifier the UI can act on: protocol, invalid, not-found, unsupported or failed.</param>
 public sealed record Failure(string Code, string Message) : HostMessage;
@@ -83,6 +94,11 @@ public sealed record InputSignaled(string Signal) : HostMessage;
 public sealed record DiagnosticsData(string? Path, IReadOnlyList<DiagnosticsEntryDto> Entries) : HostMessage;
 /// <param name="Bytes">Size after names and secrets were removed.</param>
 public sealed record DiagnosticsEntryDto(string Name, long Bytes, string Contains);
+/// <summary>A reply to getUpdates, and an event whenever something about updates changes.</summary>
+/// <param name="Choice">ask, on or off.</param>
+/// <param name="Available">A newer version that was found, or null.</param>
+/// <param name="Ready">It is downloaded and checked, and installs when the program ends.</param>
+public sealed record UpdatesChanged(string Choice, string Current, string? Available, bool Ready) : HostMessage;
 public sealed record AttentionDto(string Id, string Process, string Title, string Reason);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

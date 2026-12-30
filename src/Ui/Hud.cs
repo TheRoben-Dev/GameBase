@@ -55,6 +55,7 @@ public partial class Hud : Control
         _toast.HorizontalAlignment = HorizontalAlignment.Center;
         _clock.HorizontalAlignment = HorizontalAlignment.Right;
         _splashStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
+        _meta.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _hints.AddThemeConstantOverride("separation", 14);
         _splashHints.AddThemeConstantOverride("separation", 14);
         _home.Modulate = _splash.Modulate = _toast.Modulate = Colors.Transparent;
@@ -169,6 +170,8 @@ public partial class Hud : Control
         var titleX = Mathf.Clamp(focusLeft, edge, Mathf.Max(edge, view.X - edge - 720));
         _title.Position = new(titleX, titleY + (1 - rise) * 14);
         _title.Modulate = new(1, 1, 1, Mathf.Clamp(rise * 1.6f - 0.4f, 0, 1));
+        // A long line under the title wraps inside the screen, wherever the focused card stands.
+        _meta.Size = new(Mathf.Min(view.X - edge - titleX, 1040), 0);
         _meta.Position = new(titleX + 2, titleY + 64 * Styles.TextScale + (1 - rise) * 8);
         _meta.Modulate = _title.Modulate;
         _hints.Position = new(edge, view.Y - 86);

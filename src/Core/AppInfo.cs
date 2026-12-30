@@ -12,6 +12,13 @@ public static class AppInfo
     public static string Version { get; } =
         typeof(AppInfo).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
 
+    /// <summary>Before 1.0 every version is a preview: sessions start in safe mode unless the user chose otherwise.</summary>
+    public static bool IsPreview { get; } = (typeof(AppInfo).Assembly.GetName().Version?.Major ?? 0) < 1;
+
+    /// <summary>Where releases are published, written in Directory.Build.props. Empty in a build that has no such place.</summary>
+    public static string UpdateSource { get; } =
+        typeof(AppInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "UpdateSource")?.Value ?? "";
+
     /// <summary>Per-user pipe name. Kept short because macOS limits Unix socket paths to 104 bytes.</summary>
     public static string PipeName(string instance = "host") => $"{Name}.{instance}";
 }
@@ -28,6 +35,39 @@ public sealed class AppPaths(string root)
     public string InstanceLock => Path.Combine(Root, "host.lock");
     public string Logs => Path.Combine(Root, "logs");
     public string Cache => Path.Combine(Root, "cache");
+
+    /// <summary>Where the UI keeps its settings.</summary>
+    public string UiSettings => Path.Combine(Root, "ui.json");
+
+    /// <summary>
+    /// Everything this program ever writes into its data folder. An uninstall removes exactly these, and the
+    /// folder itself only when nothing else is left in it, so that a data folder someone pointed at a shared
+    /// place loses nothing that isn't ours.
+    /// </summary>
+    public IReadOnlyList<string> Owned =>
+    [
+        Config, Config + ".new", WindowRules, Snapshot, SimSnapshot, InstanceLock, InstanceLock + ".sim", UiSettings,
+        Path.Combine(Root, "self-test-snapshot.json"), Path.Combine(Root, "self-test.tmp"),
+        Logs, Cache, Path.Combine(Root, "exports"), Path.Combine(Root, "secrets"),
+    ];
+
+    /// <summary>Removes what <see cref="Owned"/> lists. Returns what could not be removed.</summary>
+    public IReadOnlyList<string> RemoveOwned()
+    {
+        var left = new List<string>();
+        foreach (var path in Owned)
+        {
+            try
+            {
+                if (Directory.Exists(path)) Directory.Delete(path, recursive: true);
+                else if (File.Exists(path)) File.Delete(path);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { left.Add(path); }
+        }
+        try { if (Directory.Exists(Root) && !Directory.EnumerateFileSystemEntries(Root).Any()) Directory.Delete(Root); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { left.Add(Root); }
+        return left;
+    }
 
     public static AppPaths Default()
     {

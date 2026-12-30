@@ -34,6 +34,9 @@ public partial class Main : Control
     private string? _pendingLaunch, _shownFocus;
     private double _pendingFor, _inStage, _clock;
     private bool _sim, _idle, _confirmLeave, _lastWasPad, _enterSent, _libraryAsked, _quitting, _noEnter;
+    private bool _libraryLoaded, _askUpdates, _updatesAsked, _canDemo, _canUpdate, _demoAsked;
+    private string? _updateNote;
+    private UpdatesChanged? _updates;
     private int _padDevice = -1, _frames;
 
     private const double SlowFrameMs = 8;
@@ -54,11 +57,12 @@ public partial class Main : Control
     public bool Sim => _sim;
     public bool SplashSettled => _splash.Settled;
     public HostLink Link => _link;
+    public UpdatesChanged? Updates => _updates;
 
     public override void _Ready()
     {
         _args = OS.GetCmdlineUserArgs();
-        _product = UiEnvironment.ProductOf(typeof(Main).Assembly.GetName().Name ?? "");
+        _product = UiEnvironment.ProductOf(typeof(Main).Assembly);
         var data = UiEnvironment.Option(_args, "--data") ?? UiEnvironment.DataFolder(_product);
         _settings = UiSettings.Load(Path.Combine(data, "ui.json"));
         if (_args.Contains("--reduced-motion")) _settings = _settings with { ReducedMotion = true };
@@ -108,7 +112,9 @@ public partial class Main : Control
         // --real-idle is for tests: it makes the UI behave on the simulator as it does behind a real game.
         _sim = welcome.Platform == "simulator" && !_args.Contains("--real-idle");
         if (_sim) _hud.SetWordmark($"{_product}  ·  simulator");
+        (_canDemo, _canUpdate) = (welcome.Features.Contains("demo"), welcome.Features.Contains("updates"));
         RequestLibrary();
+        if (_canUpdate) _link.Send(new GetUpdates(), reply => { if (reply is UpdatesChanged updates) OnUpdates(updates); });
     }
 
     private void RequestLibrary()
@@ -120,19 +126,32 @@ public partial class Main : Control
             _library.Clear();
             foreach (var g in data.Games) _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed);
             _shelf.SetGames(HomeRow.Pick(_library.Values, HomeGames));
+            _libraryLoaded = true;
             if (_stage.Stage == Stage.Home) _shelf.Appear();
         });
+    }
+
+    private void OnUpdates(UpdatesChanged updates)
+    {
+        var before = _updates;
+        _updates = updates;
+        // Asked once, on the home screen, and never again after an answer.
+        if (updates.Choice == "ask" && !_updatesAsked) _askUpdates = true;
+        if (updates.Ready && before?.Ready != true) _updateNote = $"Version {updates.Available} is ready. It installs itself when you leave.";
     }
 
     private void OnMessage(HostMessage message)
     {
         if (message is SessionChanged session) OnSession(session);
+        else if (message is UpdatesChanged updates) OnUpdates(updates);
     }
 
     private void OnSession(SessionChanged session)
     {
         var before = _session;
         _session = session;
+        // Without an error, an unguarded session is the safe mode: Explorer and the system's settings stay as they are.
+        if (!_sim) _hud.SetWordmark(session is { Guarded: false, Error: null } && session.State != "desktop" ? $"{_product}  ·  safe mode" : _product);
         var change = _stage.Apply(session.State, session.GameId);
         if (change.Changed) _inStage = 0;
         switch (change.To)
@@ -256,7 +275,12 @@ public partial class Main : Control
         }
         UpdateText(stage, launching);
         // The home screen's text waits until the returning picture is nearly back in its card.
-        _hud.HomeShown = !covered && _splash.Progress < 0.3f && stage is Stage.Home or Stage.Starting && _shelf.Count > 0 ? 1 : 0;
+        _hud.HomeShown = !covered && _splash.Progress < 0.3f && stage is Stage.Home or Stage.Starting && (_shelf.Count > 0 || _libraryLoaded) ? 1 : 0;
+        if (_updateNote is not null && stage == Stage.Home && !covered && !_askUpdates)
+        {
+            _hud.Toast(_updateNote, 7);
+            _updateNote = null;
+        }
         _hud.SplashShown = covered && stage != Stage.QuickMenu ? 1 : 0;
         _hud.Busy = launching;
         _menu.Open = stage == Stage.QuickMenu;
@@ -269,7 +293,9 @@ public partial class Main : Control
         _splash.Step(dt, view, _shelf.FocusCenter, _shelf.FocusSize, reduced);
         Mark("splash");
         var metrics = new ShelfMetrics();
-        _hud.Step(dt, view, view.Y * Shelf.RowHeight + metrics.CardHeight * metrics.FocusScale / 2 - metrics.FocusLift, _shelf.FocusCenter.X - _shelf.FocusSize.X / 2);
+        // With no cards the text stands by itself, a little above the middle.
+        if (_shelf.Count == 0) _hud.Step(dt, view, view.Y * 0.36f, Shelf.RowMargin);
+        else _hud.Step(dt, view, view.Y * Shelf.RowHeight + metrics.CardHeight * metrics.FocusScale / 2 - metrics.FocusLift, _shelf.FocusCenter.X - _shelf.FocusSize.X / 2);
         _menu.Step(dt, view, reduced);
         Mark("hud");
 
@@ -285,8 +311,27 @@ public partial class Main : Control
         string a = pad ? "A" : "Enter", b = pad ? "B" : "Esc", x = "X", y = "Y", menuKey = pad ? "Start" : "Tab";
         if (_confirmLeave)
         {
-            _hud.SetFocus("Leave to the desktop?", "Everything is put back the way it was.");
+            _hud.SetFocus("Leave to the desktop?", _session is { Guarded: false } ? "" : "Everything is put back the way it was.");
             _hud.SetHints((a, "Leave"), (b, "Stay"));
+        }
+        else if (_askUpdates)
+        {
+            _hud.SetFocus("Look for new versions automatically?",
+                $"{_product} would then ask github.com for a newer version each time it starts, and install it after you leave. Nothing about you or this PC is sent. You can change your answer later.");
+            _hud.SetHints((a, "Yes"), (b, "No"));
+        }
+        else if (_demoAsked)
+        {
+            _hud.SetFocus("Opening the demo", "");
+            _hud.SetHints();
+        }
+        else if (_libraryLoaded && _shelf.Count == 0)
+        {
+            _hud.SetFocus("No games here yet", _canDemo
+                ? "Steam is the next thing being built. Until then, the demo shows how this will feel, with made-up games. Nothing real is started in it."
+                : "Steam is the next thing being built.");
+            if (_canDemo) _hud.SetHints((a, "Open the demo"), (b, "Leave"));
+            else _hud.SetHints((b, "Leave"));
         }
         else if (_shelf.Focused is { } game)
         {
@@ -363,6 +408,17 @@ public partial class Main : Control
     public void Act(float dt, Stage stage, int horizontal, int vertical, bool accept = false, bool cancel = false, bool x = false, bool y = false, bool menu = false)
     {
         var busy = _pendingLaunch is not null || _splash.Active;
+        if (stage == Stage.Home && !busy && _askUpdates && !_confirmLeave)
+        {
+            if (!accept && !cancel) return;
+            // The answer goes to the Host, which stores it. Only a yes makes it look anything up.
+            (_askUpdates, _updatesAsked) = (false, true);
+            Play(accept ? UiSound.Move : UiSound.Back);
+            _link.Send(new ChooseUpdates(accept), reply => { if (reply is UpdatesChanged updates) OnUpdates(updates); });
+            _hud.Toast(accept ? "Thanks. New versions will install themselves after you leave." : "All right. Nothing will be looked up.");
+            return;
+        }
+        if (stage == Stage.Home && !busy && _demoAsked) return;
         if (stage == Stage.Home && !busy)
         {
             var steps = _nav.Update(_confirmLeave ? 0 : horizontal, dt);
@@ -376,6 +432,13 @@ public partial class Main : Control
                 _confirmLeave = false;
                 Play(UiSound.Back);
                 _link.Send(new ExitSession());
+            }
+            else if (accept && _shelf.Count == 0)
+            {
+                if (!_canDemo || !_libraryLoaded) return;
+                _demoAsked = true;
+                Play(UiSound.Launch);
+                _link.Send(new StartDemo(), failed: _ => { _demoAsked = false; _hud.Toast("The demo could not be opened."); });
             }
             else if (accept) Launch();
             else if (cancel)

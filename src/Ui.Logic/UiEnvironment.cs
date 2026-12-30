@@ -3,9 +3,11 @@ namespace App.Ui.Logic;
 /// <summary>Where the UI finds the Host and its data when nobody tells it. The Host passes both when it starts the UI.</summary>
 public static class UiEnvironment
 {
-    /// <summary>The UI's program is called "Product.Ui", so its own name gives the product name.</summary>
-    public static string ProductOf(string assemblyName) =>
-        assemblyName.EndsWith(".Ui", StringComparison.Ordinal) ? assemblyName[..^3] : assemblyName;
+    /// <summary>The product name, which the build writes into the UI's assembly. It is set once, in Directory.Build.props.</summary>
+    public static string ProductOf(System.Reflection.Assembly assembly) =>
+        assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false)
+            .OfType<System.Reflection.AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "ProductName")?.Value
+        ?? assembly.GetName().Name ?? "";
 
     public static string DefaultPipe(string product) => $"{product}.host";
 

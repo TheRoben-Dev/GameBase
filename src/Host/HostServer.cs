@@ -14,11 +14,13 @@ namespace App.Host;
 /// <summary>Accepts UI connections, validates every request and translates between the protocol and the engine.</summary>
 public sealed class HostServer(string pipeName, string sessionId, string platform, SessionEngine engine,
     IReadOnlyList<IStoreProvider> stores, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null,
-    Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null)
+    Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
+    Core.Updates.Updater? updater = null, Action? startDemo = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
     private readonly List<Channel<HostMessage>> _clients = [];
+    private CancellationToken _stop;
     private volatile IReadOnlyDictionary<string, (Game Game, IStoreProvider Store)> _games =
         new Dictionary<string, (Game, IStoreProvider)>();
 
@@ -42,8 +44,10 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
 
     public async Task RunAsync(CancellationToken ct)
     {
+        _stop = ct;
         engine.Changed += Broadcast;
         engine.Signal += BroadcastSignal;
+        if (updater is not null) updater.Changed += BroadcastUpdates;
         var connections = new List<Task>();
         try
         {
@@ -70,6 +74,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         {
             engine.Changed -= Broadcast;
             engine.Signal -= BroadcastSignal;
+            if (updater is not null) updater.Changed -= BroadcastUpdates;
         }
         await Task.WhenAll(connections);
     }
@@ -138,7 +143,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 var (window, pid) = mapUi?.Invoke(hello) ?? (new(hello.WindowHandle), hello.ProcessId);
                 if (!window.IsNone) engine.SetUiWindow(window, pid);
                 return new Welcome(ProtocolInfo.Version, AppInfo.Name, AppInfo.Version, sessionId, platform,
-                    stores.OfType<SimStore>().Any() ? SimScenarios.All : []);
+                    stores.OfType<SimStore>().Any() ? SimScenarios.All : [], Features);
             case GetLibrary:
                 return new LibraryData([.. _games.Values.Select(g => new GameDto(g.Game.Id, g.Game.Store, g.Game.Title,
                     g.Game.Installed, g.Game.PlaytimeMinutes, g.Game.LastPlayed))]);
@@ -182,6 +187,17 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                     log.Warn("diagnostics.failed", ("error", e));
                     return new Failure("failed", "The diagnostics file could not be written");
                 }
+            case StartDemo:
+                if (startDemo is null) return new Failure("unsupported", "No demo in this host");
+                log.Info("demo.requested");
+                startDemo();
+                return new Ack();
+            case GetUpdates:
+                return updater is null ? new Failure("unsupported", "No updates in this host") : ToMessage(updater.Status);
+            case ChooseUpdates choose:
+                if (updater is not { Status.Supported: true }) return new Failure("unsupported", "No updates in this host");
+                updater.Choose(choose.Automatic, _stop);
+                return ToMessage(updater.Status);
             case SimControl sim:
                 if (stores.OfType<SimStore>().FirstOrDefault() is not { } store) return new Failure("unsupported", "Not a simulator host");
                 if (sim.Scenario is not null && !SimScenarios.All.Contains(sim.Scenario)) return new Failure("invalid", "Unknown scenario");
@@ -198,6 +214,12 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 return new Failure("unsupported", "Unknown request");
         }
     }
+
+    private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null }.OfType<string>()];
+
+    private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
+
+    private static UpdatesChanged ToMessage(Core.Updates.UpdateStatus s) => new(Camel(s.Choice), s.Current, s.Available, s.Ready);
 
     private void BroadcastSignal(Core.Input.InputSignal signal) => Send(new InputSignaled(Camel(signal)));
 

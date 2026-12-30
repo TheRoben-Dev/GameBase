@@ -6,6 +6,7 @@ using App.Core.Platform;
 using App.Core.Safety;
 using App.Core.Session;
 using App.Core.Stores;
+using App.Core.Updates;
 using App.Host;
 using App.Platform.Sim;
 using App.Protocol;
@@ -14,7 +15,9 @@ using System.Runtime.InteropServices;
 const string Usage = """
     Options:
       --simulate     Run against a simulated Windows with a fake library. Works on macOS and Linux.
-      --safe-mode    Never close Explorer or change system settings.
+      --safe-mode    Never close Explorer or change system settings. Preview versions (before 1.0) do this by
+                     default.
+      --full         In a preview version: close Explorer and change settings as the finished program will.
       --restore      Put the desktop back as it was before the last session, then exit.
       --self-test    Check each system feature and print pass, fail or skipped. Changes nothing.
                      Add --with-explorer to also close and restore Explorer once.
@@ -34,6 +37,9 @@ const string Usage = """
       --version      Print the version.
     """;
 
+var paths = AppPaths.Default();
+// First of all: the installer and the updater start this program with arguments of their own.
+HostPlatform.InstalledStartup(paths, FeatureFlags.Load(paths.Config));
 HostPlatform.UseParentConsole();
 if (args is ["--tell", var telling]) { HostPlatform.ShowMessage(telling); return 0; }
 if (args.Contains("--version")) { Console.WriteLine($"{AppInfo.Name} {AppInfo.Version}"); return 0; }
@@ -43,7 +49,6 @@ var demo = args.Contains("--demo");
 var simulate = demo || args.Contains("--simulate");
 // The demo has its own pipe, so that it can run while a real Host is still putting the desktop back.
 var pipeName = Option("--pipe") ?? AppInfo.PipeName(demo ? "demo" : "host");
-var paths = AppPaths.Default();
 var sessionId = Guid.NewGuid().ToString("N")[..12];
 using var log = JsonLog.ToFile(paths.Logs, "host", sessionId);
 var flags = FeatureFlags.Load(paths.Config, w => log.Warn("config", ("message", w)));
@@ -148,17 +153,48 @@ using var signals = new SignalHandlers(stop.Cancel);
 
 using var safety = world is null ? HostPlatform.CreateSafetyNet(store, os, sessionId, log) : new DirectSafetyNet(store, os, log);
 using var focusFile = new StreamWriter(Path.Combine(paths.Logs, $"focus-{sessionId}.jsonl")) { AutoFlush = true };
-using var engine = new SessionEngine(os, safety, new(sessionId, args.Contains("--safe-mode")), flags,
+// Before 1.0 a session leaves Explorer and the system's settings alone, unless the user asked for the full thing
+// on the command line or in config.json.
+var safeMode = args.Contains("--safe-mode") || (world is null && AppInfo.IsPreview && !args.Contains("--full") && !flags.IsSet(FeatureFlags.SafeMode));
+using var engine = new SessionEngine(os, safety, new(sessionId, safeMode), flags,
     WindowClassifier.Load(paths.WindowRules, w => log.Warn("rules", ("message", w))), TimeProvider.System, log, new FocusTimeline(focusFile));
 
-IReadOnlyList<IStoreProvider> stores = world is null ? [] : [new SimStore(world)];
+// --sim-empty is the simulator without a library, to look at the screen a new installation shows.
+var simEmpty = world is not null && args.Contains("--sim-empty");
+IReadOnlyList<IStoreProvider> stores = world is null || simEmpty ? [] : [new SimStore(world)];
 // The simulator can't see real windows, so it gives the UI a window in its own world.
 Func<Hello, (WindowHandle, int)>? mapUi = world is null ? null : _ =>
 {
     var ui = world.StartProcess("ui");
     return (world.OpenWindow(ui.Pid, AppInfo.Name, "UI").Handle, ui.Pid);
 };
-var server = new HostServer(pipeName, sessionId, os.Name, engine, stores, log, mapUi, world is null ? null : world.Signal, diagnostics);
+
+var uiCommand = Option("--ui") is { } uiProgram ? new UiCommand(uiProgram, Options("--ui-arg"))
+    : args.Contains("--no-ui") ? null : UiCommand.Installed(AppContext.BaseDirectory, AppInfo.Name);
+if (demo && uiCommand is null)
+{
+    Console.Error.WriteLine("The demo needs the UI. Name its program with --ui.");
+    return 2;
+}
+
+// Only an installed copy updates itself, and only after the user said yes. --sim-update lets the simulator
+// pretend, so the UI's side of it can be seen anywhere.
+IUpdateBackend updateBackend = world is null ? HostPlatform.Updates(AppInfo.UpdateSource, log)
+    : args.Contains("--sim-update") ? new SimUpdates(AppInfo.Version, TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(3)) : new NoUpdates(AppInfo.Version);
+var updateChoice = world is null ? flags.Get(FeatureFlags.UpdateCheck) : "ask";
+var updater = new Updater(updateBackend,
+    () => updateChoice switch { "on" => UpdateChoice.On, "off" => UpdateChoice.Off, _ => UpdateChoice.Ask },
+    choice => { if (world is null) FeatureFlags.Save(paths.Config, FeatureFlags.UpdateCheck, choice.ToString().ToLowerInvariant()); }, log);
+
+// The demo is this same program again, as a simulator. Offered wherever a real Host has a UI to show it in.
+var demoAsked = false;
+Action? startDemo = (world is not null && !simEmpty) || uiCommand is null || Environment.ProcessPath is null ? null : () =>
+{
+    Volatile.Write(ref demoAsked, true);
+    engine.Exit("demo");
+    stop.CancelAfter(TimeSpan.FromSeconds(1));
+};
+var server = new HostServer(pipeName, sessionId, os.Name, engine, stores, log, mapUi, world is null ? null : world.Signal, diagnostics, updater, startDemo);
 
 var entered = false;
 engine.Changed += view =>
@@ -172,8 +208,7 @@ log.Info("host.started", ("version", AppInfo.Version), ("platform", os.Name), ("
 await server.LoadLibraryAsync(stop.Token);
 Console.WriteLine($"{(simulate ? "Simulator host" : "Host")} ready on pipe '{pipeName}'. Press Ctrl+C to stop.");
 
-var uiCommand = Option("--ui") is { } uiProgram ? new UiCommand(uiProgram, Options("--ui-arg"))
-    : args.Contains("--no-ui") ? null : UiCommand.Installed(AppContext.BaseDirectory, AppInfo.Name);
+updater.Start(stop.Token);
 var exitCode = 0;
 var uiTask = Task.CompletedTask;
 if (uiCommand is not null)
@@ -197,16 +232,26 @@ if (uiCommand is not null)
         stop.CancelAfter(end == UiEnd.GaveUp ? TimeSpan.FromMilliseconds(500) : TimeSpan.Zero);
     }, CancellationToken.None);
 }
-else if (demo)
-{
-    Console.Error.WriteLine("The demo needs the UI. Name its program with --ui.");
-    return 2;
-}
 
 await Task.WhenAll(server.RunAsync(stop.Token), SessionLoop.RunAsync(engine, world is null ? null : world.Step, stop.Token));
 // However the Host was stopped, the desktop goes back first.
 engine.Shutdown("host-stopping");
 await uiTask;
+if (Volatile.Read(ref demoAsked))
+{
+    // The desktop is back. The demo starts as its own program, with the same UI this Host was using.
+    string[] demoArgs = ["--demo", .. Option("--ui") is { } named ? new[] { "--ui", named }.Concat(Options("--ui-arg").SelectMany(a => new[] { "--ui-arg", a })) : []];
+    try
+    {
+        var info = new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false };
+        foreach (var argument in demoArgs) info.ArgumentList.Add(argument);
+        using var started = System.Diagnostics.Process.Start(info);
+        log.Info("demo.started", ("pid", started?.Id));
+    }
+    catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { log.Error("demo.start-failed", ("error", e)); }
+}
+// Last of all, with the desktop back: a version that was downloaded during this run installs itself once we are gone.
+else if (updater.InstallOnExit()) log.Info("host.update-handed-over");
 log.Info("host.stopped", ("code", exitCode));
 return exitCode;
 
