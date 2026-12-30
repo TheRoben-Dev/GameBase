@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using System.Reflection;
 using App.Core.Platform;
+using Xunit.Sdk;
+using Xunit.v3;
 
-[assembly: Parallelization(Mode = ParallelizationMode.None)] // The tests share one desktop.
+[assembly: Parallelization(Mode = ParallelMode.None)] // The tests share one desktop.
 
 namespace App.Tests.Windows;
 

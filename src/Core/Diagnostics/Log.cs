@@ -56,7 +56,7 @@ public sealed class JsonLog : ILog, IDisposable
     {
         var line = new JsonObject
         {
-            ["t"] = _time.GetUtcNow().ToString("O"),
+            ["t"] = _time.GetUtcNow().UtcDateTime.ToString("yyyy-MM-ddTHH:mm:ss.fffZ"),
             ["session"] = _sessionId,
             ["process"] = _process,
             ["level"] = level.ToString().ToLowerInvariant(),
