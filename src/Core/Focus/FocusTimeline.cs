@@ -16,6 +16,12 @@ public sealed record FocusRecord
     public required WindowClass Class { get; init; }
     public required string Rule { get; init; }
     public required FocusAction Action { get; init; }
+    /// <summary>
+    /// Set when something other than the rules and the refocus limit decided: "user-allowed" (the user chose to see
+    /// the window), "show-windows" (the user asked to see everything during a slow launch), "hand-to-game" (our UI
+    /// got focus while a game runs) or "quick-menu" (the game kept handing focus to the UI).
+    /// </summary>
+    public string? Override { get; init; }
     /// <summary>The way focus was taken back, when it had to be.</summary>
     public string? Method { get; init; }
     public bool? Restored { get; init; }

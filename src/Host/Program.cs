@@ -18,6 +18,8 @@ const string Usage = """
       --restore      Put the desktop back as it was before the last session, then exit.
       --self-test    Check each system feature and print pass, fail or skipped. Changes nothing.
                      Add --with-explorer to also close and restore Explorer once.
+      --replay FILE  Run a recorded focus timeline (logs/focus-*.jsonl) through the current window rules and
+                     print what would be decided differently now. Add --rules FILE to try another rules file.
       --pipe NAME    Use another pipe name.
       --version      Print the version.
     """;
@@ -26,12 +28,24 @@ if (args.Contains("--version")) { Console.WriteLine($"{AppInfo.Name} {AppInfo.Ve
 if (args.Contains("--help")) { Console.WriteLine(Usage); return 0; }
 
 var simulate = args.Contains("--simulate");
-var pipeIndex = Array.IndexOf(args, "--pipe");
-var pipeName = pipeIndex >= 0 && pipeIndex + 1 < args.Length ? args[pipeIndex + 1] : AppInfo.PipeName();
+var pipeName = Option("--pipe") ?? AppInfo.PipeName();
 var paths = AppPaths.Default();
 var sessionId = Guid.NewGuid().ToString("N")[..12];
 using var log = JsonLog.ToFile(paths.Logs, "host", sessionId);
 var flags = FeatureFlags.Load(paths.Config, w => log.Warn("config", ("message", w)));
+
+if (Option("--replay") is { } timelineFile)
+{
+    // Works on every system: a timeline recorded on Windows can be studied on macOS or Linux.
+    if (!File.Exists(timelineFile)) { Console.Error.WriteLine($"No such file: {timelineFile}"); return 2; }
+    using var reader = new StreamReader(timelineFile);
+    var (records, unreadable) = FocusReplay.Load(reader);
+    var steps = FocusReplay.Run(records, WindowClassifier.Load(Option("--rules") ?? paths.WindowRules, Console.Error.WriteLine), flags);
+    foreach (var step in steps) Console.WriteLine(step);
+    var changed = steps.Count(s => !s.Same);
+    Console.WriteLine($"{steps.Count} foreground changes, {changed} decided differently now{(unreadable > 0 ? $", {unreadable} unreadable lines skipped" : "")}.");
+    return changed == 0 ? 0 : 5;
+}
 
 var world = simulate ? new SimWorld(TimeProvider.System) : null;
 var os = world is not null ? SimPlatform.Create(world) : HostPlatform.Create(paths);
@@ -126,6 +140,12 @@ log.Info("host.stopped");
 return 0;
 
 static string Word(bool ok) => ok ? "ok" : "FAILED";
+
+string? Option(string name)
+{
+    var index = Array.IndexOf(args, name);
+    return index >= 0 && index + 1 < args.Length ? args[index + 1] : null;
+}
 
 internal sealed class SignalHandlers : IDisposable
 {

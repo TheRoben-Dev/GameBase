@@ -472,8 +472,9 @@ public sealed class SessionEngine : IDisposable
         var classification = _classifier.Classify(window, new(_launch?.Game.Id, _launch?.Pids ?? [], _ownPids));
         if (classification.Class == WindowClass.Unknown && TryAdopt(window)) classification = new(WindowClass.Game, "adopted-fullscreen");
         var decision = _policy.Decide(window, classification, Now);
+        var overridden = classification.Class is not (WindowClass.Own or WindowClass.Game) && _policy.IsAllowed(window.Handle) ? "user-allowed" : null;
         if (_launch is { ShowWindows: true } && _state == SessionState.Launching)
-            decision = decision with { Action = FocusAction.Allow };
+            (decision, overridden) = (decision with { Action = FocusAction.Allow }, "show-windows");
 
         if (classification.Class == WindowClass.Game && _state is SessionState.InGame or SessionState.Launching)
         {
@@ -483,9 +484,13 @@ public sealed class SessionEngine : IDisposable
         else if (own && _state == SessionState.InGame && GameWindow() is not null)
         {
             // Windows activates our UI when a popup over the game closes. Hand focus on to the game.
-            if (_policy.TryConsume(window, Now)) decision = decision with { Action = FocusAction.Correct };
+            if (_policy.TryConsume(window, Now)) (decision, overridden) = (decision with { Action = FocusAction.Correct }, "hand-to-game");
             // The game keeps giving focus away. Stay in the UI, where the user can choose.
-            else Move(SessionTrigger.OpenUi);
+            else
+            {
+                overridden = "quick-menu";
+                Move(SessionTrigger.OpenUi);
+            }
         }
 
         FocusAttempt? attempt = null;
@@ -501,7 +506,7 @@ public sealed class SessionEngine : IDisposable
         {
             At = at, State = _state.ToString(), GameId = _launch?.Game.Id, Window = window,
             Relation = own ? "own" : classification.Class == WindowClass.Game ? "game" : "other",
-            Class = classification.Class, Rule = classification.Rule, Action = decision.Action,
+            Class = classification.Class, Rule = classification.Rule, Action = decision.Action, Override = overridden,
             Method = attempt?.Method, Restored = attempt?.Success, TookMs = _time.GetElapsedTime(started).TotalMilliseconds,
         });
     }

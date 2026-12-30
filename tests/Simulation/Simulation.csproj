@@ -11,4 +11,7 @@
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
   </ItemGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="Timelines" Value="$(MSBuildThisFileDirectory)../Timelines" />
+  </ItemGroup>
 </Project>

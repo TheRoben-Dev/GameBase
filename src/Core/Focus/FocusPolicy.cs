@@ -31,6 +31,8 @@ public sealed class FocusPolicy(FeatureFlags flags)
     /// <summary>The user chose to see this window, so it stays in front from now on.</summary>
     public void Allow(WindowHandle handle) => _userAllowed.Add(handle);
 
+    public bool IsAllowed(WindowHandle handle) => _userAllowed.Contains(handle);
+
     public void Reset() { _attempts.Clear(); _yielded.Clear(); _userAllowed.Clear(); }
 
     public FocusDecision Decide(WindowInfo window, Classification classification, DateTimeOffset now)
