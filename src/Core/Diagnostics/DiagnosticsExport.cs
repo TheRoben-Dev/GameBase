@@ -72,10 +72,9 @@ public sealed class DiagnosticsExport(AppPaths paths, PlatformServices os, Featu
         var skipped = 0;
         foreach (var file in logs)
         {
-            // What the file takes from the budget is decided before reading, so that a file still being written can't overdraw it.
-            var share = Math.Min(Math.Min(MaxFileBytes, budget), file.Length);
-            if ((share < file.Length && share < MaxFileBytes) || ReadEnd(file.FullName, share) is not { } text) { skipped++; continue; }
-            budget -= share;
+            // A file is taken whole, or cut to the full per-file size. What is left of the budget is never spent on a stub.
+            if (budget <= 0 || ReadEnd(file.FullName, MaxFileBytes, budget) is not var (text, taken)) { skipped++; continue; }
+            budget -= taken;
             Add("logs/" + file.Name, file.Name.StartsWith("focus-", StringComparison.Ordinal)
                 ? "Focus timeline: every window that came to the front, with its program name and window title, and what was done"
                 : "Log of one program run", text);
@@ -152,19 +151,27 @@ public sealed class DiagnosticsExport(AppPaths paths, PlatformServices os, Featu
         catch (Exception e) { report[name] = $"unavailable: {e.GetType().Name}"; }
     }
 
-    private static string? ReadAll(string path) => File.Exists(path) ? ReadEnd(path, MaxFileBytes) : null;
+    private static string? ReadAll(string path) => File.Exists(path) ? ReadEnd(path, MaxFileBytes, MaxFileBytes)?.Text : null;
 
-    /// <summary>Reads the end of a file that another process may still be writing. Starts at a line break when it had to cut.</summary>
-    private static string? ReadEnd(string path, long maxBytes)
+    /// <summary>
+    /// Reads the end of a file that another process may still be writing, at most maxBytes of it, and starts at a
+    /// line break when it had to cut. Null when the file can't be read or needs more than the budget allows.
+    /// </summary>
+    private static (string Text, long Taken)? ReadEnd(string path, long maxBytes, long budget)
     {
         try
         {
             using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var cut = stream.Length > maxBytes;
-            if (cut) stream.Seek(-maxBytes, SeekOrigin.End);
-            using var reader = new StreamReader(stream, Encoding.UTF8);
-            var text = reader.ReadToEnd();
-            return cut ? "(earlier lines left out)\n" + text[(text.IndexOf('\n') + 1)..] : text;
+            // The length is asked of the open file. A folder listing on Windows can report an old size, even 0,
+            // for a file that some process still has open for writing.
+            var taken = Math.Min(stream.Length, maxBytes);
+            if (taken > budget) return null;
+            var cut = stream.Length > taken;
+            if (cut) stream.Seek(-taken, SeekOrigin.End);
+            var buffer = new byte[taken];
+            stream.ReadExactly(buffer);
+            var text = Encoding.UTF8.GetString(buffer).TrimStart('\uFEFF');
+            return (cut ? "(earlier lines left out)\n" + text[(text.IndexOf('\n') + 1)..] : text, taken);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
