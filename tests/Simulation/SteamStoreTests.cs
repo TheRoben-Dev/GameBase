@@ -236,6 +236,40 @@ public sealed class SteamStoreTests : IDisposable
     }
 
     [Fact]
+    public async Task The_command_line_signs_in_with_a_key_from_standard_input_and_never_shows_it()
+    {
+        var keys = new SteamKeySignIn(_rig.Os.Secrets);
+        var http = new HttpClient(_web);
+        var store = new SteamStore(_rig.Os.Steam, new(http, keys, new(100, _rig.Time, () => _calls, (day, count) => _calls = (day, count)), _log),
+            new(() => null, Path.Combine(_rig.Home, "cache", "art"), http, _log, _rig.Time), new(), _log, keys);
+        async Task<(int Code, string Said)> Run(string input, params string[] args)
+        {
+            var said = new StringWriter();
+            return (await App.Host.StoreCommand.RunAsync(args, store, new StringReader(input), said, Ct), said.ToString());
+        }
+
+        Assert.Equal((0, false), ((await Run("", "--steam-status")).Code, store.SignedIn));
+        // Not a key at all: nothing is sent anywhere.
+        var refused = await Run("hello\n", "--steam-sign-in");
+        Assert.Equal(1, refused.Code);
+        Assert.Contains("did not accept", refused.Said);
+        Assert.Empty(_web.Asked);
+
+        _web.Answer("GetPlayerSummaries", """{"response":{"players":[{"steamid":"1","personaname":"Roben"}]}}""");
+        var done = await Run(Key.ToLowerInvariant() + "\r\nsecond line that is ignored", "--steam-sign-in");
+        Assert.Equal(0, done.Code);
+        Assert.StartsWith("Signed in as Roben.", done.Said);
+        Assert.True(store.SignedIn);
+        Assert.DoesNotContain(Key, done.Said + string.Join("\n", _log.Lines), StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("is kept", (await Run("", "--steam-status")).Said);
+
+        Assert.Contains("17 digits", (await Run(Key, "--steam-sign-in", "12345")).Said);
+        Assert.Equal(0, (await Run("", "--steam-sign-out")).Code);
+        Assert.False(store.SignedIn);
+        Assert.Equal(2, await App.Host.StoreCommand.RunAsync(["--steam-status"], null, TextReader.Null, new StringWriter(), Ct));
+    }
+
+    [Fact]
     public async Task A_key_is_checked_by_asking_for_its_own_account()
     {
         _web.Answer("GetPlayerSummaries", """{"response":{"players":[{"steamid":"1","personaname":"Roben"}]}}""");

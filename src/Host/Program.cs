@@ -12,7 +12,7 @@ using App.Platform.Sim;
 using App.Protocol;
 using System.Runtime.InteropServices;
 
-const string Usage = """
+string Usage = """
     Options:
       --simulate     Run against a simulated Windows with a fake library. Works on macOS and Linux.
       --safe-mode    Never close Explorer or change system settings. Preview versions (before 1.0) do this by
@@ -37,7 +37,7 @@ const string Usage = """
       --leave        Ask the running copy to leave its session and put the desktop back, then exit.
       --pipe NAME    Use another pipe name.
       --version      Print the version.
-    """;
+    """ + "\n" + StoreCommand.Usage;
 
 var paths = AppPaths.Default();
 // First of all: the installer and the updater start this program with arguments of their own.
@@ -195,6 +195,8 @@ if (world is not null && args.Contains("--sim-steam"))
 }
 using var hostLibrary = new HostLibrary(os, flags, paths, log, world is null ? null : simEmpty || simSteam is not null ? [] : [new SimStore(world)], withSteam: world is null || simSteam is not null);
 var library = hostLibrary.Library;
+if (StoreCommand.Wanted(args))
+    return await StoreCommand.RunAsync(args, library.Stores.OfType<IStoreSignIn>().FirstOrDefault(s => ((IStoreProvider)s).Id == "steam"), Console.In, Console.Out, CancellationToken.None);
 // The simulator can't see real windows, so it gives the UI a window in its own world.
 Func<Hello, (WindowHandle, int)>? mapUi = world is null ? null : _ =>
 {
