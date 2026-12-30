@@ -75,6 +75,7 @@ public partial class Main : Control
 
     public override void _Ready()
     {
+        Controls.Install();
         _args = OS.GetCmdlineUserArgs();
         _product = UiEnvironment.ProductOf(typeof(Main).Assembly);
         var data = UiEnvironment.Option(_args, "--data") ?? UiEnvironment.DataFolder(_product);
@@ -408,23 +409,25 @@ public partial class Main : Control
         return down && !was;
     }
 
-    private bool Button(JoyButton button, Key key) =>
-        Godot.Input.IsKeyPressed(key) || (_padDevice >= 0 && Godot.Input.IsJoyButtonPressed(_padDevice, button));
-
     private void ReadInput(float dt, Stage stage)
     {
         // XInput reaches programs in the background too. This window acts only when it has focus, and never while
         // the Host uses the controller as a mouse on another window.
         var mine = (_script is not null || DisplayServer.WindowIsFocused()) && _session?.Notices.Contains("pointer") != true;
-        var horizontal = mine ? (Godot.Input.IsActionPressed("ui_right") ? 1 : 0) - (Godot.Input.IsActionPressed("ui_left") ? 1 : 0) : 0;
-        var vertical = mine ? (Godot.Input.IsActionPressed("ui_down") ? 1 : 0) - (Godot.Input.IsActionPressed("ui_up") ? 1 : 0) : 0;
-        var accept = Edge("accept", mine && Godot.Input.IsActionPressed("ui_accept"));
-        var cancel = Edge("cancel", mine && Godot.Input.IsActionPressed("ui_cancel"));
-        var x = Edge("x", mine && Button(JoyButton.X, Key.X));
-        var y = Edge("y", mine && Button(JoyButton.Y, Key.Y));
-        var menu = Edge("menu", mine && Button(JoyButton.Start, Key.Tab));
+        var horizontal = mine ? (Controls.Down(Controls.Right) ? 1 : 0) - (Controls.Down(Controls.Left) ? 1 : 0) : 0;
+        var vertical = mine ? (Controls.Down(Controls.Lower) ? 1 : 0) - (Controls.Down(Controls.Upper) ? 1 : 0) : 0;
+        var accept = Edge("accept", mine && Controls.Down(Controls.Accept));
+        var cancel = Edge("cancel", mine && Controls.Down(Controls.Cancel));
+        var x = Edge("x", mine && Controls.Down(Controls.X));
+        var y = Edge("y", mine && Controls.Down(Controls.Y));
+        var menu = Edge("menu", mine && Controls.Down(Controls.Menu));
         Act(dt, stage, horizontal, vertical, accept, cancel, x, y, menu);
     }
+
+    /// <summary>For the scripted run that presses real buttons: the same path a person's input takes.</summary>
+    public void ReadRealInput(float dt) => ReadInput(dt, _stage.Stage);
+    public bool ConfirmingLeave => _confirmLeave;
+    public bool LastWasPad => _lastWasPad;
 
     /// <summary>One frame of input, already reduced to what was asked. The scripted run enters here as well.</summary>
     public void Act(float dt, Stage stage, int horizontal, int vertical, bool accept = false, bool cancel = false, bool x = false, bool y = false, bool menu = false)

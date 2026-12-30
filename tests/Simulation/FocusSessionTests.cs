@@ -212,8 +212,8 @@ public class FocusSessionTests
         using var rig = new SimRig();
         var game = SimStore.Library[0];
         var process = rig.World.StartProcess("admingame", @"C:\Games\5000\admingame.exe", job: "j1", elevated: true);
-        rig.Engine.StartGame(game, _ => Task.FromResult(new LaunchSession { Game = game with { InstallDir = null }, JobId = "j1" }));
-        for (var i = 0; i < 100 && rig.View.Phase is null; i++) { rig.Run(100); Thread.Sleep(5); }
+        rig.Start(game, new LaunchSession { Game = game with { InstallDir = null }, JobId = "j1" });
+        rig.Run(100);
         rig.World.OpenWindow(process.Pid, "Admin game");
         rig.Run(1000);
         Assert.Equal((SessionState.InGame, "admingame"), (rig.View.State, rig.FrontProcess));

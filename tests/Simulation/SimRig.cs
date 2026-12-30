@@ -4,6 +4,7 @@ using App.Core.Focus;
 using App.Core.Platform;
 using App.Core.Safety;
 using App.Core.Session;
+using App.Core.Stores;
 using App.Platform.Sim;
 
 namespace App.Tests.Simulation;
@@ -60,7 +61,12 @@ public sealed class SimRig : IDisposable
         Store.ForcedScenario = scenario;
         var game = SimStore.Library[0] with { KeepExplorer = keepExplorer };
         // Completed synchronously on manual time, so that the test does not depend on the thread pool.
-        var session = Store.LaunchAsync(game, default).Result;
+        Start(game, Store.LaunchAsync(game, default).Result);
+    }
+
+    /// <summary>Hands the engine a launch that a store already made, and waits until the engine has its answer.</summary>
+    public void Start(Game game, LaunchSession session)
+    {
         var ready = new ManualResetEventSlim();
         Engine.WorkAvailable += ready.Set;
         Engine.StartGame(game, _ => Task.FromResult(session));

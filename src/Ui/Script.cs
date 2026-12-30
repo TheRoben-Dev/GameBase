@@ -35,7 +35,8 @@ public sealed class Script
             case "updates": Updates(); break;
             case "empty": Empty(); break;
             case "preview": Preview(); break;
-            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview."); break;
+            case "pad": Pad(); break;
+            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad."); break;
         }
     }
 
@@ -57,6 +58,68 @@ public sealed class Script
             GD.Print($"shot {name}: stage {_main.Stage}, {_main.Stats}");
             RenderingServer.RenderLoopEnabled = !_fast;
         });
+    }
+
+    // ----- a run with real button presses -----
+
+    private bool _real;
+    private const int PadDevice = 7;
+
+    /// <summary>A press and release as the engine gets them from a controller, so the whole path from button to action is used.</summary>
+    private void Press(JoyButton button, string then, Func<bool> expected)
+    {
+        Do(() => Input.ParseInputEvent(new InputEventJoypadButton { Device = PadDevice, ButtonIndex = button, Pressed = true }));
+        Pause(0.1);
+        Do(() => Input.ParseInputEvent(new InputEventJoypadButton { Device = PadDevice, ButtonIndex = button, Pressed = false }));
+        Expect($"{button} {then}", expected);
+    }
+
+    /// <summary>Waits a few seconds of UI time for what should follow, and ends the run as failed if it does not.</summary>
+    private void Expect(string what, Func<bool> expected)
+    {
+        var left = 0.0;
+        Do(() => left = 8);
+        When(() => expected() || (left -= 1 / 60.0) < 0, () =>
+        {
+            if (expected()) { GD.Print($"pad: {what}: yes"); return; }
+            GD.PrintErr($"pad: {what}: NO, in stage {_main.Stage}");
+            _steps.Clear();
+            _main.GiveUp();
+        });
+    }
+
+    /// <summary>
+    /// Goes through the home row, a launch, the quick menu and the way out using only controller buttons, sent the
+    /// way the engine receives them from a real controller.
+    /// </summary>
+    private void Pad()
+    {
+        _real = true;
+        When(HomeReady, () => { });
+        Pause(1.0);
+        var first = "";
+        Do(() => first = _main.Shelf.Focused?.Id ?? "");
+        Press(JoyButton.DpadRight, "moves along the row", () => _main.Shelf.Focused?.Id is { } id && id != first);
+        Expect("the hints name controller buttons", () => _main.LastWasPad);
+        Press(JoyButton.B, "asks about leaving", () => _main.ConfirmingLeave);
+        Shot("01-leave-question-by-B");
+        Press(JoyButton.B, "stays", () => !_main.ConfirmingLeave && _main.Stage == Stage.Home);
+        Press(JoyButton.A, "starts the game", () => _main.Stage is Stage.Launching or Stage.InGame);
+        When(() => _main.Stage == Stage.InGame, () => { });
+        Pause(1.0);
+        Press(JoyButton.Start, "opens the quick menu", () => _main.Stage == Stage.QuickMenu);
+        Pause(0.6);
+        Shot("02-quick-menu-by-Start");
+        Press(JoyButton.B, "closes the quick menu", () => _main.Stage == Stage.InGame);
+        Pause(0.4);
+        Press(JoyButton.Start, "opens the quick menu again", () => _main.Stage == Stage.QuickMenu);
+        Pause(0.6);
+        Press(JoyButton.DpadDown, "moves in the quick menu", () => true);
+        Press(JoyButton.A, "closes the game", () => _main.Stage == Stage.Home);
+        Pause(1.5);
+        Press(JoyButton.B, "asks about leaving", () => _main.ConfirmingLeave);
+        Do(() => GD.Print("pad: all buttons did their job"));
+        Press(JoyButton.A, "leaves", () => true);
     }
 
     private bool HomeReady() => _main.Stage == Stage.Home && _main.Shelf.Count > 0 && _main.Art.Pending == 0;
@@ -291,7 +354,8 @@ public sealed class Script
             _steps.Dequeue().Do();
             if (_accept || _cancel || _menu) break;
         }
-        _main.Act((float)Math.Min(delta, 0.1), _main.Stage, _direction, _vertical, _accept, _cancel, menu: _menu);
+        if (_real) _main.ReadRealInput((float)Math.Min(delta, 0.1));
+        else _main.Act((float)Math.Min(delta, 0.1), _main.Stage, _direction, _vertical, _accept, _cancel, menu: _menu);
         (_accept, _cancel, _menu) = (false, false, false);
     }
 }
