@@ -96,6 +96,26 @@ public class TimelineTests
         Assert.Empty(steps.Where(s => !s.Same).Select(s => s.ToString()));
     }
 
+    [Theory]
+    [MemberData(nameof(Files))]
+    public void Stored_timeline_plays_back_in_the_simulator_to_the_same_decisions(string file)
+    {
+        using var reader = new StreamReader(Path.Combine(Folder, file));
+        var steps = SimReplay.Run(FocusReplay.Load(reader).Records, new(WindowClassifier.BuiltInRules()), new FeatureFlags());
+        Assert.NotEmpty(steps);
+        Assert.Empty(steps.Where(s => !s.Same).Select(s => s.ToString()));
+    }
+
+    [Fact]
+    public void A_changed_engine_setting_shows_up_when_played_back_in_the_simulator()
+    {
+        using var reader = new StreamReader(Path.Combine(Folder, "scenario-detached.jsonl"));
+        var steps = SimReplay.Run(FocusReplay.Load(reader).Records, new(WindowClassifier.BuiltInRules()),
+            new FeatureFlags(new Dictionary<string, string> { ["focus.adoptFullscreen"] = "off" }));
+        // Without adoption the engine no longer takes that window for the game. The rules alone could not show this.
+        Assert.Contains(steps, s => !s.Same && s.Recorded.Rule == "adopted-fullscreen" && s.Replayed is { Class: WindowClass.Unknown, Action: FocusAction.Correct });
+    }
+
     [Fact]
     public void A_changed_rule_shows_up_as_a_different_decision()
     {

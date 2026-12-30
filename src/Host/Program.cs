@@ -22,7 +22,8 @@ const string Usage = """
                      Write one zip file with logs, settings and a system summary, with names and secrets removed,
                      and list what is in it. Nothing is sent anywhere.
       --replay FILE  Run a recorded focus timeline (logs/focus-*.jsonl) through the current window rules and
-                     print what would be decided differently now. Add --rules FILE to try another rules file.
+                     print what would be decided differently now. Add --rules FILE to try another rules file, and
+                     --in-simulator to play the windows back in a simulated Windows with the whole session engine.
       --pipe NAME    Use another pipe name.
       --version      Print the version.
     """;
@@ -43,10 +44,21 @@ if (Option("--replay") is { } timelineFile)
     if (!File.Exists(timelineFile)) { Console.Error.WriteLine($"No such file: {timelineFile}"); return 2; }
     using var reader = new StreamReader(timelineFile);
     var (records, unreadable) = FocusReplay.Load(reader);
-    var steps = FocusReplay.Run(records, WindowClassifier.Load(Option("--rules") ?? paths.WindowRules, Console.Error.WriteLine), flags);
-    foreach (var step in steps) Console.WriteLine(step);
-    var changed = steps.Count(s => !s.Same);
-    Console.WriteLine($"{steps.Count} foreground changes, {changed} decided differently now{(unreadable > 0 ? $", {unreadable} unreadable lines skipped" : "")}.");
+    var replayRules = WindowClassifier.Load(Option("--rules") ?? paths.WindowRules, Console.Error.WriteLine);
+    int count, changed;
+    if (args.Contains("--in-simulator"))
+    {
+        var steps = SimReplay.Run(records, replayRules, flags);
+        foreach (var step in steps) Console.WriteLine(step);
+        (count, changed) = (steps.Count, steps.Count(s => !s.Same));
+    }
+    else
+    {
+        var steps = FocusReplay.Run(records, replayRules, flags);
+        foreach (var step in steps) Console.WriteLine(step);
+        (count, changed) = (steps.Count, steps.Count(s => !s.Same));
+    }
+    Console.WriteLine($"{count} foreground changes, {changed} decided differently now{(unreadable > 0 ? $", {unreadable} unreadable lines skipped" : "")}.");
     return changed == 0 ? 0 : 5;
 }
 

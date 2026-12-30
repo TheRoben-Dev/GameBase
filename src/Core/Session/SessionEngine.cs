@@ -283,7 +283,8 @@ public sealed class SessionEngine : IDisposable
         var cancel = new CancellationTokenSource();
         // Task.Run keeps a slow or throwing store away from the session thread.
         var task = Task.Run(() => launch(cancel.Token), cancel.Token);
-        _ = task.ContinueWith(_ => WorkAvailable?.Invoke(), TaskScheduler.Default);
+        // The store's answer is looked at in the very next step, not at the next poll.
+        _ = task.ContinueWith(_ => Post(() => _nextPoll = Now), TaskScheduler.Default);
         _launch = new(game, task, cancel, new(_flags, Now)) { StartedAt = Now };
         _nextPoll = Now;
     });

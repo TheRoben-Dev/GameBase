@@ -101,11 +101,16 @@ A recorded timeline can be run through the current rules and settings again, on 
 ```sh
 GameMode.Host --replay focus-abc123.jsonl
 GameMode.Host --replay focus-abc123.jsonl --rules my-window-rules.json
+
+GameMode.Host --replay focus-abc123.jsonl --in-simulator
 ```
 
-Each line that would be decided differently now is marked with `!`, and the exit code is 5 when there is one. This is how a rule change is checked against a session that really happened, without a Windows PC.
+Each line that would be decided differently now is marked with `!`, and the exit code is 5 when there is one. This is how a change is checked against a session that really happened, without a Windows PC.
 
-Timelines under `tests/Timelines` are regression tests. The simulator's scripted sessions must still produce exactly the stored timelines, and every stored timeline must replay to the same decisions. A timeline from a real PC goes into `tests/Timelines/recorded` and is replayed from then on.
+- Without `--in-simulator` only the rules and the refocus limit are run again. That is fast and answers "what would this rule change have done".
+- With `--in-simulator` the session is played back in a simulated Windows: the same windows come to the front at the same times, and the whole session engine reacts, including game detection, adoption and the quick menu.
+
+Timelines under `tests/Timelines` are regression tests. The simulator's scripted sessions must still produce exactly the stored timelines, and every stored timeline must replay to the same decisions both ways. A timeline from a real PC goes into `tests/Timelines/recorded` and is replayed from then on.
 
 ## Known limits
 
