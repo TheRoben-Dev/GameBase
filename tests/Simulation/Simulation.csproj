@@ -8,6 +8,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/Host/Host.csproj" SetTargetFramework="TargetFramework=net10.0" />
     <ProjectReference Include="../../src/Protocol/Protocol.csproj" /><ProjectReference Include="../../src/Platform.Sim/Platform.Sim.csproj" />
+    <ProjectReference Include="../../src/Stores/Steam/Stores.Steam.csproj" />
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
   </ItemGroup>

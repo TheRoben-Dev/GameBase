@@ -68,11 +68,23 @@ public sealed class FeatureFlags
     public static readonly FlagDefinition UpdateSource = new("update.source", "",
         "Where new versions come from: the address of a GitHub repository, or a folder. Empty means the place this build was made for.");
 
+    public static readonly FlagDefinition SteamLinkMethod = new("steam.linkMethod", "auto",
+        "How steam:// addresses reach Steam: 'exe' starts steam.exe with the address, 'shell' asks Windows for the program registered for steam://, 'auto' tries exe, then shell.", "auto", "exe", "shell");
+    public static readonly FlagDefinition SteamStartSilently = new("steam.startSilently", "on",
+        "Start the Steam client without its window when a session begins and Steam is installed but not running.", "on", "off");
+    public static readonly FlagDefinition SteamHiddenApps = new("steam.hiddenApps", "228980",
+        "App ids that are installed through Steam but are not games, such as shared redistributables. Comma-separated.");
+    public static readonly FlagDefinition SteamArtDownload = new("steam.artDownload", "on",
+        "Fetch cover and background pictures from Steam's public image servers when Steam's own files don't have them.", "on", "off");
+    public static readonly FlagDefinition SteamCallsPerDay = new("steam.callsPerDay", "10000",
+        "Upper limit of Steam Web API calls per day with the user's key. Steam's terms allow 100,000.");
+
     public static IReadOnlyList<FlagDefinition> All { get; } =
         [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
          TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode,
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
-         SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, UpdateCheck, UpdateSource];
+         SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, UpdateCheck, UpdateSource,
+         SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay];
 
     private readonly Dictionary<string, string> _values;
 

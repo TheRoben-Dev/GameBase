@@ -21,6 +21,79 @@ public sealed class SteamRuntime : ISteamRuntime
             return key?.GetValue("RunningAppID") is int id ? unchecked((uint)id) : null;
         }
     }
+
+    /// <summary>
+    /// The client writes its folder to HKCU\Software\Valve\Steam ("SteamPath", with forward slashes) each time
+    /// it starts. The installer's own entry under HKLM is the fallback for a client that never ran for this user.
+    /// </summary>
+    public string? InstallFolder
+    {
+        get
+        {
+            foreach (var (hive, path, name) in new[]
+            {
+                (Registry.CurrentUser, @"Software\Valve\Steam", "SteamPath"),
+                (Registry.LocalMachine, @"SOFTWARE\WOW6432Node\Valve\Steam", "InstallPath"),
+                (Registry.LocalMachine, @"SOFTWARE\Valve\Steam", "InstallPath"),
+            })
+            {
+                try
+                {
+                    using var key = hive.OpenSubKey(path);
+                    if (key?.GetValue(name) is not string folder || string.IsNullOrWhiteSpace(folder)) continue;
+                    folder = Path.GetFullPath(folder.Replace('/', '\\'));
+                    if (File.Exists(Path.Combine(folder, "steam.exe"))) return folder;
+                }
+                catch (Exception e) when (e is System.Security.SecurityException or UnauthorizedAccessException or IOException or ArgumentException or NotSupportedException) { }
+            }
+            return null;
+        }
+    }
+
+    /// <summary>The client keeps its process id under ActiveProcess while it runs, and leaves the old one there after a crash.</summary>
+    public bool ClientRunning
+    {
+        get
+        {
+            try
+            {
+                using var key = Registry.CurrentUser.OpenSubKey(@"Software\Valve\Steam\ActiveProcess");
+                if (key?.GetValue("pid") is not int pid || pid <= 0) return false;
+                using var process = Process.GetProcessById(pid);
+                return !process.HasExited && process.ProcessName.StartsWith("steam", StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception or System.Security.SecurityException) { return false; }
+        }
+    }
+
+    public bool StartSilently() => Start("-silent");
+
+    public bool Open(string address, bool throughShell)
+    {
+        if (!SteamLinks.IsValid(address)) return false;
+        if (!throughShell) return Start(address);
+        try
+        {
+            // Windows starts whatever is registered for steam://, which is the client: "steam.exe" -- "%1".
+            using var process = Process.Start(new ProcessStartInfo(address) { UseShellExecute = true });
+            return true;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException) { return false; }
+    }
+
+    // A second steam.exe hands its arguments to the running client and ends; with no client running it becomes the client.
+    private bool Start(string argument)
+    {
+        if (InstallFolder is not { } folder) return false;
+        try
+        {
+            var start = new ProcessStartInfo(Path.Combine(folder, "steam.exe")) { UseShellExecute = false, WorkingDirectory = folder };
+            start.ArgumentList.Add(argument);
+            using var process = Process.Start(start);
+            return process is not null;
+        }
+        catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException) { return false; }
+    }
 }
 
 public sealed class PowerController : IPowerController

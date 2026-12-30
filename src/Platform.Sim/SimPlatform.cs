@@ -64,6 +64,24 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     }
 
     public uint? RunningAppId => world.RunningAppId;
+    public string? InstallFolder => world.SteamFolder;
+    public bool ClientRunning => world.SteamClientRunning;
+
+    public bool StartSilently()
+    {
+        if (world.SteamFolder is null || !world.SteamExeWorks) return false;
+        world.SteamClientRunning = true;
+        world.AskSteam("-silent");
+        return true;
+    }
+
+    public bool Open(string address, bool throughShell)
+    {
+        if (!SteamLinks.IsValid(address) || world.SteamFolder is null || (!throughShell && !world.SteamExeWorks)) return false;
+        world.SteamClientRunning = true;
+        world.AskSteam(address);
+        return true;
+    }
 
     public ShellState State => world.ShellRunning ? ShellState.Running : ShellState.NotRunning;
 

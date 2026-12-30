@@ -78,6 +78,48 @@ public interface ISteamRuntime
 {
     /// <summary>Zero when Steam reports no running game, null when the value can't be read.</summary>
     uint? RunningAppId { get; }
+    /// <summary>The Steam client's folder, or null when Steam is not installed for this user.</summary>
+    string? InstallFolder { get; }
+    /// <summary>True while a Steam client is running in this user's session.</summary>
+    bool ClientRunning { get; }
+    /// <summary>Starts the client without showing its window. False when Steam is not installed or did not start.</summary>
+    bool StartSilently();
+    /// <summary>
+    /// Hands one of Steam's own steam:// addresses to the client. Only addresses that <see cref="SteamLinks.IsValid"/>
+    /// accepts are passed on. <paramref name="throughShell"/> asks Windows to find the program registered for
+    /// steam:// instead of starting the client found in <see cref="InstallFolder"/> with the address.
+    /// </summary>
+    bool Open(string address, bool throughShell);
+}
+
+public enum SteamAction { Run, Install, Uninstall, Validate, StorePage, Workshop, GameHub, Friends, Chat, Downloads }
+
+/// <summary>
+/// The addresses of Steam's browser protocol that this program uses, and nothing else.
+/// https://developer.valvesoftware.com/wiki/Steam_browser_protocol
+/// </summary>
+public static partial class SteamLinks
+{
+    public static string For(SteamAction action, ulong id = 0) => action switch
+    {
+        SteamAction.Run => $"steam://rungameid/{id}",
+        SteamAction.Install => $"steam://install/{id}",
+        SteamAction.Uninstall => $"steam://uninstall/{id}",
+        SteamAction.Validate => $"steam://validate/{id}",
+        SteamAction.StorePage => $"steam://store/{id}",
+        SteamAction.Workshop => $"steam://url/SteamWorkshopPage/{id}",
+        SteamAction.GameHub => $"steam://url/GameHub/{id}",
+        SteamAction.Friends => "steam://open/friends",
+        SteamAction.Chat => $"steam://friends/message/{id}",
+        SteamAction.Downloads => "steam://open/downloads",
+        _ => throw new ArgumentOutOfRangeException(nameof(action)),
+    };
+
+    /// <summary>True for exactly the shapes <see cref="For"/> produces. Nothing else is ever handed to a program.</summary>
+    public static bool IsValid(string address) => Shape().IsMatch(address);
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"\Asteam://(?:(?:rungameid|install|uninstall|validate|store|friends/message|url/SteamWorkshopPage|url/GameHub)/[0-9]{1,20}|open/friends|open/downloads)\z")]
+    private static partial System.Text.RegularExpressions.Regex Shape();
 }
 
 public enum ShellState { Running, NotRunning }

@@ -32,6 +32,15 @@ public sealed class SimWorld(TimeProvider time)
     public TimeProvider Time => time;
     public WindowHandle Foreground { get; private set; }
     public uint RunningAppId { get; set; }
+    /// <summary>Where the simulated Steam client is installed; null for a PC without Steam.</summary>
+    public string? SteamFolder { get; set; }
+    public bool SteamClientRunning { get; set; }
+    /// <summary>Every steam:// address and start option the simulated client received, in order.</summary>
+    public List<string> SteamReceived { get; } = [];
+    /// <summary>Set to false to make the client's own program refuse, as if steam.exe were missing or blocked.</summary>
+    public bool SteamExeWorks { get; set; } = true;
+    public event Action<string>? SteamAsked;
+    internal void AskSteam(string what) { SteamReceived.Add(what); SteamAsked?.Invoke(what); }
     public bool Online { get; set; } = true;
     public bool ShellRunning { get; set; } = true;
     public bool TaskbarVisible { get; set; } = true;
