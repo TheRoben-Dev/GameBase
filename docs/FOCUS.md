@@ -101,7 +101,6 @@ A recorded timeline can be run through the current rules and settings again, on 
 ```sh
 GameMode.Host --replay focus-abc123.jsonl
 GameMode.Host --replay focus-abc123.jsonl --rules my-window-rules.json
-
 GameMode.Host --replay focus-abc123.jsonl --in-simulator
 ```
 
