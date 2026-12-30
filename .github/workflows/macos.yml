@@ -1,0 +1,62 @@
+name: macOS
+# The portable code and the demo package on a real Mac. Kept apart from CI: GitHub's macOS runners are often not
+# to be had for a quarter of an hour or more, and neither the other checks nor a Windows release should wait for
+# them. It starts when CI is done, because the demo job runs the very package that CI built.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: macos-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: true
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  TESTINGPLATFORM_TELEMETRY_OPTOUT: true
+jobs:
+  portable:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - run: dotnet build GameBase.slnx
+      - run: dotnet test --project tests/Unit --no-build
+      - run: dotnet test --project tests/Simulation --no-build
+
+  # Runs the macOS demo package for real on Apple Silicon.
+  demo:
+    if: github.event.workflow_run.conclusion == 'success'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: packages
+          path: packages
+          run-id: ${{ github.event.workflow_run.id }}
+          github-token: ${{ github.token }}
+      - name: Run the packaged macOS demo through its scripted tour
+        run: |
+          mkdir try && cd try && unzip -q ../packages/demo/*-macos-arm64-*.zip
+          demo=$(echo "$PWD"/*-demo)
+          codesign -dv "$demo"/ui/*.app 2>&1 | head -5 || true
+          code=0
+          "$demo/run-demo.sh" --ui-arg --fixed-fps --ui-arg 60 --ui-arg -- --ui-arg --script --ui-arg tour \
+            --ui-arg --shots --ui-arg "$PWD/shots" > run.txt 2>&1 || code=$?
+          grep -E "leaving|slow frame|gave up|ERROR:|could not show|shot " run.txt || true
+          test "$code" = 0 || { echo "The demo ended with code $code"; tail -40 run.txt; tail -20 ~/Library/Application\ Support/*/logs/*host*.jsonl; exit 1; }
+          echo "$(ls shots | wc -l) screenshots"
+          test "$(ls shots | wc -l)" -ge 15
+      - uses: actions/upload-artifact@v7
+        if: success() || failure()
+        with:
+          name: screenshots-macos
+          path: try/shots/
+          retention-days: 14
+          if-no-files-found: ignore

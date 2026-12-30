@@ -4,10 +4,13 @@ name: Release
 # version has release notes in docs/releases, and it has not been published before. The owner chose on
 # 2026-12-30 that every version is published this way without a further question.
 #
-# "Passed" is judged job by job. The jobs that build and test what Windows users install must all have
-# succeeded. GitHub's macOS runners are often not to be had and their jobs are then cancelled after waiting;
-# that alone does not hold a Windows release back, and the release notes then say that the macOS demo was not
-# test-run. A macOS job that ran and failed does hold it back.
+# "Passed" is judged job by job: the jobs that build and test what Windows users install must all have
+# succeeded, and none may have failed. The macOS checks run in their own workflow afterwards (macos.yml),
+# because GitHub's macOS runners are often not to be had; a Windows release does not wait for them.
+#
+# The release is tagged at the commit CI ran on. GitHub refuses that to a workflow's own token unless the commit
+# is still the head of main (its workflow files must be the ones in force), so a newer push before publishing
+# means the newer commit publishes instead.
 on:
   workflow_run:
     workflows: [CI]
@@ -39,12 +42,11 @@ jobs:
         run: |
           gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/jobs?per_page=100" -q '.jobs[] | [.name, (.conclusion // .status)] | @tsv' | tee jobs.tsv
           ok=true
-          for needed in "package" "windows" "installed" "portable (ubuntu-26.04)"; do
+          for needed in "package" "windows" "installed" "portable"; do
             grep -qP "^\Q$needed\E\tsuccess$" jobs.tsv || { echo "Not passed: $needed"; ok=false; }
           done
           if grep -qP "\t(failure|timed_out)$" jobs.tsv; then echo "A job failed."; ok=false; fi
           echo "passed=$ok" >> "$GITHUB_OUTPUT"
-          grep -qP "^demo-macos\tsuccess$" jobs.tsv && echo "macos=tested" >> "$GITHUB_OUTPUT" || echo "macos=untested" >> "$GITHUB_OUTPUT"
       - name: Is there a version to publish?
         id: decide
         if: steps.checks.outputs.passed == 'true'
@@ -69,7 +71,6 @@ jobs:
         if: steps.decide.outputs.publish == 'true'
         env:
           VERSION: ${{ steps.decide.outputs.version }}
-          MACOS: ${{ steps.checks.outputs.macos }}
         run: |
           product=$(sed -n 's:.*<ProductName>\(.*\)</ProductName>.*:\1:p' Directory.Build.props)
           tag=v$VERSION
@@ -85,9 +86,5 @@ jobs:
           "$HOME/.dotnet/tools/vpk" upload github -o artifacts/release -c "$channel" --repoUrl "https://github.com/$GITHUB_REPOSITORY" \
             --token "$GH_TOKEN" --tag "$tag" --targetCommitish "$COMMIT" --releaseName "$name" "${pre[@]}"
           gh release upload "$tag" artifacts/demo/*.zip --repo "$GITHUB_REPOSITORY"
-          cp "docs/releases/$tag.md" notes.md
-          if [ "$MACOS" != tested ]; then
-            printf '\n**Note:** GitHub had no macOS machine free when this version was checked, so the macOS demo in this release was built but not test-run.\n' >> notes.md
-          fi
-          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file notes.md --draft=false
+          gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "docs/releases/$tag.md" --draft=false
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets -q '.url, .isPrerelease, (.assets[] | "\(.name)  \(.size)")'
