@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>$(WindowsTfm)</TargetFramework>
+    <RootNamespace>App.Tests.Windows</RootNamespace>
+    <AssemblyName>App.Tests.Windows</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Platform.Windows/Platform.Windows.csproj" />
+    <!-- Built next to the tests, but not referenced as libraries. -->
+    <ProjectReference Include="../DummyApps/*/*.csproj" ReferenceOutputAssembly="false" />
+    <PackageReference Include="xunit.v3" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="DummyApps" Value="$(MSBuildThisFileDirectory)../DummyApps" />
+    <AssemblyMetadata Include="Configuration" Value="$(Configuration)" />
+    <AssemblyMetadata Include="Tfm" Value="$(TargetFramework)" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,37 @@
+name: CI
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+  TESTINGPLATFORM_TELEMETRY_OPTOUT: true
+jobs:
+  portable:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-26.04, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: dotnet build GameBase.slnx
+      - run: dotnet test --project tests/Unit --no-build
+      - run: dotnet test --project tests/Simulation --no-build
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - run: dotnet build GameBase.slnx
+      - run: dotnet test --project tests/Unit --no-build
+      - run: dotnet test --project tests/Simulation --no-build
+      - name: Windows integration tests
+        run: dotnet test --project tests/Windows.Integration --no-build --output Detailed

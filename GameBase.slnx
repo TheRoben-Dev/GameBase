@@ -1,0 +1,20 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Core/Core.csproj" />
+    <Project Path="src/Host/Host.csproj" />
+    <Project Path="src/Platform.Sim/Platform.Sim.csproj" />
+    <Project Path="src/Platform.Windows/Platform.Windows.csproj" />
+    <Project Path="src/Protocol/Protocol.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Simulation/Simulation.csproj" />
+    <Project Path="tests/Unit/Unit.csproj" />
+    <Project Path="tests/Windows.Integration/Windows.Integration.csproj" />
+  </Folder>
+  <Folder Name="/tests/DummyApps/">
+    <Project Path="tests/DummyApps/CrashingApp/CrashingApp.csproj" />
+    <Project Path="tests/DummyApps/FakeGame/FakeGame.csproj" />
+    <Project Path="tests/DummyApps/FakeLauncher/FakeLauncher.csproj" />
+    <Project Path="tests/DummyApps/FocusThief/FocusThief.csproj" />
+  </Folder>
+</Solution>

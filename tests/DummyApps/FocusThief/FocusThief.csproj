@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(WindowsTfm)</TargetFramework>
+    <UseWindowsForms>true</UseWindowsForms>
+    <RootNamespace>App.DummyApps</RootNamespace>
+  </PropertyGroup>
+</Project>

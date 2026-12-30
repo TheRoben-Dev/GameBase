@@ -1,0 +1,76 @@
+using App.Core.Config;
+using App.Core.Diagnostics;
+using App.Core.Focus;
+using App.Core.Platform;
+using App.Core.Session;
+using App.Platform.Sim;
+
+namespace App.Tests.Simulation;
+
+public sealed class ManualTime : TimeProvider
+{
+    private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    public override DateTimeOffset GetUtcNow() => _now;
+    public override long GetTimestamp() => _now.Ticks;
+    public override long TimestampFrequency => TimeSpan.TicksPerSecond;
+    public void Advance(double ms) => _now = _now.AddMilliseconds(ms);
+}
+
+/// <summary>The real engine over a simulated Windows, on manual time.</summary>
+public sealed class SimRig : IDisposable
+{
+    public ManualTime Time { get; } = new();
+    public SimWorld World { get; }
+    public SimStore Store { get; }
+    public SessionEngine Engine { get; }
+    public WindowHandle Ui { get; }
+    public List<SessionView> History { get; } = [];
+    /// <summary>Longest time without our UI, the game or a required dialog in front, while in a session.</summary>
+    public double WorstStolenMs { get; private set; }
+
+    public SimRig(Dictionary<string, string>? flags = null)
+    {
+        World = new(Time);
+        Store = new(World);
+        Engine = new(SimPlatform.Create(World), new(flags), new(WindowClassifier.BuiltInRules()), Time, NullLog.Instance);
+        Engine.Changed += History.Add;
+        var ui = World.StartProcess("ui");
+        Ui = World.OpenWindow(ui.Pid, "UI").Handle;
+        Engine.SetUiWindow(Ui, ui.Pid);
+        Engine.Enter();
+        Run(100);
+    }
+
+    public SessionView View => Engine.View;
+    public string FrontProcess => World.Processes.FirstOrDefault(p => World.Windows.Any(w => w.Handle == World.Foreground && w.Pid == p.Pid))?.Name ?? "none";
+
+    public void Launch(string scenario)
+    {
+        Store.ForcedScenario = scenario;
+        var game = SimStore.Library[0];
+        // Completed synchronously on manual time, so that the test does not depend on the thread pool.
+        var session = Store.LaunchAsync(game, default).Result;
+        var ready = new ManualResetEventSlim();
+        Engine.WorkAvailable += ready.Set;
+        Engine.StartGame(game, _ => Task.FromResult(session));
+        ready.Reset();
+        Engine.Step();
+        ready.Wait(TimeSpan.FromSeconds(10));
+        Engine.WorkAvailable -= ready.Set;
+    }
+
+    public void Run(double ms)
+    {
+        double stolen = 0;
+        for (double t = 0; t < ms; t += 50)
+        {
+            Time.Advance(50);
+            World.Step();
+            Engine.Step();
+            stolen = FrontProcess is "ui" or "5000" or "steam" ? 0 : stolen + 50;
+            WorstStolenMs = Math.Max(WorstStolenMs, stolen);
+        }
+    }
+
+    public void Dispose() => Engine.Dispose();
+}

@@ -1,0 +1,151 @@
+using App.Core.Platform;
+
+namespace App.Platform.Sim;
+
+public sealed class SimWindow
+{
+    public required WindowHandle Handle { get; init; }
+    public required int Pid { get; init; }
+    public required string ClassName { get; init; }
+    public required string Title { get; init; }
+    public int Width { get; init; } = 1920;
+    public int Height { get; init; } = 1080;
+    /// <summary>How often this window takes focus back after losing it.</summary>
+    public int StealsLeft { get; set; }
+}
+
+/// <summary>
+/// A small deterministic stand-in for Windows: processes, a z-ordered window list, foreground, Steam's running game,
+/// the shell and the network. Time comes from a TimeProvider, so tests can run hours in milliseconds.
+/// </summary>
+public sealed class SimWorld(TimeProvider time)
+{
+    private readonly Lock _gate = new();
+    private readonly List<(DateTimeOffset Due, long Order, Action Run)> _schedule = [];
+    private readonly Dictionary<int, ProcessInfo> _processes = [];
+    private readonly List<SimWindow> _windows = []; // front to back
+    // Far above real PIDs, so a simulated process can never be mistaken for our own.
+    private int _nextPid = 10_000_000;
+    private long _nextHandle = 0x1000, _order;
+
+    public TimeProvider Time => time;
+    public WindowHandle Foreground { get; private set; }
+    public uint RunningAppId { get; set; }
+    public bool Online { get; set; } = true;
+    public bool ShellRunning { get; set; } = true;
+    public bool TaskbarVisible { get; set; } = true;
+    public event Action<WindowEvent>? WindowChanged;
+
+    public IReadOnlyList<ProcessInfo> Processes { get { lock (_gate) return [.. _processes.Values]; } }
+    public IReadOnlyList<SimWindow> Windows { get { lock (_gate) return [.. _windows]; } }
+
+    public void After(double ms, Action run)
+    {
+        lock (_gate) _schedule.Add((time.GetUtcNow().AddMilliseconds(ms), _order++, run));
+    }
+
+    /// <summary>Runs all scheduled actions that are due, in order.</summary>
+    public void Step()
+    {
+        while (true)
+        {
+            (DateTimeOffset, long, Action Run) next;
+            lock (_gate)
+            {
+                var due = _schedule.Where(s => s.Due <= time.GetUtcNow()).OrderBy(s => s.Due).ThenBy(s => s.Order).ToList();
+                if (due.Count == 0) return;
+                next = due[0];
+                _schedule.Remove(due[0]);
+            }
+            next.Run();
+        }
+    }
+
+    public ProcessInfo StartProcess(string name, string? path = null, int parent = 0, string? job = null)
+    {
+        lock (_gate)
+        {
+            // Children inherit the job, as on Windows.
+            if (_processes.TryGetValue(parent, out var p)) job ??= p.JobId;
+            var info = new ProcessInfo(new(_nextPid++, time.GetUtcNow().Ticks), parent, name, path, job);
+            return _processes[info.Pid] = info;
+        }
+    }
+
+    public void EndProcess(int pid)
+    {
+        List<SimWindow> windows;
+        lock (_gate)
+        {
+            if (!_processes.Remove(pid)) return;
+            windows = [.. _windows.Where(w => w.Pid == pid)];
+        }
+        foreach (var w in windows) CloseWindow(w.Handle);
+    }
+
+    public SimWindow OpenWindow(int pid, string title, string className = "SimWindow", bool activate = true, int steals = 0, int width = 1920, int height = 1080)
+    {
+        SimWindow window;
+        lock (_gate)
+        {
+            window = new() { Handle = new(_nextHandle++), Pid = pid, ClassName = className, Title = title, StealsLeft = steals, Width = width, Height = height };
+            _windows.Add(window);
+        }
+        Raise(WindowEventKind.Shown, window.Handle);
+        if (activate) Activate(window.Handle);
+        return window;
+    }
+
+    public void CloseWindow(WindowHandle handle)
+    {
+        WindowHandle next = default;
+        lock (_gate)
+        {
+            if (_windows.RemoveAll(w => w.Handle == handle) == 0) return;
+            if (Foreground == handle)
+            {
+                // Windows gives focus to the next window in the z-order.
+                next = _windows.Count > 0 ? _windows[0].Handle : WindowHandle.None;
+                Foreground = next;
+            }
+        }
+        Raise(WindowEventKind.Destroyed, handle);
+        if (!next.IsNone) Raise(WindowEventKind.Foreground, next);
+    }
+
+    public bool Activate(WindowHandle handle)
+    {
+        SimWindow? loser;
+        lock (_gate)
+        {
+            var window = _windows.Find(w => w.Handle == handle);
+            if (window is null) return false;
+            if (Foreground == handle) return true;
+            loser = _windows.Find(w => w.Handle == Foreground);
+            _windows.Remove(window);
+            _windows.Insert(0, window);
+            Foreground = handle;
+        }
+        Raise(WindowEventKind.Foreground, handle);
+        if (loser is { StealsLeft: > 0 })
+        {
+            loser.StealsLeft--;
+            After(100, () => Activate(loser.Handle));
+        }
+        return true;
+    }
+
+    public bool SendBehind(WindowHandle handle)
+    {
+        lock (_gate)
+        {
+            var window = _windows.Find(w => w.Handle == handle);
+            if (window is null) return false;
+            _windows.Remove(window);
+            _windows.Add(window);
+            return true;
+        }
+    }
+
+    private void Raise(WindowEventKind kind, WindowHandle handle) => WindowChanged?.Invoke(new(kind, handle, time.GetUtcNow()));
+}

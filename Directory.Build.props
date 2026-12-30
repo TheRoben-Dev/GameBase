@@ -1,0 +1,17 @@
+<Project>
+  <PropertyGroup>
+    <!-- The product name lives here and nowhere else. Executables, data folders, pipe names and UI text derive from it. -->
+    <ProductName>GameMode</ProductName>
+    <Product>$(ProductName)</Product>
+    <Version>0.1.0</Version>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <!-- Lets macOS and Linux compile (not run) the Windows projects. -->
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <WindowsTfm>net10.0-windows10.0.22621.0</WindowsTfm>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+  </PropertyGroup>
+</Project>

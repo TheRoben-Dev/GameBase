@@ -1,0 +1,125 @@
+namespace App.Core.Platform;
+
+// Every OS call goes through these interfaces. Platform.Windows holds the real implementations,
+// Platform.Sim the simulated ones. Nothing in Core may call the OS directly.
+
+public readonly record struct WindowHandle(long Value)
+{
+    public static readonly WindowHandle None = new(0);
+    public bool IsNone => Value == 0;
+    public override string ToString() => $"0x{Value:X}";
+}
+
+/// <summary>PIDs are reused, so a process is identified by PID and start time together.</summary>
+public readonly record struct ProcessKey(int Pid, long StartedTicks);
+
+public sealed record ProcessInfo(ProcessKey Key, int ParentPid, string Name, string? Path, string? JobId = null)
+{
+    public int Pid => Key.Pid;
+}
+
+public sealed record WindowInfo(
+    WindowHandle Handle, int Pid, string ProcessName, string ClassName, string Title,
+    bool Visible, bool IsToolWindow = false, bool CoversMonitor = false, int Width = 0, int Height = 0)
+{
+    /// <summary>Excludes the invisible and tiny helper windows that most games and launchers create.</summary>
+    public bool IsRealWindow => Visible && !IsToolWindow && Width >= 200 && Height >= 150;
+}
+
+public enum WindowEventKind { Foreground, Shown, Destroyed }
+
+public readonly record struct WindowEvent(WindowEventKind Kind, WindowHandle Handle, DateTimeOffset At);
+
+/// <param name="Method">The method that worked, or null when all of them failed.</param>
+public sealed record FocusAttempt(bool Success, string? Method, IReadOnlyList<string> Tried);
+
+/// <summary>Observes windows from outside their processes and changes which one has focus. Never injects.</summary>
+public interface IForegroundGuard
+{
+    /// <summary>Raised on an arbitrary thread. Handlers must only enqueue.</summary>
+    event Action<WindowEvent>? WindowChanged;
+    void Start();
+    void Stop();
+    WindowHandle Foreground { get; }
+    WindowInfo? Describe(WindowHandle handle);
+    IReadOnlyList<WindowInfo> EnumerateWindows();
+    FocusAttempt TakeFocus(WindowHandle handle, IReadOnlyList<string> methods);
+    /// <summary>Puts a window at the bottom of the z-order without activating, hiding or closing it.</summary>
+    bool SendBehind(WindowHandle handle);
+}
+
+public sealed record ProcessLaunch(string FileName, IReadOnlyList<string> Arguments, string? WorkingDirectory = null);
+
+public interface IProcessTracker
+{
+    IReadOnlyList<ProcessInfo> Snapshot();
+    /// <summary>Starts a process inside a new job, so that every descendant can be followed.</summary>
+    (ProcessKey Root, string JobId) StartTracked(ProcessLaunch launch);
+    /// <summary>Opens a URI or file with its registered handler.</summary>
+    void OpenUri(string uri);
+    /// <summary>Asks the windows of these processes to close, as if the user had closed them.</summary>
+    void RequestClose(IReadOnlyCollection<ProcessKey> processes);
+    /// <summary>Ends processes. Only used after the user confirmed a forced close.</summary>
+    void Terminate(IReadOnlyCollection<ProcessKey> processes);
+}
+
+/// <summary>Steam's own view of the running game (HKCU\Software\Valve\Steam\RunningAppID).</summary>
+public interface ISteamRuntime
+{
+    /// <summary>Zero when Steam reports no running game, null when the value can't be read.</summary>
+    uint? RunningAppId { get; }
+}
+
+public enum ShellState { Running, NotRunning }
+
+public sealed record ShellCloseResult(bool Closed, string Method, string? Error = null);
+
+public interface IShellController
+{
+    ShellState State { get; }
+    ShellCloseResult Close(string method);
+    /// <summary>Starts the shell if it isn't running and shows the taskbar. Safe to call repeatedly.</summary>
+    bool Restore();
+    void SetTaskbarVisible(bool visible);
+}
+
+public sealed record DisplayState(string Device, int Width, int Height, int RefreshHz, bool? Hdr);
+
+public interface IDisplayController
+{
+    IReadOnlyList<DisplayState> Capture();
+    bool Apply(DisplayState state);
+}
+
+public enum PowerAction { Sleep, Restart, ShutDown }
+
+public interface IPowerController
+{
+    Guid? ActivePlan { get; }
+    bool SetActivePlan(Guid plan);
+    void Perform(PowerAction action);
+}
+
+public interface ISecretStore
+{
+    void Set(string name, string secret);
+    string? Get(string name);
+    void Delete(string name);
+}
+
+public interface INetworkStatus
+{
+    bool IsOnline { get; }
+}
+
+/// <summary>Everything the session engine needs from the operating system.</summary>
+public sealed record PlatformServices(
+    string Name,
+    IForegroundGuard Foreground,
+    IProcessTracker Processes,
+    ISteamRuntime Steam,
+    IShellController Shell,
+    IDisplayController Display,
+    IPowerController Power,
+    ISecretStore Secrets,
+    INetworkStatus Network);

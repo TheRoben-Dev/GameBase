@@ -1,0 +1,84 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace App.Core.Config;
+
+public sealed record FlagDefinition(string Name, string Default, string Description, params string[] Allowed);
+
+/// <summary>
+/// Every risky or uncertain behavior is switchable here without rebuilding.
+/// Values are strings in config.json under "flags"; invalid values fall back to the default.
+/// </summary>
+public sealed class FeatureFlags
+{
+    public static readonly FlagDefinition ExitDetection = new("focus.exitDetection", "auto",
+        "How a game's end is detected. auto combines processes and Steam's RunningAppID.", "auto", "process", "steam");
+    public static readonly FlagDefinition ExitGraceMs = new("focus.exitGraceMs", "2000",
+        "Wait after the last game process ends, because some games restart themselves.");
+    public static readonly FlagDefinition SteamStaleMs = new("focus.steamStaleMs", "10000",
+        "Stop trusting RunningAppID this long after the last matching process ended.");
+    public static readonly FlagDefinition LaunchTimeoutMs = new("launch.timeoutMs", "45000",
+        "Time without a game window before the user is offered choices.");
+    public static readonly FlagDefinition RefocusLimit = new("focus.refocusLimit", "4",
+        "Refocus attempts per window inside the refocus period before giving up and asking the user.");
+    public static readonly FlagDefinition RefocusPeriodMs = new("focus.refocusPeriodMs", "5000",
+        "Rolling period for focus.refocusLimit.");
+    public static readonly FlagDefinition TakeMethods = new("focus.takeMethods", "direct,uiaccess,input,attach",
+        "Ordered list of ways to take focus. Remove an entry to disable it.");
+    public static readonly FlagDefinition GuardEnabled = new("focus.guard", "on",
+        "Correct focus steals during a session.", "on", "off");
+    public static readonly FlagDefinition BlockKeys = new("input.blockKeys", "on",
+        "Block the Windows key and Alt+Tab during a session.", "on", "off");
+    public static readonly FlagDefinition ExplorerClose = new("explorer.closeMethod", "auto",
+        "auto tries Restart Manager, then taskkill. hide only hides the taskbar.", "auto", "restart-manager", "taskkill", "hide");
+
+    public static IReadOnlyList<FlagDefinition> All { get; } =
+        [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
+         TakeMethods, GuardEnabled, BlockKeys, ExplorerClose];
+
+    private readonly Dictionary<string, string> _values;
+
+    public FeatureFlags(IReadOnlyDictionary<string, string>? values = null) =>
+        _values = values is null ? [] : new(values, StringComparer.OrdinalIgnoreCase);
+
+    public string Get(FlagDefinition flag)
+    {
+        if (!_values.TryGetValue(flag.Name, out var value)) return flag.Default;
+        return flag.Allowed.Length > 0 && !flag.Allowed.Contains(value) ? flag.Default : value;
+    }
+
+    public bool IsOn(FlagDefinition flag) => Get(flag) == "on";
+
+    public int GetInt(FlagDefinition flag) =>
+        int.TryParse(Get(flag), out var parsed) && parsed >= 0 ? parsed : int.Parse(flag.Default);
+
+    public TimeSpan GetMs(FlagDefinition flag) => TimeSpan.FromMilliseconds(GetInt(flag));
+
+    public string[] GetList(FlagDefinition flag) =>
+        Get(flag).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Reads flags from config.json. A missing or damaged file yields defaults, never an exception.</summary>
+    public static FeatureFlags Load(string path, Action<string>? warn = null)
+    {
+        try
+        {
+            if (!File.Exists(path)) return new();
+            var options = new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
+            var flags = (JsonNode.Parse(File.ReadAllText(path), documentOptions: options) as JsonObject)?["flags"] as JsonObject;
+            var values = new Dictionary<string, string>();
+            foreach (var (name, node) in flags ?? [])
+            {
+                if (!All.Any(f => f.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
+                    warn?.Invoke($"Unknown flag '{name}' ignored");
+                else if (node is JsonValue)
+                    values[name] = node.ToString();
+            }
+            return new(values);
+        }
+        catch (Exception e) when (e is JsonException or IOException or UnauthorizedAccessException)
+        {
+            warn?.Invoke($"Config could not be read, using defaults: {e.Message}");
+            return new();
+        }
+    }
+}

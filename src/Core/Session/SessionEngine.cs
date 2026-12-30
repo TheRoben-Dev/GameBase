@@ -1,0 +1,351 @@
+using System.Collections.Concurrent;
+using App.Core.Config;
+using App.Core.Diagnostics;
+using App.Core.Focus;
+using App.Core.Games;
+using App.Core.Platform;
+using App.Core.Stores;
+
+namespace App.Core.Session;
+
+public enum LaunchChoice { KeepWaiting, ShowWindows, Cancel }
+
+public sealed record AttentionItem(string Id, string Process, string Title, string Reason);
+
+/// <summary>What the UI needs to know about the session. Replaced as a whole whenever something changes.</summary>
+public sealed record SessionView(
+    SessionState State, string? GameId, GamePhase? Phase, bool LaunchTimedOut,
+    bool Online, IReadOnlyList<AttentionItem> Attention, string? LastError)
+{
+    public bool SameAs(SessionView o) => this with { Attention = o.Attention } == o && Attention.SequenceEqual(o.Attention);
+}
+
+/// <summary>
+/// The heart of the host. All state is owned by the thread that calls <see cref="Step"/>; every other thread only
+/// enqueues work. It uses nothing but the platform interfaces and a TimeProvider, so the simulator and the tests run
+/// exactly the code that Windows runs.
+/// </summary>
+public sealed class SessionEngine : IDisposable
+{
+    private static readonly TimeSpan LaunchPoll = TimeSpan.FromMilliseconds(200);
+    private static readonly TimeSpan GamePoll = TimeSpan.FromMilliseconds(500);
+
+    private readonly PlatformServices _os;
+    private readonly FeatureFlags _flags;
+    private readonly WindowClassifier _classifier;
+    private readonly TimeProvider _time;
+    private readonly ILog _log;
+    private readonly FocusPolicy _policy;
+    private readonly string[] _takeMethods;
+    private readonly ConcurrentQueue<Action> _commands = new();
+    private readonly ConcurrentQueue<WindowEvent> _windowEvents = new();
+    private readonly HashSet<int> _ownPids;
+    private readonly Dictionary<WindowHandle, AttentionItem> _attention = [];
+
+    private WindowHandle _uiWindow;
+    private SessionState _state = SessionState.Desktop;
+    private string? _error;
+    private Launch? _launch;
+    private DateTimeOffset _nextPoll;
+
+    private sealed class Launch(Game game, Task<LaunchSession> task, CancellationTokenSource cancel, GameLifetime lifetime)
+    {
+        public Game Game => game;
+        public Task<LaunchSession> Task => task;
+        public CancellationTokenSource Cancel => cancel;
+        public GameLifetime Lifetime => lifetime;
+        public LaunchSession? Session;
+        public GameProcessMatcher? Matcher;
+        public IReadOnlyList<ProcessInfo> Processes = [];
+        public HashSet<int> Pids = [];
+        public WindowInfo? Window;
+        public bool ShowWindows;
+    }
+
+    public SessionEngine(PlatformServices os, FeatureFlags flags, WindowClassifier classifier, TimeProvider time,
+        ILog log, FocusTimeline? timeline = null)
+    {
+        (_os, _flags, _classifier, _time, _log) = (os, flags, classifier, time, log);
+        _policy = new(flags);
+        _takeMethods = flags.GetList(FeatureFlags.TakeMethods);
+        Timeline = timeline ?? new();
+        _ownPids = [Environment.ProcessId];
+        View = Snapshot();
+        os.Foreground.WindowChanged += OnWindowChanged;
+    }
+
+    public SessionView View { get; private set; }
+    public FocusTimeline Timeline { get; }
+    /// <summary>Raised on the stepping thread.</summary>
+    public event Action<SessionView>? Changed;
+    /// <summary>Raised on any thread when there is work, so that the owner can step early instead of polling fast.</summary>
+    public event Action? WorkAvailable;
+
+    private DateTimeOffset Now => _time.GetUtcNow();
+
+    // Commands. Callable from any thread.
+
+    public void SetUiWindow(WindowHandle window, int pid) => Post(() =>
+    {
+        _ownPids.Add(pid);
+        _uiWindow = window;
+        if (_state is not SessionState.Desktop and not SessionState.InGame) Take(window, "ui-ready");
+    });
+
+    public void Enter() => Post(() =>
+    {
+        if (!Move(SessionTrigger.Enter)) return;
+        _policy.Reset();
+        _os.Foreground.Start();
+        var method = _flags.Get(FeatureFlags.ExplorerClose);
+        var result = _os.Shell.Close(method);
+        _log.Write(result.Closed ? LogLevel.Info : LogLevel.Warn, "shell.closed", ("method", result.Method), ("error", result.Error));
+        Move(SessionTrigger.Entered);
+        Take(_uiWindow, "enter");
+    });
+
+    public void Exit(string reason) => Post(() =>
+    {
+        _log.Info("session.exit", ("reason", reason));
+        Move(SessionTrigger.Exit);
+        _launch?.Cancel.Cancel();
+        _launch = null;
+        _attention.Clear();
+        _os.Foreground.Stop();
+        if (!_os.Shell.Restore()) _log.Error("shell.restore-failed");
+        Move(SessionTrigger.Exited);
+    });
+
+    public void StartGame(Game game, Func<CancellationToken, Task<LaunchSession>> launch) => Post(() =>
+    {
+        if (!Move(SessionTrigger.Launch)) return;
+        _error = null;
+        _policy.Reset();
+        var cancel = new CancellationTokenSource();
+        // Task.Run keeps a slow or throwing store away from the session thread.
+        var task = Task.Run(() => launch(cancel.Token), cancel.Token);
+        _ = task.ContinueWith(_ => WorkAvailable?.Invoke(), TaskScheduler.Default);
+        _launch = new(game, task, cancel, new(_flags, Now));
+        _nextPoll = Now;
+    });
+
+    public void Choose(LaunchChoice choice) => Post(() =>
+    {
+        if (_state != SessionState.Launching || _launch is not { } launch) return;
+        _log.Info("launch.choice", ("choice", choice));
+        switch (choice)
+        {
+            case LaunchChoice.KeepWaiting:
+                launch.Lifetime.KeepWaiting(Now);
+                break;
+            case LaunchChoice.ShowWindows:
+                launch.ShowWindows = true;
+                launch.Lifetime.KeepWaiting(Now);
+                foreach (var w in _os.Foreground.EnumerateWindows().Where(w => w.IsRealWindow && !_ownPids.Contains(w.Pid)))
+                    AddAttention(w, "launch-timeout");
+                var candidate = _os.Foreground.EnumerateWindows()
+                    .FirstOrDefault(w => w.IsRealWindow && _attention.ContainsKey(w.Handle));
+                if (candidate is not null) Take(candidate.Handle, "show-windows");
+                break;
+            case LaunchChoice.Cancel:
+                launch.Cancel.Cancel();
+                if (launch.Processes.Count > 0) _os.Processes.RequestClose(Keys(launch));
+                EndGame("cancelled");
+                break;
+        }
+    });
+
+    public void OpenUi() => Post(() => { if (Move(SessionTrigger.OpenUi)) Take(_uiWindow, "open-ui"); });
+
+    public void ReturnToGame() => Post(() =>
+    {
+        if (Move(SessionTrigger.ReturnToGame) && _launch?.Window is { } window) Take(window.Handle, "return-to-game");
+    });
+
+    /// <param name="force">Ends the processes. The UI only sends this after the user confirmed it.</param>
+    public void CloseGame(bool force) => Post(() =>
+    {
+        if (_launch is not { Processes.Count: > 0 } launch) return;
+        _log.Info("game.close", ("force", force));
+        if (force) _os.Processes.Terminate(Keys(launch)); else _os.Processes.RequestClose(Keys(launch));
+    });
+
+    public void ResolveAttention(string id, bool show) => Post(() =>
+    {
+        var (handle, item) = _attention.FirstOrDefault(a => a.Value.Id == id);
+        if (item is null) return;
+        _attention.Remove(handle);
+        if (!show) return;
+        _policy.Allow(handle);
+        Take(handle, "attention");
+    });
+
+    private void Post(Action command)
+    {
+        _commands.Enqueue(command);
+        WorkAvailable?.Invoke();
+    }
+
+    private void OnWindowChanged(WindowEvent e)
+    {
+        _windowEvents.Enqueue(e);
+        WorkAvailable?.Invoke();
+    }
+
+    /// <summary>Processes everything that is due. Never blocks for long and never throws for a failing store.</summary>
+    public void Step()
+    {
+        while (_commands.TryDequeue(out var command)) command();
+        while (_windowEvents.TryDequeue(out var e)) HandleWindow(e);
+        UpdateLaunch();
+        var view = Snapshot();
+        if (view.SameAs(View)) return;
+        View = view;
+        Changed?.Invoke(view);
+    }
+
+    private void UpdateLaunch()
+    {
+        if (_launch is not { } launch || Now < _nextPoll) return;
+        _nextPoll = Now + (_state == SessionState.Launching ? LaunchPoll : GamePoll);
+
+        if (launch.Session is null)
+        {
+            if (launch.Task.IsFaulted || launch.Task.IsCanceled)
+            {
+                _error = "launch-failed";
+                _log.Error("launch.failed", ("game", launch.Game.Id), ("error", launch.Task.Exception?.GetBaseException()));
+                EndGame("launch-failed");
+                return;
+            }
+            if (launch.Task.IsCompletedSuccessfully)
+            {
+                launch.Session = launch.Task.Result;
+                launch.Matcher = new(launch.Session);
+            }
+        }
+        RefreshGame(launch);
+
+        var steam = launch.Session?.SteamAppId is { } app && _os.Steam.RunningAppId is { } running ? running == app : (bool?)null;
+        var before = launch.Lifetime.Phase;
+        var phase = launch.Lifetime.Observe(new(launch.Processes.Count > 0, launch.Window is not null, steam), Now);
+        if (phase != before)
+            _log.Info("game.phase", ("game", launch.Game.Id), ("phase", phase), ("evidence", launch.Lifetime.Evidence),
+                ("processes", string.Join(",", launch.Processes.Select(p => p.Name))));
+
+        switch (phase)
+        {
+            case GamePhase.Running when _state == SessionState.Launching:
+                foreach (var stale in _attention.Keys.Where(h => _os.Foreground.Describe(h) is null).ToList()) _attention.Remove(stale);
+                Move(SessionTrigger.GameReady);
+                Take(launch.Window!.Handle, "game-ready");
+                break;
+            case GamePhase.Running when before == GamePhase.ExitPending && _state == SessionState.InGame && launch.Window is { } back:
+                Take(back.Handle, "game-restarted");
+                break;
+            case GamePhase.ExitPending when before != GamePhase.ExitPending && _state == SessionState.InGame:
+                // Don't wait for the grace period: an empty desktop must never show.
+                Take(_uiWindow, "game-gone");
+                break;
+            case GamePhase.Exited:
+                if (launch.Lifetime.FailedToStart) _error = "game-ended-early";
+                EndGame("exited");
+                break;
+        }
+    }
+
+    private void RefreshGame(Launch launch)
+    {
+        if (launch.Matcher is null) return;
+        launch.Processes = launch.Matcher.Match(_os.Processes.Snapshot());
+        launch.Pids = [.. launch.Processes.Select(p => p.Pid)];
+        launch.Window = launch.Pids.Count == 0 ? null : _os.Foreground.EnumerateWindows()
+            .Where(w => w.IsRealWindow && launch.Pids.Contains(w.Pid)).MaxBy(w => (long)w.Width * w.Height);
+    }
+
+    private void EndGame(string reason)
+    {
+        _log.Info("game.ended", ("game", _launch?.Game.Id), ("reason", reason));
+        _launch = null;
+        Move(SessionTrigger.GameEnded);
+        Take(_uiWindow, "game-ended");
+    }
+
+    private void HandleWindow(WindowEvent e)
+    {
+        if (e.Kind == WindowEventKind.Destroyed) { _attention.Remove(e.Handle); return; }
+        if (e.Kind != WindowEventKind.Foreground || _state is SessionState.Desktop or SessionState.Exiting) return;
+        // Events can arrive late. Only the window that is in front now matters.
+        if (_os.Foreground.Foreground != e.Handle || _os.Foreground.Describe(e.Handle) is not { } window) return;
+
+        var started = _time.GetTimestamp();
+        // A game that has just started may come to the front before the next poll finds its process.
+        if (_launch is { } launch && !launch.Pids.Contains(window.Pid) && !_ownPids.Contains(window.Pid)) RefreshGame(launch);
+        var pids = _launch?.Pids ?? [];
+        var classification = _classifier.Classify(window, new(_launch?.Game.Id, pids, _ownPids));
+        var decision = _policy.Decide(window, classification, Now);
+        if (_launch is { ShowWindows: true } && _state == SessionState.Launching)
+            decision = decision with { Action = FocusAction.Allow };
+        // Windows activates our UI when a popup over the game closes. Hand focus on to the game.
+        if (classification.Class == WindowClass.Own && _state == SessionState.InGame &&
+            _launch is { Lifetime.Phase: GamePhase.Running, Window: { } game } &&
+            _os.Foreground.Describe(game.Handle) is not null && _policy.TryConsume(window, Now))
+            decision = decision with { Action = FocusAction.Correct };
+
+        FocusAttempt? attempt = null;
+        if (decision.Action == FocusAction.Correct)
+        {
+            if (classification.Class != WindowClass.Own) _os.Foreground.SendBehind(window.Handle);
+            attempt = Take(FocusTarget(), "guard");
+        }
+        if (decision.NeedsAttention)
+            AddAttention(window, decision.Action == FocusAction.Yield ? "focus-fight" : classification.Class == WindowClass.Required ? "required" : "unknown");
+
+        Timeline.Add(new()
+        {
+            At = e.At, State = _state.ToString(), GameId = _launch?.Game.Id, Window = window,
+            Class = classification.Class, Rule = classification.Rule, Action = decision.Action,
+            Method = attempt?.Method, Restored = attempt?.Success, TookMs = _time.GetElapsedTime(started).TotalMilliseconds,
+        });
+    }
+
+    private WindowHandle FocusTarget() =>
+        _state == SessionState.InGame && _launch?.Window is { } window && _os.Foreground.Describe(window.Handle) is not null
+            ? window.Handle : _uiWindow;
+
+    private FocusAttempt? Take(WindowHandle window, string reason)
+    {
+        if (window.IsNone) return null;
+        if (_os.Foreground.Foreground == window) return new(true, "already", []);
+        var attempt = _os.Foreground.TakeFocus(window, _takeMethods);
+        _log.Write(attempt.Success ? LogLevel.Info : LogLevel.Warn, "focus.take", ("reason", reason), ("window", window),
+            ("method", attempt.Method), ("tried", string.Join(",", attempt.Tried)));
+        return attempt;
+    }
+
+    private void AddAttention(WindowInfo window, string reason) =>
+        _attention.TryAdd(window.Handle, new(window.Handle.ToString(), window.ProcessName, window.Title, reason));
+
+    private bool Move(SessionTrigger trigger)
+    {
+        if (SessionMachine.Next(_state, trigger) is not { } next)
+        {
+            _log.Warn("state.rejected", ("state", _state), ("trigger", trigger));
+            return false;
+        }
+        _log.Info("state", ("from", _state), ("to", next), ("trigger", trigger));
+        _state = next;
+        return true;
+    }
+
+    private static List<ProcessKey> Keys(Launch launch) => [.. launch.Processes.Select(p => p.Key)];
+
+    private SessionView Snapshot() => new(_state, _launch?.Game.Id, _launch?.Lifetime.Phase, _launch?.Lifetime.TimedOut ?? false,
+        _os.Network.IsOnline, [.. _attention.Values], _error);
+
+    public void Dispose()
+    {
+        _os.Foreground.WindowChanged -= OnWindowChanged;
+        _os.Foreground.Stop();
+    }
+}

@@ -1,0 +1,91 @@
+using App.Core.Platform;
+
+namespace App.Platform.Sim;
+
+/// <summary>The platform interfaces on top of a <see cref="SimWorld"/>.</summary>
+public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTracker, ISteamRuntime, IShellController,
+    IDisplayController, IPowerController, ISecretStore, INetworkStatus
+{
+    private readonly Dictionary<string, string> _secrets = [];
+    private DisplayState _display = new("SIM-1", 1920, 1080, 60, false);
+    private int _jobs;
+
+    public static PlatformServices Create(SimWorld world)
+    {
+        var p = new SimPlatform(world);
+        return new("simulator", p, p, p, p, p, p, p, p);
+    }
+
+    public event Action<WindowEvent>? WindowChanged
+    {
+        add => world.WindowChanged += value;
+        remove => world.WindowChanged -= value;
+    }
+
+    public void Start() { }
+    public void Stop() { }
+    public WindowHandle Foreground => world.Foreground;
+
+    public WindowInfo? Describe(WindowHandle handle) => EnumerateWindows().FirstOrDefault(w => w.Handle == handle);
+
+    public IReadOnlyList<WindowInfo> EnumerateWindows()
+    {
+        var names = world.Processes.ToDictionary(p => p.Pid, p => p.Name);
+        return [.. world.Windows.Select(w => new WindowInfo(w.Handle, w.Pid, names.GetValueOrDefault(w.Pid, "?"), w.ClassName, w.Title,
+            Visible: true, CoversMonitor: w is { Width: >= 1920, Height: >= 1080 }, Width: w.Width, Height: w.Height))];
+    }
+
+    public FocusAttempt TakeFocus(WindowHandle handle, IReadOnlyList<string> methods) =>
+        methods.Count > 0 && world.Activate(handle) ? new(true, methods[0], [methods[0]]) : new(false, null, methods);
+
+    public bool SendBehind(WindowHandle handle) => world.SendBehind(handle);
+
+    public IReadOnlyList<ProcessInfo> Snapshot() => world.Processes;
+
+    public (ProcessKey Root, string JobId) StartTracked(ProcessLaunch launch)
+    {
+        var job = $"job-{++_jobs}";
+        var name = launch.FileName.Split('\\', '/')[^1];
+        return (world.StartProcess(Path.GetFileNameWithoutExtension(name), launch.FileName, job: job).Key, job);
+    }
+
+    public void OpenUri(string uri) { }
+
+    public void RequestClose(IReadOnlyCollection<ProcessKey> processes) =>
+        world.After(300, () => Terminate(processes));
+
+    public void Terminate(IReadOnlyCollection<ProcessKey> processes)
+    {
+        foreach (var p in processes) world.EndProcess(p.Pid);
+        world.RunningAppId = 0;
+    }
+
+    public uint? RunningAppId => world.RunningAppId;
+
+    public ShellState State => world.ShellRunning ? ShellState.Running : ShellState.NotRunning;
+
+    public ShellCloseResult Close(string method)
+    {
+        if (method == "hide") { world.TaskbarVisible = false; return new(false, "hide"); }
+        world.ShellRunning = false;
+        return new(true, method == "auto" ? "restart-manager" : method);
+    }
+
+    public bool Restore() => world.ShellRunning = world.TaskbarVisible = true;
+    public void SetTaskbarVisible(bool visible) => world.TaskbarVisible = visible;
+
+    public IReadOnlyList<DisplayState> Capture() => [_display];
+    public bool Apply(DisplayState state) { _display = state; return true; }
+
+    public Guid? ActivePlan { get; private set; } = new Guid("381b4222-f694-41f0-9685-ff5bb260df2e");
+    public bool SetActivePlan(Guid plan) { ActivePlan = plan; return true; }
+    /// <summary>The simulator must never touch the machine it runs on, so this only records the request.</summary>
+    public void Perform(PowerAction action) => LastPowerAction = action;
+    public PowerAction? LastPowerAction { get; private set; }
+
+    public void Set(string name, string secret) => _secrets[name] = secret;
+    public string? Get(string name) => _secrets.GetValueOrDefault(name);
+    public void Delete(string name) => _secrets.Remove(name);
+
+    public bool IsOnline => world.Online;
+}

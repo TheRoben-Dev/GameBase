@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <!-- net10.0 is the simulator host for macOS and Linux. The Windows target adds the real platform. -->
+    <TargetFrameworks>net10.0;$(WindowsTfm)</TargetFrameworks>
+    <RootNamespace>App.Host</RootNamespace>
+    <AssemblyName>$(ProductName).Host</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/Core.csproj" />
+    <ProjectReference Include="../Protocol/Protocol.csproj" />
+    <ProjectReference Include="../Platform.Sim/Platform.Sim.csproj" />
+    <ProjectReference Include="../Platform.Windows/Platform.Windows.csproj" Condition="'$(TargetFramework)' == '$(WindowsTfm)'" />
+  </ItemGroup>
+  <ItemGroup><InternalsVisibleTo Include="App.Tests.Simulation" /></ItemGroup>
+</Project>
