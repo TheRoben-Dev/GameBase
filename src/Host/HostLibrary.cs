@@ -17,6 +17,7 @@ public sealed class HostLibrary : IDisposable
     private readonly HttpClient _http;
     private readonly SemaphoreSlim _asked = new(0, 1);
     private readonly ILog _log;
+    private long _eagerUntil;
 
     public LibraryService Library { get; }
     public SteamStore? Steam { get; }
@@ -54,6 +55,8 @@ public sealed class HostLibrary : IDisposable
     /// <summary>Asks for a refresh of everything now, instead of at the next regular time.</summary>
     public void RefreshSoon()
     {
+        // Whatever was just asked of a store shows in its files a little later, so the next minutes look often.
+        Volatile.Write(ref _eagerUntil, Environment.TickCount64 + 120_000);
         try { _asked.Release(); } catch (SemaphoreFullException) { }
     }
 
@@ -74,7 +77,8 @@ public sealed class HostLibrary : IDisposable
                 if (!first)
                 {
                     var working = Library.Games.Any(g => g.Game.State == InstallState.Working);
-                    asked = await _asked.WaitAsync(working ? TimeSpan.FromSeconds(4) : TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
+                    var eager = working || Environment.TickCount64 < Volatile.Read(ref _eagerUntil);
+                    asked = await _asked.WaitAsync(eager ? TimeSpan.FromSeconds(4) : TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
                     if (gameRunning() && !asked) continue;
                 }
                 try

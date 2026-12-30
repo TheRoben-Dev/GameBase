@@ -15,14 +15,18 @@ public sealed class Script
     private readonly Queue<(Func<bool> When, Action Do)> _steps = new();
     private double _wait;
     private int _direction, _vertical;
-    private bool _accept, _cancel, _menu;
+    private bool _accept, _cancel, _menu, _x, _y;
+    private int _section, _page;
+    private string? _typed;
     private readonly bool _fast;
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
     private static readonly TimeSpan Patience = TimeSpan.FromSeconds(150);
 
+    private readonly string _name;
+
     public Script(Main main, string name, string? shots)
     {
-        (_main, _shots) = (main, shots);
+        (_main, _shots, _name) = (main, shots, name);
         _fast = Engine.GetFramesPerSecond() >= 0 && OS.GetCmdlineArgs().Contains("--fixed-fps");
         if (_fast) RenderingServer.RenderLoopEnabled = false;
         if (shots is not null) Directory.CreateDirectory(shots);
@@ -36,7 +40,8 @@ public sealed class Script
             case "empty": Empty(); break;
             case "preview": Preview(); break;
             case "pad": Pad(); break;
-            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad."); break;
+            case "screens": Screens(); break;
+            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens."); break;
         }
     }
 
@@ -83,8 +88,8 @@ public sealed class Script
         Do(() => (left, until) = (8, _clock.Elapsed + TimeSpan.FromSeconds(realSeconds)));
         When(() => expected() || (realSeconds > 0 ? _clock.Elapsed > until : (left -= 1 / 60.0) < 0), () =>
         {
-            if (expected()) { GD.Print($"pad: {what}: yes"); return; }
-            GD.PrintErr($"pad: {what}: NO, in stage {_main.Stage}");
+            if (expected()) { GD.Print($"{_name}: {what}: yes"); return; }
+            GD.PrintErr($"{_name}: {what}: NO, in stage {_main.Stage}");
             _steps.Clear();
             _main.GiveUp();
         });
@@ -144,6 +149,114 @@ public sealed class Script
             if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "pad-passed.txt"), "all buttons did their job\n");
         });
         Press(JoyButton.A, "leaves", () => true);
+    }
+
+    private void Tap(Action press, double then = 0.35)
+    {
+        Do(press);
+        Pause(then);
+    }
+
+    private void Hold(Action press, Action release, double seconds, double then = 0.5)
+    {
+        Do(press);
+        Pause(seconds);
+        Do(release);
+        Pause(then);
+    }
+
+    /// <summary>
+    /// Walks through every section against the simulator: a game's page and its achievements, the library with
+    /// its filters, sorting, letters and search, an installation, friends and downloads. Each step is checked.
+    /// </summary>
+    private void Screens()
+    {
+        var pages = _main.Pages;
+        When(HomeReady, () => { });
+        Pause(1.2);
+        Tap(() => _y = true, 0.9);
+        Expect("Y opens the focused game's page", () => pages.GameOpen && pages.Game.GameId == _main.Shelf.Focused?.Id);
+        Shot("01-game-page-from-home");
+        Expect("an installed game can be started and removed", () => pages.Game.Offered.Select(a => a.Id).SequenceEqual(new[] { GameActions.Start, GameActions.Achievements, GameActions.Remove }));
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.2);
+        Tap(() => _accept = true);
+        Expect("the achievements arrive", () => pages.Game.InAchievements && pages.Game.AchievementCount >= 0);
+        Pause(0.6);
+        Shot("02-achievements");
+        Tap(() => _cancel = true);
+        Expect("back leaves the achievements first", () => pages.GameOpen && !pages.Game.InAchievements);
+        Tap(() => _cancel = true, 0.9);
+        Expect("and then the page", () => pages.AtHome);
+
+        Tap(() => _section = 1, 0.15);
+        Shot("03-to-the-library-midway");
+        Pause(1.0);
+        Expect("the next section is the library, with every game", () => pages.Section == Section.Library && pages.Library.Count == 240);
+        Shot("04-library");
+        Hold(() => _vertical = 1, () => _vertical = 0, 1.2, 0.7);
+        Shot("05-library-further-down");
+        var before = "";
+        Do(() => before = pages.Library.Focused?.Title ?? "");
+        Tap(() => _page = 1, 0.25);
+        Expect("the trigger jumps to the next letter", () => pages.Library.Focused is { } g && before.Length > 0 && LibraryView.Letter(g.Title) != LibraryView.Letter(before));
+        Shot("06-letter-jump");
+        Tap(() => _x = true, 0.7);
+        Shot("07-sorted-by-last-played");
+        Tap(() => _x = true);
+        Tap(() => _x = true);
+        Tap(() => _y = true, 0.5);
+        Expect("Y opens the keyboard", () => pages.Typing);
+        Tap(() => _typed = "iron", 0.4);
+        Shot("08-keyboard");
+        Tap(() => _menu = true, 0.8);
+        Expect("the search shows only matching games", () => !pages.Typing && pages.Library.Search == "iron" && pages.Library.Count is > 0 and < 40);
+        Shot("09-search-result");
+        Tap(() => _cancel = true, 0.5);
+        Expect("back clears the search", () => pages.Library.Search == "" && pages.Library.Count == 240 && pages.Section == Section.Library);
+
+        // Up to the filters, across to the games that are not installed, and into the first of them.
+        Do(() => _vertical = -1);
+        When(() => pages.Library.OnFilters, () => _vertical = 0);
+        Pause(0.3);
+        Tap(() => _direction = 1, 0.05);
+        Tap(() => _direction = 0, 0.3);
+        Tap(() => _direction = 1, 0.05);
+        Tap(() => _direction = 0, 0.6);
+        Expect("the filter shows what is not installed", () => pages.Library.Filter == LibraryView.NotInstalled && pages.Library.Count is > 0 and < 240);
+        Shot("10-not-installed");
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.3);
+        var wanted = "";
+        Do(() => wanted = pages.Library.Focused?.Id ?? "");
+        Tap(() => _accept = true, 0.9);
+        Expect("a game that is not installed offers to install", () => pages.GameOpen && pages.Game.Offered.FirstOrDefault()?.Id == GameActions.Install);
+        Shot("11-game-page-not-installed");
+        Tap(() => _accept = true);
+        Expect("installing begins, as the store reports it", () => pages.Game.Offered.All(a => a.Id != GameActions.Install), realSeconds: 12);
+        Pause(0.5);
+        Shot("12-installing");
+        Tap(() => _cancel = true, 0.9);
+
+        Tap(() => _section = 1, 1.0);
+        Expect("friends come next", () => pages.Section == Section.Friends && pages.Screen(Section.Friends) is FriendsScreen { Answered: true, Rows: 10 });
+        Shot("13-friends");
+        Tap(() => _section = 1, 1.0);
+        Expect("downloads show the game that is installing", () => pages.Section == Section.Downloads && pages.Screen(Section.Downloads) is DownloadsScreen { Rows: 1 });
+        Shot("14-downloads");
+        Tap(() => _accept = true, 0.9);
+        Expect("a download opens its game's page", () => pages.GameOpen && pages.Game.GameId == wanted);
+        Tap(() => _cancel = true, 0.6);
+        Tap(() => _cancel = true, 1.0);
+        Expect("back leads home", () => pages.AtHome);
+        Shot("15-home-again");
+        Do(() =>
+        {
+            GD.Print("screens: every step did its job");
+            if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "screens-passed.txt"), "every step did its job\n");
+        });
+        Tap(() => _cancel = true, 0.6);
+        Do(() => _accept = true);
     }
 
     private bool HomeReady() => _main.Stage == Stage.Home && _main.Shelf.Count > 0 && _main.Art.Pending == 0;
@@ -376,10 +489,10 @@ public sealed class Script
         while (_wait <= 0 && _steps.Count > 0 && _steps.Peek().When())
         {
             _steps.Dequeue().Do();
-            if (_accept || _cancel || _menu) break;
+            if (_accept || _cancel || _menu || _x || _y || _section != 0 || _page != 0 || _typed is not null) break;
         }
         if (_real) _main.ReadRealInput((float)Math.Min(delta, 0.1));
-        else _main.Act((float)Math.Min(delta, 0.1), _main.Stage, _direction, _vertical, _accept, _cancel, menu: _menu);
-        (_accept, _cancel, _menu) = (false, false, false);
+        else _main.Act((float)Math.Min(delta, 0.1), _main.Stage, new Pressed(_direction, _vertical, _accept, _cancel, _x, _y, _menu, _section, _page, _typed));
+        (_accept, _cancel, _menu, _x, _y, _section, _page, _typed) = (false, false, false, false, false, 0, 0, null);
     }
 }

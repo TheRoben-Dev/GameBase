@@ -33,6 +33,14 @@ public sealed class Artwork(long budgetBytes, int workers)
     public static string CoverKey(string gameId) => "cover:" + gameId;
     public static string HeroKey(string gameId) => "hero:" + gameId;
 
+    /// <summary>The size at which covers are made: that of the largest card that shows one, so every screen shares one image per game.</summary>
+    public static (int Width, int Height) CoverSize(float pixelsPerUnit)
+    {
+        var metrics = new App.Ui.Logic.ShelfMetrics();
+        var width = Mathf.CeilToInt(metrics.CardWidth * metrics.FocusScale * pixelsPerUnit);
+        return (width, Mathf.CeilToInt(width * metrics.CardHeight / metrics.CardWidth));
+    }
+
     /// <summary>
     /// The size at which a full-screen image is painted. Never more than 1920 wide: the painted images are soft by
     /// nature, and a quarter of the pixels of a 4K screen is a quarter of the memory and of the wait.

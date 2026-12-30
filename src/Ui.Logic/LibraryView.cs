@@ -1,0 +1,213 @@
+using System.Globalization;
+
+namespace App.Ui.Logic;
+
+public enum LibrarySort { Name, Recent, Playtime }
+
+/// <param name="Id">all, installed, notInstalled.</param>
+public sealed record LibraryFilter(string Id, string Label, int Count);
+
+/// <summary>What the library screen shows: which games, in which order, and where a jump lands.</summary>
+public static class LibraryView
+{
+    public const string All = "all", Installed = "installed", NotInstalled = "notInstalled";
+
+    /// <summary>The filters worth offering for these games, each with how many games it would show.</summary>
+    public static IReadOnlyList<LibraryFilter> Filters(IReadOnlyCollection<HomeGame> games)
+    {
+        var installed = games.Count(g => g.Installed);
+        var filters = new List<LibraryFilter> { new(All, "All", games.Count), new(Installed, "Installed", installed) };
+        if (installed < games.Count) filters.Add(new(NotInstalled, "Not installed", games.Count - installed));
+        return filters;
+    }
+
+    /// <param name="search">Words that must all be part of the title. Case and accents make no difference.</param>
+    public static IReadOnlyList<HomeGame> Pick(IEnumerable<HomeGame> games, string filter, LibrarySort sort, string? search = null)
+    {
+        var terms = Fold(search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var picked = games.Where(g => filter switch
+        {
+            Installed => g.Installed,
+            NotInstalled => !g.Installed,
+            _ => true,
+        }).Select(g => (Game: g, Name: Fold(g.Title))).Where(g => terms.All(t => g.Name.Contains(t, StringComparison.Ordinal)));
+        var ordered = sort switch
+        {
+            LibrarySort.Recent => picked.OrderByDescending(g => g.Game.LastPlayed ?? DateTimeOffset.MinValue).ThenBy(g => g.Name, StringComparer.Ordinal),
+            LibrarySort.Playtime => picked.OrderByDescending(g => g.Game.PlaytimeMinutes).ThenBy(g => g.Name, StringComparer.Ordinal),
+            _ => picked.OrderBy(g => g.Name, StringComparer.Ordinal),
+        };
+        return [.. ordered.ThenBy(g => g.Game.Id, StringComparer.Ordinal).Select(g => g.Game)];
+    }
+
+    private const string Accented = "àáâãäåāăąçćĉċčďđèéêëēĕėęěĝğġģĥħìíîïĩīĭįıĵķĺļľŀłñńņňòóôõöøōŏőŕŗřśŝşšţťŧùúûüũūŭůűųŵýÿŷźżž";
+    private const string Plain = "aaaaaaaaacccccddeeeeeeeeegggghhiiiiiiiiijklllllnnnnooooooooorrrsssstttuuuuuuuuuuwyyyzzz";
+
+    /// <summary>
+    /// A title as it is compared: lower case, and accented Latin letters as their plain ones. Done by hand because
+    /// the program runs without the system's language tables, so that it behaves the same on every PC.
+    /// </summary>
+    public static string Fold(string text)
+    {
+        var lower = text.ToLowerInvariant();
+        var changed = false;
+        foreach (var c in lower) if (c >= '\u00C0') { changed = true; break; }
+        if (!changed) return lower;
+        var folded = new System.Text.StringBuilder(lower.Length + 2);
+        foreach (var c in lower)
+        {
+            var at = c < '\u00C0' ? -1 : Accented.IndexOf(c);
+            if (at >= 0) folded.Append(Plain[at]);
+            else if (c == 'ß') folded.Append("ss");
+            else if (c == 'æ') folded.Append("ae");
+            else if (c == 'œ') folded.Append("oe");
+            else folded.Append(c);
+        }
+        return folded.ToString();
+    }
+
+    public static string NameOf(LibrarySort sort) => sort switch
+    {
+        LibrarySort.Recent => "Last played",
+        LibrarySort.Playtime => "Time played",
+        _ => "Name",
+    };
+
+    public static LibrarySort Next(LibrarySort sort) => (LibrarySort)(((int)sort + 1) % 3);
+
+    /// <summary>The letter a title is filed under. Everything that starts with no letter shares one place.</summary>
+    public static char Letter(string title)
+    {
+        foreach (var c in Fold(title))
+        {
+            if (char.IsLetter(c)) return char.ToUpperInvariant(c);
+            if (char.IsDigit(c)) return '#';
+        }
+        return '#';
+    }
+
+    /// <summary>
+    /// In a list sorted by name: forward to the first game of the next letter, back to the first game of this
+    /// letter, or of the one before when already there.
+    /// </summary>
+    /// <returns>The index to focus, which is the old one when there is nowhere to go.</returns>
+    public static int Jump(IReadOnlyList<HomeGame> shown, int focus, int direction)
+    {
+        if (shown.Count == 0 || focus < 0 || focus >= shown.Count) return focus;
+        var letter = Letter(shown[focus].Title);
+        if (direction > 0)
+        {
+            for (var i = focus + 1; i < shown.Count; i++) if (Letter(shown[i].Title) != letter) return i;
+            return focus;
+        }
+        var start = focus;
+        while (start > 0 && Letter(shown[start - 1].Title) == letter) start--;
+        if (start < focus || start == 0) return start;
+        var before = Letter(shown[start - 1].Title);
+        start--;
+        while (start > 0 && Letter(shown[start - 1].Title) == before) start--;
+        return start;
+    }
+}
+
+public sealed record GameAction(string Id, string Label);
+
+/// <summary>What can be done with a game right now. Only what its store really offers is listed.</summary>
+public static class GameActions
+{
+    public const string Start = "start", Install = "install", Downloads = "downloads", Achievements = "achievements",
+        StorePage = "storePage", Hub = "hub", Remove = "remove";
+
+    /// <param name="storeFeatures">What the game's store can do, as the Host names it: install, achievements and so on.</param>
+    public static IReadOnlyList<GameAction> For(HomeGame game, IReadOnlyCollection<string> storeFeatures)
+    {
+        var store = Texts.StoreName(game.Store);
+        var actions = new List<GameAction>();
+        var canInstall = storeFeatures.Contains("install");
+        if (game.Installed && HomeRow.CanStart(game)) actions.Add(new(Start, game.State == "updateWaiting" ? "Update and start" : "Start"));
+        else if (game.State is "working" or "paused") { if (game.Store == "steam") actions.Add(new(Downloads, $"Show the download in {store}")); }
+        else if (!game.Installed && canInstall && game.State != "uninstalling") actions.Add(new(Install, "Install"));
+        if (storeFeatures.Contains("achievements")) actions.Add(new(Achievements, "Achievements"));
+        if (game.Store == "steam")
+        {
+            actions.Add(new(StorePage, $"Store page in {store}"));
+            actions.Add(new(Hub, $"Community hub in {store}"));
+        }
+        if (game.Installed && canInstall && game.State != "uninstalling") actions.Add(new(Remove, "Remove from this PC"));
+        return actions;
+    }
+}
+
+/// <summary>Words for numbers and states that several screens show.</summary>
+public static class Texts
+{
+    public static string StoreName(string id) => id switch
+    {
+        "steam" => "Steam",
+        "gog" => "GOG",
+        "epic" => "Epic Games",
+        "xbox" => "Xbox",
+        "sim" => "the simulator",
+        "" => "its store",
+        _ => id,
+    };
+
+    /// <summary>The store's name where it stands by itself, as a label.</summary>
+    public static string StoreLabel(string id) => id switch
+    {
+        "sim" => "Simulator",
+        "" => "",
+        _ => StoreName(id),
+    };
+
+    public static string Size(long bytes) => bytes switch
+    {
+        <= 0 => "",
+        < 1L << 20 => "under 1 MB",
+        < 1L << 30 => string.Create(CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 20):0} MB"),
+        _ => string.Create(CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 30):0.#} GB"),
+    };
+
+    /// <summary>Why a store's account data is missing, in words that say what to do about it. Null when nothing is wrong.</summary>
+    /// <param name="what">What is missing, such as "friends" or "achievements".</param>
+    public static string? Problem(string? code, string store, string what) => code switch
+    {
+        null or "" => null,
+        "notSignedIn" => store == "steam"
+            ? $"To see {what}, add your Steam Web API key under Settings, Stores and accounts."
+            : $"To see {what}, sign in to {StoreName(store)} under Settings, Stores and accounts.",
+        "keyRefused" => $"{StoreName(store)} no longer accepts the key. Enter it again under Settings, Stores and accounts.",
+        "private" => $"{StoreName(store)} keeps this private for the account. Its profile's privacy settings decide that.",
+        "offline" => $"No connection to {StoreName(store)} right now.",
+        "busy" => $"{StoreName(store)} is not answering right now.",
+        "dailyLimit" => $"Today's limit of questions to {StoreName(store)} is used up. It starts afresh tomorrow.",
+        _ => $"{StoreName(store)} could not answer.",
+    };
+
+    /// <summary>What a friend is doing, in one line.</summary>
+    public static string Friend(string status, string? gameTitle, DateTimeOffset? lastSeen, DateTimeOffset now)
+    {
+        if (!string.IsNullOrWhiteSpace(gameTitle) && status != "offline") return $"Playing {gameTitle}";
+        return status switch
+        {
+            "online" => "Online",
+            "busy" => "Busy",
+            "away" => "Away",
+            "snooze" => "Away for a while",
+            "lookingToTrade" => "Looking to trade",
+            "lookingToPlay" => "Looking to play",
+            _ => lastSeen is { } seen && seen > DateTimeOffset.UnixEpoch.AddYears(1) ? "Offline  ·  last seen " + HomeRow.Ago(now - seen) : "Offline",
+        };
+    }
+
+    /// <summary>Friends in the order they matter: in a game first, then around, then away, and offline last. By name within each.</summary>
+    public static int FriendRank(string status, string? gameTitle) => status switch
+    {
+        "offline" => 3,
+        _ when !string.IsNullOrWhiteSpace(gameTitle) => 0,
+        "online" or "lookingToPlay" or "lookingToTrade" => 1,
+        _ => 2,
+    };
+
+    public static string Achievements(int unlocked, int total) => total == 0 ? "This game has no achievements." : $"{unlocked} of {total} unlocked";
+}

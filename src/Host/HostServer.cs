@@ -139,11 +139,12 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 refreshLibrary?.Invoke();
                 return new Ack();
             case InstallGame install:
-                return Installer(install.GameId) is var (installer, toInstall) ? Accepted(installer.Install(toInstall)) : new Failure("not-found", "Unknown game, or a store that cannot install");
+                if (Installer(install.GameId) is not var (installer, toInstall)) return new Failure("not-found", "Unknown game, or a store that cannot install");
+                return Asked(installer.Install(toInstall));
             case UninstallGame uninstall:
                 if (Installer(uninstall.GameId) is not var (uninstaller, toRemove)) return new Failure("not-found", "Unknown game, or a store that cannot install");
                 if (engine.View.GameId == uninstall.GameId) return new Failure("invalid", "The game is running");
-                return Accepted(uninstaller.Uninstall(toRemove));
+                return Asked(uninstaller.Uninstall(toRemove));
             case OpenInStore open:
                 return OpenInStore(open);
             case SignOutStore signOut:
@@ -278,6 +279,13 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     private (IStoreInstaller, Game)? Installer(string gameId) =>
         gameId.Length <= ProtocolInfo.MaxIdLength && library.Find(gameId) is { } game && library.StoreOf(game) is IStoreInstaller installer
             && library.StoreOf(game)!.Features.HasFlag(StoreFeatures.Install) ? (installer, game.Game) : null;
+
+    /// <summary>After a store was asked to install or remove something, the library looks again soon and often for a while.</summary>
+    private HostMessage Asked(bool accepted)
+    {
+        if (accepted) refreshLibrary?.Invoke();
+        return Accepted(accepted);
+    }
 
     private static HostMessage Accepted(bool accepted) => accepted ? new Ack() : new Failure("failed", "The store's program did not take the request");
 

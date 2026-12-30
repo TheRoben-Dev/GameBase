@@ -4,7 +4,7 @@ namespace App.Ui.Logic;
 /// <param name="State">ready, updateWaiting, working, paused, needsRepair, uninstalling or notInstalled, as the Host says it.</param>
 /// <param name="Progress">0 to 1 while the store downloads or installs, when it is known.</param>
 public sealed record HomeGame(string Id, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
-    string State = "ready", double? Progress = null, string Store = "");
+    string State = "ready", double? Progress = null, string Store = "", bool Owned = false, long SizeBytes = 0);
 
 public static class HomeRow
 {
@@ -77,7 +77,7 @@ public static class HomeRow
         return played is null ? last! : last is null ? played : $"{played}  ·  {last}";
     }
 
-    private static string Ago(TimeSpan span) => span.TotalDays switch
+    public static string Ago(TimeSpan span) => span.TotalDays switch
     {
         < 0 => "today",
         < 1 when span.TotalHours < 1 => "just now",

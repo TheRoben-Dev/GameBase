@@ -10,7 +10,11 @@ namespace App.Ui;
 public static class Controls
 {
     public static readonly StringName Accept = "gm_accept", Cancel = "gm_cancel", X = "gm_x", Y = "gm_y", Menu = "gm_menu",
-        Left = "gm_left", Right = "gm_right", Upper = "gm_up", Lower = "gm_down";
+        Left = "gm_left", Right = "gm_right", Upper = "gm_up", Lower = "gm_down",
+        Previous = "gm_prev", Next = "gm_next", PageBack = "gm_page_prev", PageOn = "gm_page_next";
+
+    /// <summary>The same action from controllers alone. Used while the keyboard writes text, when a key is a letter and not a command.</summary>
+    public static StringName PadOnly(StringName action) => action + "_pad";
 
     private const float StickThreshold = 0.5f;
 
@@ -27,6 +31,10 @@ public static class Controls
             ["gm_right"] = ([Key.Right], [JoyButton.DpadRight], (JoyAxis.LeftX, 1)),
             ["gm_up"] = ([Key.Up], [JoyButton.DpadUp], (JoyAxis.LeftY, -1)),
             ["gm_down"] = ([Key.Down], [JoyButton.DpadDown], (JoyAxis.LeftY, 1)),
+            ["gm_prev"] = ([Key.Q], [JoyButton.LeftShoulder], null),
+            ["gm_next"] = ([Key.E], [JoyButton.RightShoulder], null),
+            ["gm_page_prev"] = ([Key.Pageup], [], (JoyAxis.TriggerLeft, 1)),
+            ["gm_page_next"] = ([Key.Pagedown], [], (JoyAxis.TriggerRight, 1)),
         };
 
     public static void Install()
@@ -39,8 +47,28 @@ public static class Controls
             // Device -1 means every controller.
             foreach (var button in buttons) InputMap.ActionAddEvent(name, new InputEventJoypadButton { ButtonIndex = button, Device = -1 });
             if (stick is { } s) InputMap.ActionAddEvent(name, new InputEventJoypadMotion { Axis = s.Axis, AxisValue = s.Way, Device = -1 });
+
+            var pad = name + "_pad";
+            if (InputMap.HasAction(pad)) InputMap.EraseAction(pad);
+            InputMap.AddAction(pad, StickThreshold);
+            foreach (var button in buttons) InputMap.ActionAddEvent(pad, new InputEventJoypadButton { ButtonIndex = button, Device = -1 });
+            if (stick is { } t) InputMap.ActionAddEvent(pad, new InputEventJoypadMotion { Axis = t.Axis, AxisValue = t.Way, Device = -1 });
         }
     }
 
     public static bool Down(StringName action) => Input.IsActionPressed(action);
+
+    /// <summary>What the buttons are called on the device that spoke last, for the hints.</summary>
+    public readonly record struct Names(bool Pad)
+    {
+        public string A => Pad ? "A" : "Enter";
+        public string B => Pad ? "B" : "Esc";
+        public string X => "X";
+        public string Y => "Y";
+        public string Menu => Pad ? "Start" : "Tab";
+        public string Previous => Pad ? "LB" : "Q";
+        public string Next => Pad ? "RB" : "E";
+        public string PageBack => Pad ? "LT" : "PgUp";
+        public string PageOn => Pad ? "RT" : "PgDn";
+    }
 }

@@ -27,6 +27,11 @@ public partial class Main : Control
     private Splash _splash = null!;
     private Hud _hud = null!;
     private QuickMenu _menu = null!;
+    private Pages _pages = null!;
+    private Context _context = null!;
+    private string _typed = "";
+    private int _erase;
+    private bool _wasTyping;
     private Sounds _sounds = null!;
     private FrameStats _stats = new(60);
     private Script? _script;
@@ -57,6 +62,7 @@ public partial class Main : Control
 
     public Stage Stage => _stage.Stage;
     public Shelf Shelf => _shelf;
+    public Pages Pages => _pages;
     public Artwork Art => _art;
     public FrameStats Stats => _stats;
     public bool Sim => _sim;
@@ -108,6 +114,14 @@ public partial class Main : Control
         _art = new(budgetBytes: 256L << 20, workers: Math.Clamp(System.Environment.ProcessorCount / 2, 1, 4));
         AddChild(_backdrop = new());
         AddChild(_shelf = new(_art));
+        _context = new()
+        {
+            Link = _link, Art = _art, Play = Play, Toast = text => _hud.Toast(text), Launch = Launch,
+            Tick = () => { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); },
+            Bump = () => { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); },
+        };
+        AddChild(_pages = new(_context) { ZIndex = 1 });
+        _pages.SetHomeCover(() => _shelf.Count > 0 ? (_shelf.FocusCenter, _shelf.FocusSize) : null);
         // The focused card is raised above its neighbours, so everything that covers the row is raised further.
         AddChild(_splash = new(_art) { ZIndex = 2 });
         AddChild(_hud = new() { ZIndex = 3 });
@@ -153,10 +167,14 @@ public partial class Main : Control
         _library.Clear();
         foreach (var g in data.Games)
         {
-            _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed, g.State, g.Progress, g.Store);
+            _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed, g.State, g.Progress, g.Store, g.Owned, g.SizeBytes);
             _art.SetFile(Artwork.CoverKey(g.Id), g.Cover);
             _art.SetFile(Artwork.HeroKey(g.Id), g.Hero);
         }
+        _context.Games = [.. _library.Values];
+        _context.Stores = data.Stores ?? [];
+        _context.LibraryVersion++;
+        _pages.Bar.Offer(friends: _context.Stores.Any(s => s.Features.Contains("friends")), downloads: _context.Stores.Any(s => s.Features.Contains("install")));
         var row = HomeRow.Pick(_library.Values, HomeGames);
         // The row is only rebuilt when it really differs. A picture that arrived changes nothing about it.
         if (!_libraryLoaded || !HomeRow.SameGames(row, _row)) _shelf.SetGames(row);
@@ -249,6 +267,11 @@ public partial class Main : Control
         // Which device spoke last decides the button names in the hints, and which controller gets the haptics.
         if (e is InputEventJoypadButton || e is InputEventJoypadMotion { AxisValue: > 0.5f or < -0.5f }) (_lastWasPad, _padDevice) = (true, e.Device);
         else if (e is InputEventKey) _lastWasPad = false;
+        // While something is being written, a real keyboard types. Ctrl+V brings what was copied.
+        if (!_pages.Typing || e is not InputEventKey { Pressed: true } key) return;
+        if (key.Keycode == Key.Backspace) _erase++;
+        else if (key.Keycode == Key.V && (key.CtrlPressed || key.MetaPressed)) _typed += DisplayServer.ClipboardGet();
+        else if (key.Unicode >= 32 && key.Unicode != 127 && !key.CtrlPressed && !key.MetaPressed) _typed += char.ConvertFromUtf32((int)key.Unicode);
     }
 
     public override void _Process(double delta)
@@ -306,24 +329,33 @@ public partial class Main : Control
         var pixelsPerUnit = view.Y > 0 ? GetWindow().Size.Y / view.Y : 1;
         _shelf.PixelsPerUnit = _splash.PixelsPerUnit = pixelsPerUnit;
         Mark("input");
-        _art.Pump(key => _splash.Wants(key) ? 0 : _shelf.Priority(key), key => _splash.Wants(key) || _shelf.InUse(key));
+        var homeSection = _pages.Section == Section.Home && !_pages.GameOpen;
+        // What the open screen shows comes first. The home row's images wait their turn while it is not in front.
+        _art.Pump(key => _splash.Wants(key) ? 0 : _pages.Priority(key) ?? (_shelf.Priority(key) is { } p ? homeSection ? p : p + 100 : null),
+            key => _splash.Wants(key) || _pages.Priority(key) is not null || _shelf.InUse(key));
         Mark("art");
 
         var reduced = _settings.ReducedMotion;
         var launching = _pendingLaunch is not null || stage == Stage.Launching;
         var covered = _splash.Up;
-        _shelf.HideFocused = _splash.Active && !reduced;
-        _shelf.Away = reduced ? 0 : _splash.Progress;
-        _backdrop.Dim = stage == Stage.QuickMenu ? 1 : 0;
-        if (_shelf.Focused is { } focused)
+        // The launch starts from the cover the user is looking at: the game page's, or the home row's.
+        var fromPage = _pages.GameOpen;
+        _shelf.HideFocused = (_splash.Active && !reduced && !fromPage) || _pages.HidesHomeCover;
+        _pages.Game.HideCover = _splash.Active && !reduced && fromPage;
+        _shelf.Away = reduced || fromPage ? 0 : _splash.Progress;
+        _shelf.Shown = homeSection ? 1 : 0;
+        _backdrop.Dim = stage == Stage.QuickMenu ? 1 : _pages.Typing ? 0.8f : _pages.AtHome ? 0 : 0.5f;
+        var colorsOf = _pages.GameOpen ? _pages.Game.GameId : _pages.Section == Section.Library ? _pages.Library.Focused?.Id ?? _shelf.Focused?.Id : _shelf.Focused?.Id;
+        if (colorsOf is not null)
         {
-            _shownFocus = focused.Id;
+            _shownFocus = colorsOf;
             // A real cover's colors, as soon as the cover was read; the painted cover's own until then.
-            _backdrop.SetPalette(_art.PaletteOf(Artwork.CoverKey(focused.Id)) ?? CoverDesign.For(focused.Id).Palette);
+            _backdrop.SetPalette(_art.PaletteOf(Artwork.CoverKey(colorsOf)) ?? CoverDesign.For(colorsOf).Palette);
         }
         UpdateText(stage, launching);
         // The home screen's text waits until the returning picture is nearly back in its card.
         _hud.HomeShown = !covered && _splash.Progress < 0.3f && stage is Stage.Home or Stage.Starting && (_shelf.Count > 0 || _libraryLoaded) ? 1 : 0;
+        _hud.FocusShown = _pages.AtHome ? 1 : 0;
         if (_updateNote is not null && stage == Stage.Home && !covered && !_askUpdates)
         {
             _hud.Toast(_updateNote, 7);
@@ -338,7 +370,10 @@ public partial class Main : Control
         Mark("backdrop");
         _shelf.Step(dt, view, reduced);
         Mark("shelf");
-        _splash.Step(dt, view, _shelf.FocusCenter, _shelf.FocusSize, reduced);
+        _pages.Step(dt, view, reduced, shown: !covered || !_splash.Settled);
+        Mark("pages");
+        if (fromPage) _splash.Step(dt, view, _pages.Game.CoverCenter, _pages.Game.CoverSize, reduced);
+        else _splash.Step(dt, view, _shelf.FocusCenter, _shelf.FocusSize, reduced);
         Mark("splash");
         var metrics = new ShelfMetrics();
         // With no cards the text stands by itself, a little above the middle.
@@ -357,7 +392,10 @@ public partial class Main : Control
     {
         var pad = _lastWasPad;
         string a = pad ? "A" : "Enter", b = pad ? "B" : "Esc", x = "X", y = "Y", menuKey = pad ? "Start" : "Tab";
-        if (_confirmLeave)
+        var names = new Controls.Names(pad);
+        _hud.SetSections([.. _pages.Bar.Sections.Select(SectionBar.NameOf)], _pages.Bar.Index, names.Previous, names.Next);
+        if (!_pages.AtHome) _hud.SetHints(_pages.Hints(names));
+        else if (_confirmLeave)
         {
             _hud.SetFocus("Leave to the desktop?", _session is { Guarded: false } ? "" : "Everything is put back the way it was.");
             _hud.SetHints((a, "Leave"), (b, "Stay"));
@@ -382,9 +420,9 @@ public partial class Main : Control
         else if (_shelf.Focused is { } game)
         {
             _hud.SetFocus(game.Title, HomeRow.Describe(game, DateTimeOffset.Now));
-            if (HomeRow.CanStart(game)) _hud.SetHints((a, game.State == "updateWaiting" ? "Update and start" : "Start"), (b, "Leave"));
-            else if (game.Store == "steam") _hud.SetHints((x, "Downloads in Steam"), (b, "Leave"));
-            else _hud.SetHints((b, "Leave"));
+            if (HomeRow.CanStart(game)) _hud.SetHints((a, game.State == "updateWaiting" ? "Update and start" : "Start"), (y, "Details"), (b, "Leave"));
+            else if (game.Store == "steam") _hud.SetHints((x, "Downloads in Steam"), (y, "Details"), (b, "Leave"));
+            else _hud.SetHints((y, "Details"), (b, "Leave"));
         }
 
         if (_splash.GameId is not { } id) return;
@@ -439,14 +477,33 @@ public partial class Main : Control
         // XInput reaches programs in the background too. This window acts only when it has focus, and never while
         // the Host uses the controller as a mouse on another window.
         var mine = (_script is not null || DisplayServer.WindowIsFocused()) && _session?.Notices.Contains("pointer") != true;
+        // While text is being written, letters are letters: only controllers and a few keys that write nothing give commands.
+        var typing = _pages.Typing;
+        bool Down(StringName action) => mine && Controls.Down(typing ? Controls.PadOnly(action) : action);
+        bool Key(Key key) => mine && typing && Godot.Input.IsKeyPressed(key);
         var horizontal = mine ? (Controls.Down(Controls.Right) ? 1 : 0) - (Controls.Down(Controls.Left) ? 1 : 0) : 0;
         var vertical = mine ? (Controls.Down(Controls.Lower) ? 1 : 0) - (Controls.Down(Controls.Upper) ? 1 : 0) : 0;
-        var accept = Edge("accept", mine && Controls.Down(Controls.Accept));
-        var cancel = Edge("cancel", mine && Controls.Down(Controls.Cancel));
-        var x = Edge("x", mine && Controls.Down(Controls.X));
-        var y = Edge("y", mine && Controls.Down(Controls.Y));
-        var menu = Edge("menu", mine && Controls.Down(Controls.Menu));
-        Act(dt, stage, horizontal, vertical, accept, cancel, x, y, menu);
+        var down = new (string Name, bool Down)[]
+        {
+            ("accept", Down(Controls.Accept)), ("cancel", Down(Controls.Cancel) || Key(Godot.Key.Escape)), ("x", Down(Controls.X)), ("y", Down(Controls.Y)),
+            ("menu", Down(Controls.Menu) || Key(Godot.Key.Enter) || Key(Godot.Key.KpEnter)), ("previous", Down(Controls.Previous)), ("next", Down(Controls.Next)),
+            ("pageBack", Down(Controls.PageBack)), ("pageOn", Down(Controls.PageOn)),
+        };
+        if (typing != _wasTyping)
+        {
+            // The meaning of the keys just changed. What is held right now belongs to the old meaning and starts nothing.
+            _wasTyping = typing;
+            foreach (var (name, held) in down) _held[name] = held;
+            (_typed, _erase) = ("", 0);
+            Act(dt, stage, new Pressed(horizontal, vertical));
+            return;
+        }
+        var edges = new Dictionary<string, bool>();
+        foreach (var (name, held) in down) edges[name] = Edge(name, held);
+        var pressed = new Pressed(horizontal, vertical, edges["accept"], edges["cancel"], edges["x"], edges["y"], edges["menu"],
+            (edges["next"] ? 1 : 0) - (edges["previous"] ? 1 : 0), (edges["pageOn"] ? 1 : 0) - (edges["pageBack"] ? 1 : 0), typing ? _typed : null, typing ? _erase : 0);
+        (_typed, _erase) = ("", 0);
+        Act(dt, stage, pressed);
     }
 
     /// <summary>For the scripted run that presses real buttons: the same path a person's input takes.</summary>
@@ -455,9 +512,17 @@ public partial class Main : Control
     public bool LastWasPad => _lastWasPad;
 
     /// <summary>One frame of input, already reduced to what was asked. The scripted run enters here as well.</summary>
-    public void Act(float dt, Stage stage, int horizontal, int vertical, bool accept = false, bool cancel = false, bool x = false, bool y = false, bool menu = false)
+    public void Act(float dt, Stage stage, in Pressed pressed)
     {
         var busy = _pendingLaunch is not null || _splash.Active;
+        if (stage == Stage.Home && !busy && !_pages.AtHome)
+        {
+            // A section, a game's page or the keyboard is in front, and the input is theirs.
+            _nav.Reset();
+            _pages.Act(pressed, dt);
+            return;
+        }
+        var (horizontal, vertical, accept, cancel, x, y, menu) = (pressed.Horizontal, pressed.Vertical, pressed.Accept, pressed.Cancel, pressed.X, pressed.Y, pressed.Menu);
         if (stage == Stage.Home && !busy && _askUpdates && !_confirmLeave)
         {
             if (!accept && !cancel) return;
@@ -471,6 +536,18 @@ public partial class Main : Control
         if (stage == Stage.Home && !busy && _demoAsked) return;
         if (stage == Stage.Home && !busy)
         {
+            if (pressed.Section != 0 && !_confirmLeave)
+            {
+                if (_pages.MoveSection(pressed.Section)) Play(UiSound.Move);
+                else { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); }
+                return;
+            }
+            if (y && !_confirmLeave && _shelf.Focused is { } shown)
+            {
+                Play(UiSound.MenuOpen);
+                _pages.OpenGame(shown.Id);
+                return;
+            }
             var steps = _nav.Update(_confirmLeave ? 0 : horizontal, dt);
             for (var i = 0; i < steps; i++)
             {
@@ -498,7 +575,7 @@ public partial class Main : Control
                 Rumble(0, 0.35f, 0.06f);
                 _hud.Toast(wanted.State == "paused" ? "The download is paused in the store." : wanted.State == "uninstalling" ? "This game is being removed." : "Still downloading.");
             }
-            else if (accept) Launch();
+            else if (accept && _shelf.Focused is { } chosen) Launch(chosen);
             else if (x && _shelf.Focused is { Store: "steam" } stuck && !HomeRow.CanStart(stuck))
             {
                 Play(UiSound.Move);
@@ -543,9 +620,8 @@ public partial class Main : Control
         _link.Send(new ChooseLaunch(choice));
     }
 
-    private void Launch()
+    private void Launch(HomeGame game)
     {
-        if (_shelf.Focused is not { } game) return;
         // The motion starts in this frame, not when the Host answers. If the Host says no, it simply turns around.
         (_pendingLaunch, _pendingFor) = (game.Id, 0);
         _splash.Begin(game.Id, game.Title);
@@ -590,7 +666,7 @@ public partial class Main : Control
         {
             GD.Print($"idle: {_stats}");
             ReportFrames("idle");
-            _art.Release(key => _splash.Wants(key) || _shelf.InUse(key));
+            _art.Release(key => _splash.Wants(key) || _shelf.InUse(key) || _pages.Priority(key) is not null);
         }
         else _stats.Reset();
     }

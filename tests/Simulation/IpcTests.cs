@@ -180,13 +180,46 @@ public sealed class IpcTests : IAsyncLifetime
 
         foreach (var bad in new Request[]
         {
-            new InstallGame("steam:999999"), new InstallGame("sim:5000"), new UninstallGame("nonsense"), new OpenInStore("steam", "storePage", "sim:5000"),
+            new InstallGame("steam:999999"), new InstallGame("sim:99"), new UninstallGame("nonsense"), new OpenInStore("steam", "storePage", "sim:5000"),
             new OpenInStore("steam", "console"), new OpenInStore("steam", "chat", FriendId: "calc.exe"), new OpenInStore("sim", "friends"), new SignOutStore("sim"),
         })
             await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(bad, Ct));
         Assert.Equal(6, _world.SteamReceived.Count);
         Assert.IsType<Ack>(await client.SendAsync(new RefreshLibrary(), Ct));
+        // The two requests Steam took made the library look again; the refused ones did not.
+        Assert.Equal(3, _refreshAsked);
+    }
+
+    [Fact]
+    public async Task The_simulators_store_installs_and_removes_and_has_achievements()
+    {
+        await using var client = await Connect();
+        var store = _library.Library.Stores.OfType<SimStore>().Single();
+        store.InstallTime = TimeSpan.FromMilliseconds(400);
+        var wanted = SimStore.Library.First(g => !g.Installed).Id;
+        async Task<GameDto> Now()
+        {
+            await _library.Library.RefreshInstalledAsync(Ct);
+            return Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct)).Games.Single(g => g.Id == wanted);
+        }
+
+        Assert.Equal(("notInstalled", false, true), ((await Now()).State, (await Now()).Installed, (await Now()).Owned));
+        Assert.IsType<Ack>(await client.SendAsync(new InstallGame(wanted), Ct));
         Assert.Equal(1, _refreshAsked);
+        var during = await Now();
+        Assert.Equal(("working", true), (during.State, during.Installed));
+        Assert.InRange(during.Progress ?? -1, 0, 1);
+        await Task.Delay(500, Ct);
+        var after = await Now();
+        Assert.Equal(("ready", true, true), (after.State, after.Installed, after.SizeBytes > 0));
+        Assert.IsType<Ack>(await client.SendAsync(new UninstallGame(wanted), Ct));
+        Assert.Equal(("notInstalled", false, true), ((await Now()).State, (await Now()).Installed, (await Now()).Owned));
+
+        var played = SimStore.Library.First(g => g.PlaytimeMinutes > 1200 && int.Parse(g.StoreGameId) % 3 != 0);
+        var achievements = Assert.IsType<AchievementsData>(await client.SendAsync(new GetAchievements(played.Id), Ct));
+        Assert.Equal((played.Id, null, true), (achievements.GameId, achievements.Problem, achievements.Fresh));
+        Assert.Equal(played.PlaytimeMinutes / 600, achievements.Achievements.Count(a => a.Unlocked));
+        Assert.Contains(achievements.Achievements, a => a is { Hidden: true, Description: null });
     }
 
     [Fact]
@@ -196,7 +229,10 @@ public sealed class IpcTests : IAsyncLifetime
         var achievements = Assert.IsType<AchievementsData>(await client.SendAsync(new GetAchievements("steam:620"), Ct));
         Assert.Equal(("steam:620", 0, "notSignedIn", false), (achievements.GameId, achievements.Achievements.Count, achievements.Problem, achievements.Fresh));
         var friends = Assert.IsType<FriendsData>(await client.SendAsync(new GetFriends(), Ct));
-        Assert.Equal((0, "notSignedIn", false), (friends.Friends.Count, friends.Problem, friends.Fresh));
+        // The simulator's store has friends and needs no account. Steam's are missing, and the answer says why.
+        Assert.Equal((10, "notSignedIn", false), (friends.Friends.Count, friends.Problem, friends.Fresh));
+        Assert.All(friends.Friends, f => Assert.Equal("sim", f.Store));
+        Assert.Contains(friends.Friends, f => f is { Status: "online", GameTitle: not null });
         await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new GetAchievements("steam:1"), Ct));
         Assert.Empty(_web.Asked);
     }

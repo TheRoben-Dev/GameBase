@@ -15,6 +15,14 @@ public static class Styles
     public static readonly LabelSettings Glyph = new();
     public static readonly LabelSettings SplashTitle = new();
     public static readonly LabelSettings Body = new();
+    public static readonly LabelSettings Tab = new();
+    public static readonly LabelSettings Row = new();
+    public static readonly LabelSettings RowDetail = new();
+    public static readonly LabelSettings Heading = new();
+    public static readonly LabelSettings KeyCap = new();
+
+    /// <summary>Every style, for the frames at the start in which each is drawn once so that nothing is new later.</summary>
+    public static IReadOnlyList<LabelSettings> All => [CardTitle, Title, Meta, Small, Wordmark, Hint, Glyph, SplashTitle, Body, Tab, Row, RowDetail, Heading, KeyCap];
 
     public static float TextScale { get; private set; } = 1;
 
@@ -33,6 +41,11 @@ public static class Styles
         Set(Glyph, bold, 17, new(0.04f, 0.05f, 0.08f, 1), shadow: 0);
         Set(SplashTitle, bold, 64, new(1, 1, 1, 1), shadow: 18);
         Set(Body, regular, 28, new(1, 1, 1, 0.88f), shadow: 10);
+        Set(Tab, bold, 23, new(1, 1, 1, 1), shadow: 6);
+        Set(Row, regular, 27, new(1, 1, 1, 0.96f), shadow: 6);
+        Set(RowDetail, regular, 21, new(1, 1, 1, 0.64f), shadow: 4);
+        Set(Heading, bold, 34, new(1, 1, 1, 1), shadow: 10);
+        Set(KeyCap, regular, 28, new(1, 1, 1, 1), shadow: 0);
     }
 
     private static void Set(LabelSettings settings, Font font, int size, Color color, int shadow)

@@ -39,6 +39,9 @@ public partial class Shelf : Node2D
     /// <summary>0 at home, 1 when a game has the screen: the other cards step back and fade.</summary>
     public float Away { get; set; }
     public float PixelsPerUnit { get; set; } = 1;
+    /// <summary>1 while the home row is the section on show, 0 while another section or a game's page is.</summary>
+    public float Shown { get; set; } = 1;
+    private Spring _shown = new(1);
 
     public void SetGames(IReadOnlyList<HomeGame> games)
     {
@@ -121,6 +124,7 @@ public partial class Shelf : Node2D
         foreach (var index in _bound.Keys.Where(i => i < first || i > last).ToList()) Unbind(index);
 
         var away = Mathf.Clamp(Away, 0, 1);
+        var shownNow = Mathf.Clamp(_shown.Step(Shown, dt, new(4.2f, 1f)), 0, 1);
         for (var i = 0; i < _games.Count; i++)
         {
             var targetX = anchor.X + _model.OffsetOf(i);
@@ -179,7 +183,7 @@ public partial class Shelf : Node2D
             var center = new Vector2(x + side * away * 140, anchor.Y - metrics.FocusLift * grown + (1 - appear) * 46);
             var size = new Vector2(metrics.CardWidth, metrics.CardHeight) * scale;
             var hidden = focused && HideFocused;
-            var opacity = hidden ? 0 : Mathf.Clamp(appear, 0, 1) * (focused ? 1 : 1 - away);
+            var opacity = hidden ? 0 : Mathf.Clamp(appear, 0, 1) * (focused ? 1 : 1 - away) * shownNow;
             card.Place(center, size, scale);
             // The focused game's name stands large under the row, so its card shows the picture alone.
             var shown = _games[i];

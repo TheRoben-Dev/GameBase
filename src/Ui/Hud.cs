@@ -12,9 +12,16 @@ public partial class Hud : Control
     private readonly Label _title = Text(Styles.Title), _meta = Text(Styles.Meta);
     private readonly Label _splashTitle = Text(Styles.SplashTitle), _splashStatus = Text(Styles.Body);
     private readonly Label _toast = Text(Styles.Body);
+    private readonly Panel _toastPlate = new() { MouseFilter = MouseFilterEnum.Ignore };
     private readonly ColorRect _pulse = new() { Color = new(1, 1, 1, 0.9f), MouseFilter = MouseFilterEnum.Ignore };
     private readonly ColorRect _veil = new() { MouseFilter = MouseFilterEnum.Ignore };
-    private readonly Control _home = Group(), _splash = Group();
+    private readonly Control _home = Group(), _splash = Group(), _focus = Group();
+    private readonly List<Label> _tabs = [];
+    private readonly ColorRect _tabLine = new() { Color = new(1, 1, 1, 0.9f), MouseFilter = MouseFilterEnum.Ignore };
+    private readonly PanelContainer _tabPrevious = Cap(""), _tabNext = Cap("");
+    private App.Ui.Logic.Spring _tabX, _tabWidth, _focusAlpha;
+    private int _tab = -1;
+    private bool _tabsPlaced;
     private readonly HBoxContainer _hints = new() { MouseFilter = MouseFilterEnum.Ignore };
     private readonly HBoxContainer _splashHints = new() { MouseFilter = MouseFilterEnum.Ignore };
     private App.Ui.Logic.Spring _homeAlpha, _splashAlpha, _titleIn, _toastAlpha;
@@ -25,6 +32,8 @@ public partial class Hud : Control
 
     /// <summary>1 while the home screen is what the user looks at.</summary>
     public float HomeShown { get; set; }
+    /// <summary>1 while the home row itself is in front: the focused game's name and its line are shown.</summary>
+    public float FocusShown { get; set; } = 1;
     /// <summary>1 while the splash text is up.</summary>
     public float SplashShown { get; set; }
     /// <summary>The line under the splash title breathes while this is on, to say that something is happening.</summary>
@@ -42,16 +51,28 @@ public partial class Hud : Control
         AddChild(_home);
         _home.AddChild(_wordmark);
         _home.AddChild(_clock);
-        _home.AddChild(_title);
-        _home.AddChild(_meta);
+        _home.AddChild(_focus);
+        _focus.AddChild(_title);
+        _focus.AddChild(_meta);
         _home.AddChild(_hints);
+        _home.AddChild(_tabLine);
+        _home.AddChild(_tabPrevious);
+        _home.AddChild(_tabNext);
         AddChild(_splash);
         _splash.AddChild(_veil);
         _splash.AddChild(_splashTitle);
         _splash.AddChild(_splashStatus);
         _splash.AddChild(_pulse);
         _splash.AddChild(_splashHints);
+        // A message may come up over anything, so it brings its own dark plate.
+        var plate = new StyleBoxFlat { BgColor = new(0.02f, 0.03f, 0.05f, 0.86f), BorderColor = new(1, 1, 1, 0.16f) };
+        plate.SetCornerRadiusAll(16);
+        plate.SetBorderWidthAll(1);
+        _toastPlate.AddThemeStyleboxOverride("panel", plate);
+        _toastPlate.Modulate = Colors.Transparent;
+        AddChild(_toastPlate);
         AddChild(_toast);
+        _toast.AutowrapMode = TextServer.AutowrapMode.WordSmart;
         _toast.HorizontalAlignment = HorizontalAlignment.Center;
         _clock.HorizontalAlignment = HorizontalAlignment.Right;
         _splashStatus.AutowrapMode = TextServer.AutowrapMode.WordSmart;
@@ -65,14 +86,14 @@ public partial class Hud : Control
         // moves yet. Later nothing is new, and the launch can start without a stumble.
         AddChild(_warm);
         var y = 0f;
-        foreach (var style in new[] { Styles.CardTitle, Styles.Title, Styles.Meta, Styles.Small, Styles.Wordmark, Styles.Hint, Styles.Glyph, Styles.SplashTitle, Styles.Body })
+        foreach (var style in Styles.All)
         {
             _warm.AddChild(new Label
             {
                 LabelSettings = style, MouseFilter = MouseFilterEnum.Ignore, Position = new(0, y),
                 Text = "ABCDEFGHIJKLMNOPQRSTUVWXYZ abcdefghijklmnopqrstuvwxyz 0123456789 .,:;!?'\"-·&()/+",
             });
-            y += 70;
+            y += 60;
         }
     }
 
@@ -111,25 +132,60 @@ public partial class Hud : Control
     public void SetHints(params (string Button, string Does)[] hints) => Fill(_hints, ref _hintKey, hints);
     public void SetSplashHints(params (string Button, string Does)[] hints) => Fill(_splashHints, ref _splashHintKey, hints);
 
+    /// <summary>The sections of the top bar, which one is open, and the buttons that go left and right along them.</summary>
+    public void SetSections(IReadOnlyList<string> names, int current, string previous, string next)
+    {
+        while (_tabs.Count < names.Count)
+        {
+            var tab = Text(Styles.Tab);
+            _home.AddChild(tab);
+            _tabs.Add(tab);
+        }
+        for (var i = 0; i < _tabs.Count; i++)
+        {
+            _tabs[i].Visible = i < names.Count;
+            if (i < names.Count && _tabs[i].Text != names[i]) _tabs[i].Text = names[i];
+        }
+        _tab = Math.Clamp(current, 0, Math.Max(0, names.Count - 1));
+        foreach (var (cap, text) in new[] { (_tabPrevious, previous), (_tabNext, next) })
+            if (cap.GetChild<Label>(0) is { } label && label.Text != text) label.Text = text;
+    }
+
+    private static PanelContainer Cap(string button)
+    {
+        var cap = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        var box = new StyleBoxFlat { BgColor = new(1, 1, 1, 0.88f) };
+        box.SetCornerRadiusAll(15);
+        box.ContentMarginLeft = box.ContentMarginRight = button.Length == 1 ? 10 : 12;
+        box.ContentMarginTop = box.ContentMarginBottom = 3;
+        cap.AddThemeStyleboxOverride("panel", box);
+        cap.AddChild(new Label { Text = button, LabelSettings = Styles.Glyph, MouseFilter = MouseFilterEnum.Ignore });
+        return cap;
+    }
+
     private static void Fill(HBoxContainer row, ref string current, (string Button, string Does)[] hints)
     {
         var key = string.Join("|", hints.Select(h => h.Button + "=" + h.Does));
         if (key == current) return;
         current = key;
-        foreach (var child in row.GetChildren()) child.QueueFree();
-        foreach (var (button, does) in hints)
+        // The nodes of the old hints are used again. Making new ones costs more than a frame should.
+        var nodes = row.GetChildren();
+        for (var i = 0; i < hints.Length; i++)
         {
-            var cap = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
-            var box = new StyleBoxFlat { BgColor = new(1, 1, 1, 0.88f) };
-            box.SetCornerRadiusAll(15);
-            box.ContentMarginLeft = box.ContentMarginRight = button.Length == 1 ? 10 : 12;
-            box.ContentMarginTop = box.ContentMarginBottom = 3;
-            cap.AddThemeStyleboxOverride("panel", box);
-            cap.AddChild(new Label { Text = button, LabelSettings = Styles.Glyph, MouseFilter = MouseFilterEnum.Ignore });
-            row.AddChild(cap);
-            row.AddChild(new Label { Text = does, LabelSettings = Styles.Hint, MouseFilter = MouseFilterEnum.Ignore });
-            row.AddChild(new Control { CustomMinimumSize = new(22, 0), MouseFilter = MouseFilterEnum.Ignore });
+            if (nodes.Count <= i * 3)
+            {
+                row.AddChild(Cap(""));
+                row.AddChild(new Label { LabelSettings = Styles.Hint, MouseFilter = MouseFilterEnum.Ignore });
+                row.AddChild(new Control { CustomMinimumSize = new(22, 0), MouseFilter = MouseFilterEnum.Ignore });
+                nodes = row.GetChildren();
+            }
+            var (button, does) = hints[i];
+            var cap = (PanelContainer)nodes[i * 3];
+            if (cap.GetThemeStylebox("panel") is StyleBoxFlat box) box.ContentMarginLeft = box.ContentMarginRight = button.Length == 1 ? 10 : 12;
+            cap.GetChild<Label>(0).Text = button;
+            ((Label)nodes[i * 3 + 1]).Text = does;
         }
+        for (var i = 0; i < nodes.Count; i++) ((Control)nodes[i]).Visible = i < hints.Length * 3;
     }
 
     /// <param name="focusLeft">Left edge of the focused card. The game's name stands under it.</param>
@@ -144,6 +200,9 @@ public partial class Hud : Control
         _home.Visible = home > 0.004f;
         _splash.Modulate = new(1, 1, 1, splash);
         _splash.Visible = splash > 0.004f;
+        var focusShown = Mathf.Clamp(_focusAlpha.Step(FocusShown, dt, new(5f, 1f)), 0, 1);
+        _focus.Modulate = new(1, 1, 1, focusShown);
+        _focus.Visible = focusShown > 0.004f;
         if (_warm is not null)
         {
             (_splash.Visible, _splash.Modulate) = (true, new(1, 1, 1, Mathf.Max(splash, 0.01f)));
@@ -165,6 +224,30 @@ public partial class Hud : Control
         _wordmark.Position = new(edge, 58);
         _clock.Size = new(300, 0);
         _clock.Position = new(view.X - edge - 300, 54);
+
+        // The sections follow the name, with the buttons that walk along them at either end.
+        var tabX = edge + _wordmark.GetMinimumSize().X + 64;
+        var capHeight = _tabPrevious.GetMinimumSize().Y;
+        _tabPrevious.Position = new(tabX, 58 + (_wordmark.GetMinimumSize().Y - capHeight) / 2);
+        _tabPrevious.Size = _tabPrevious.GetMinimumSize();
+        tabX += _tabPrevious.GetMinimumSize().X + 26;
+        for (var i = 0; i < _tabs.Count && _tabs[i].Visible; i++)
+        {
+            var size = _tabs[i].GetMinimumSize();
+            _tabs[i].Position = new(tabX, 58 + (_wordmark.GetMinimumSize().Y - size.Y) / 2);
+            _tabs[i].Modulate = new(1, 1, 1, i == _tab ? 1 : 0.5f);
+            if (i == _tab)
+            {
+                if (!_tabsPlaced) { _tabX.SnapTo(tabX); _tabWidth.SnapTo(size.X); }
+                _tabsPlaced = true;
+                _tabLine.Position = new(_tabX.Step(tabX, dt, App.Ui.Logic.SpringTuning.Snappy), _tabs[i].Position.Y + size.Y + 6);
+                _tabLine.Size = new(_tabWidth.Step(size.X, dt, App.Ui.Logic.SpringTuning.Snappy), 3);
+            }
+            tabX += size.X + 38;
+        }
+        _tabNext.Position = new(tabX - 12, _tabPrevious.Position.Y);
+        _tabNext.Size = _tabNext.GetMinimumSize();
+        _tabLine.Visible = _tabPrevious.Visible = _tabNext.Visible = _tab >= 0 && _tabs.Count > 0;
 
         var titleY = shelfBottom + 40;
         var titleX = Mathf.Clamp(focusLeft, edge, Mathf.Max(edge, view.X - edge - 720));
@@ -193,7 +276,15 @@ public partial class Hud : Control
         var toast = Mathf.Clamp(_toastAlpha.Step(_toastLeft > 0 ? 1 : 0, dt, fade), 0, 1);
         _toast.Modulate = new(1, 1, 1, toast);
         _toast.Visible = toast > 0.004f;
-        _toast.Size = new(view.X - 2 * edge, 0);
-        _toast.Position = new(edge, 120);
+        var toastWidth = Mathf.Min(view.X - 2 * edge, 1300);
+        _toast.Size = new(toastWidth, 0);
+        _toast.Position = new((view.X - toastWidth) / 2, 112);
+        var words = _toast.GetMinimumSize();
+        var line = _toast.LabelSettings.Font.GetStringSize(_toast.Text, HorizontalAlignment.Left, -1, _toast.LabelSettings.FontSize).X;
+        var plateWidth = Mathf.Min(line, toastWidth) + 56;
+        _toastPlate.Modulate = _toast.Modulate;
+        _toastPlate.Visible = _toast.Visible;
+        _toastPlate.Position = new((view.X - plateWidth) / 2, 112 - 10);
+        _toastPlate.Size = new(plateWidth, words.Y + 22);
     }
 }
