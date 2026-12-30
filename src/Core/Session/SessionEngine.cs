@@ -3,6 +3,7 @@ using App.Core.Config;
 using App.Core.Diagnostics;
 using App.Core.Focus;
 using App.Core.Games;
+using App.Core.Input;
 using App.Core.Platform;
 using App.Core.Safety;
 using App.Core.Stores;
@@ -15,11 +16,13 @@ public sealed record AttentionItem(string Id, string Process, string Title, stri
 
 /// <summary>What the UI needs to know about the session. Replaced as a whole whenever something changes.</summary>
 /// <param name="Guarded">False in safe mode, and when the session had to stop changing the system.</param>
+/// <param name="Notices">Things the user should know about the running game, such as "game-elevated".</param>
 public sealed record SessionView(
     SessionState State, string? GameId, GamePhase? Phase, bool LaunchTimedOut,
-    bool Online, IReadOnlyList<AttentionItem> Attention, string? LastError, bool Guarded)
+    bool Online, IReadOnlyList<AttentionItem> Attention, string? LastError, bool Guarded, IReadOnlyList<string> Notices)
 {
-    public bool SameAs(SessionView o) => this with { Attention = o.Attention } == o && Attention.SequenceEqual(o.Attention);
+    public bool SameAs(SessionView o) => this with { Attention = o.Attention, Notices = o.Notices } == o
+        && Attention.SequenceEqual(o.Attention) && Notices.SequenceEqual(o.Notices);
 }
 
 /// <param name="SafeMode">Never close Explorer or change system settings.</param>
@@ -51,6 +54,12 @@ public sealed class SessionEngine : IDisposable
     private readonly ConcurrentQueue<WindowEvent> _windowEvents = new();
     private readonly HashSet<int> _ownPids;
     private readonly Dictionary<WindowHandle, AttentionItem> _attention = [];
+    private readonly SortedSet<string> _notices = [];
+    private readonly InputGuardOptions _input;
+    private readonly TimeSpan _focusPoll;
+    private readonly bool _adopt;
+    private WindowHandle _lastForeground;
+    private DateTimeOffset _nextFocusPoll;
 
     private WindowHandle _uiWindow;
     private SessionState _state = SessionState.Desktop;
@@ -72,6 +81,7 @@ public sealed class SessionEngine : IDisposable
         public GameProcessMatcher? Matcher;
         public IReadOnlyList<ProcessInfo> Processes = [];
         public HashSet<int> Pids = [];
+        public DateTimeOffset StartedAt;
         public WindowInfo? Window;
         public bool ShowWindows;
     }
@@ -83,6 +93,16 @@ public sealed class SessionEngine : IDisposable
         _options = options with { SafeMode = options.SafeMode || flags.IsOn(FeatureFlags.SafeMode) };
         _closeMethod = flags.Get(FeatureFlags.ExplorerClose);
         _recloseLimit = flags.GetInt(FeatureFlags.ExplorerRecloseLimit);
+        _focusPoll = flags.GetMs(FeatureFlags.FocusPollMs);
+        _adopt = flags.IsOn(FeatureFlags.AdoptFullscreen);
+        _input = new(
+            BlockSystemKeys: !_options.SafeMode && flags.IsOn(FeatureFlags.BlockKeys),
+            Combo: Shortcut.ParseButtons(flags.Get(FeatureFlags.PadCombo))
+                ?? Unreadable(FeatureFlags.PadCombo, Shortcut.ParseButtons(FeatureFlags.PadCombo.Default)!.Value),
+            MenuHold: flags.GetMs(FeatureFlags.MenuHoldMs), ExitHold: flags.GetMs(FeatureFlags.ExitHoldMs),
+            ExitShortcut: Shortcut.Parse(flags.Get(FeatureFlags.ExitShortcut))
+                ?? Unreadable(FeatureFlags.ExitShortcut, Shortcut.Parse(FeatureFlags.ExitShortcut.Default)!));
+        os.Input.Signaled += OnSignal;
         _policy = new(flags);
         _takeMethods = flags.GetList(FeatureFlags.TakeMethods);
         Timeline = timeline ?? new();
@@ -91,10 +111,19 @@ public sealed class SessionEngine : IDisposable
         os.Foreground.WindowChanged += OnWindowChanged;
     }
 
+    // The exit signals are a safety feature, so a value that can't be read falls back to the default instead of to nothing.
+    private T Unreadable<T>(FlagDefinition flag, T fallback)
+    {
+        _log.Warn("config.flag-unreadable", ("flag", flag.Name), ("value", _flags.Get(flag)));
+        return fallback;
+    }
+
     public SessionView View { get; private set; }
     public FocusTimeline Timeline { get; }
     /// <summary>Raised on the stepping thread.</summary>
     public event Action<SessionView>? Changed;
+    /// <summary>Raised on the stepping thread, after the session reacted to the signal.</summary>
+    public event Action<InputSignal>? Signal;
     /// <summary>Raised on any thread when there is work, so that the owner can step early instead of polling fast.</summary>
     public event Action? WorkAvailable;
 
@@ -120,6 +149,12 @@ public sealed class SessionEngine : IDisposable
         (_guarded, _shellClosed, _keepingShell, _recloses) = (false, false, false, 0);
         try { _os.Foreground.Start(); }
         catch (Exception e) { _log.Error("guard.start-failed", ("error", e)); }
+        try
+        {
+            _os.Input.Start(_input);
+            _log.Info("input.started", ("active", string.Join(",", _os.Input.Active)));
+        }
+        catch (Exception e) { _log.Error("input.start-failed", ("error", e)); }
 
         var unguarded = _options.SafeMode ? "safe-mode" : _os.Elevated ? "elevated" : null;
         if (unguarded is null)
@@ -162,8 +197,11 @@ public sealed class SessionEngine : IDisposable
         _launch?.Cancel.Cancel();
         _launch = null;
         _attention.Clear();
+        _notices.Clear();
         try { _os.Foreground.Stop(); }
         catch (Exception e) { _log.Error("guard.stop-failed", ("error", e)); }
+        try { _os.Input.Stop(); }
+        catch (Exception e) { _log.Error("input.stop-failed", ("error", e)); }
         if (_guarded)
         {
             RestoreReport report;
@@ -245,7 +283,7 @@ public sealed class SessionEngine : IDisposable
         // Task.Run keeps a slow or throwing store away from the session thread.
         var task = Task.Run(() => launch(cancel.Token), cancel.Token);
         _ = task.ContinueWith(_ => WorkAvailable?.Invoke(), TaskScheduler.Default);
-        _launch = new(game, task, cancel, new(_flags, Now));
+        _launch = new(game, task, cancel, new(_flags, Now)) { StartedAt = Now };
         _nextPoll = Now;
     });
 
@@ -279,7 +317,8 @@ public sealed class SessionEngine : IDisposable
 
     public void ReturnToGame() => Post(() =>
     {
-        if (Move(SessionTrigger.ReturnToGame) && _launch?.Window is { } window) Take(window.Handle, "return-to-game");
+        // Without a game window there is nothing to return to, and the UI stays where the user can act.
+        if (GameWindow() is { } window && Move(SessionTrigger.ReturnToGame)) Take(window.Handle, "return-to-game");
     });
 
     /// <param name="force">Ends the processes. The UI only sends this after the user confirmed it.</param>
@@ -318,6 +357,7 @@ public sealed class SessionEngine : IDisposable
         while (_commands.TryDequeue(out var command)) Guarded("command", command);
         while (_windowEvents.TryDequeue(out var e)) Guarded("window-event", () => HandleWindow(e));
         Guarded("launch", UpdateLaunch);
+        Guarded("focus", CheckFocus);
         Guarded("safety", CheckSafety);
         Publish();
     }
@@ -394,12 +434,15 @@ public sealed class SessionEngine : IDisposable
         launch.Pids = [.. launch.Processes.Select(p => p.Pid)];
         launch.Window = launch.Pids.Count == 0 ? null : _os.Foreground.EnumerateWindows()
             .Where(w => w.IsRealWindow && launch.Pids.Contains(w.Pid)).MaxBy(w => (long)w.Width * w.Height);
+        // Windows keeps a normal process away from one that runs as administrator: no path, no start time, no close request.
+        if (launch.Processes.Any(p => p.Key.StartedTicks == 0 && p.Path is null)) _notices.Add("game-elevated");
     }
 
     private void EndGame(string reason)
     {
         _log.Info("game.ended", ("game", _launch?.Game.Id), ("reason", reason));
         _launch = null;
+        _notices.Clear();
         Move(SessionTrigger.GameEnded);
         if (_keepingShell)
         {
@@ -411,29 +454,44 @@ public sealed class SessionEngine : IDisposable
 
     private void HandleWindow(WindowEvent e)
     {
-        if (e.Kind == WindowEventKind.Destroyed) { _attention.Remove(e.Handle); return; }
-        if (e.Kind != WindowEventKind.Foreground || _state is SessionState.Desktop or SessionState.Exiting) return;
+        if (e.Kind == WindowEventKind.Destroyed) _attention.Remove(e.Handle);
+        else if (e.Kind == WindowEventKind.Foreground) HandleForeground(e.Handle, e.At);
+    }
+
+    private void HandleForeground(WindowHandle handle, DateTimeOffset at)
+    {
+        if (_state is SessionState.Desktop or SessionState.Exiting) return;
         // Events can arrive late. Only the window that is in front now matters.
-        if (_os.Foreground.Foreground != e.Handle || _os.Foreground.Describe(e.Handle) is not { } window) return;
+        if (_os.Foreground.Foreground != handle || _os.Foreground.Describe(handle) is not { } window) return;
+        _lastForeground = handle;
 
         var started = _time.GetTimestamp();
+        var own = _ownPids.Contains(window.Pid);
         // A game that has just started may come to the front before the next poll finds its process.
-        if (_launch is { } launch && !launch.Pids.Contains(window.Pid) && !_ownPids.Contains(window.Pid)) RefreshGame(launch);
-        var pids = _launch?.Pids ?? [];
-        var classification = _classifier.Classify(window, new(_launch?.Game.Id, pids, _ownPids));
+        if (_launch is { } launch && !own && !launch.Pids.Contains(window.Pid)) RefreshGame(launch);
+        var classification = _classifier.Classify(window, new(_launch?.Game.Id, _launch?.Pids ?? [], _ownPids));
+        if (classification.Class == WindowClass.Unknown && TryAdopt(window)) classification = new(WindowClass.Game, "adopted-fullscreen");
         var decision = _policy.Decide(window, classification, Now);
         if (_launch is { ShowWindows: true } && _state == SessionState.Launching)
             decision = decision with { Action = FocusAction.Allow };
-        // Windows activates our UI when a popup over the game closes. Hand focus on to the game.
-        if (classification.Class == WindowClass.Own && _state == SessionState.InGame &&
-            _launch is { Lifetime.Phase: GamePhase.Running, Window: { } game } &&
-            _os.Foreground.Describe(game.Handle) is not null && _policy.TryConsume(window, Now))
-            decision = decision with { Action = FocusAction.Correct };
+
+        if (classification.Class == WindowClass.Game && _state is SessionState.InGame or SessionState.Launching)
+        {
+            // With the UI directly behind the game, Windows falls back to the UI when the game's window closes.
+            _os.Foreground.PlaceBehind(_uiWindow, window.Handle);
+        }
+        else if (own && _state == SessionState.InGame && GameWindow() is not null)
+        {
+            // Windows activates our UI when a popup over the game closes. Hand focus on to the game.
+            if (_policy.TryConsume(window, Now)) decision = decision with { Action = FocusAction.Correct };
+            // The game keeps giving focus away. Stay in the UI, where the user can choose.
+            else Move(SessionTrigger.OpenUi);
+        }
 
         FocusAttempt? attempt = null;
         if (decision.Action == FocusAction.Correct)
         {
-            if (classification.Class != WindowClass.Own) _os.Foreground.SendBehind(window.Handle);
+            if (!own) _os.Foreground.SendBehind(window.Handle);
             attempt = Take(FocusTarget(), "guard");
         }
         if (decision.NeedsAttention)
@@ -441,11 +499,63 @@ public sealed class SessionEngine : IDisposable
 
         Timeline.Add(new()
         {
-            At = e.At, State = _state.ToString(), GameId = _launch?.Game.Id, Window = window,
+            At = at, State = _state.ToString(), GameId = _launch?.Game.Id, Window = window,
+            Relation = own ? "own" : classification.Class == WindowClass.Game ? "game" : "other",
             Class = classification.Class, Rule = classification.Rule, Action = decision.Action,
             Method = attempt?.Method, Restored = attempt?.Success, TookMs = _time.GetElapsedTime(started).TotalMilliseconds,
         });
     }
+
+    /// <summary>
+    /// Some games can't be tied to their launch: they live in another launcher's folder and are started by a service.
+    /// Pushing their window behind would look like a game that never starts. So while a launch is active, a new
+    /// program's fullscreen window that no rule knows is taken to be the game.
+    /// </summary>
+    private bool TryAdopt(WindowInfo window)
+    {
+        if (!_adopt || _launch is not { Matcher: { } matcher } launch || _state is not (SessionState.Launching or SessionState.InGame)) return false;
+        if (!window.IsRealWindow || !window.CoversMonitor) return false;
+        var process = _os.Processes.Snapshot().FirstOrDefault(p => p.Pid == window.Pid);
+        // Only a program that started after the launch can be its game. A start time of 0 means Windows won't say.
+        if (process is null || (process.Key.StartedTicks != 0 && process.Key.StartedTicks < launch.StartedAt.UtcTicks)) return false;
+        matcher.Adopt(process.Key);
+        RefreshGame(launch);
+        _log.Info("game.adopted", ("game", launch.Game.Id), ("process", process.Name), ("title", window.Title));
+        return launch.Pids.Contains(window.Pid);
+    }
+
+    /// <summary>Catches what the event stream missed: a dropped event, or a game window that came back without taking focus.</summary>
+    private void CheckFocus()
+    {
+        if (_focusPoll <= TimeSpan.Zero || Now < _nextFocusPoll || _state is not (SessionState.InGame or SessionState.Launching)) return;
+        _nextFocusPoll = Now + _focusPoll;
+        var front = _os.Foreground.Foreground;
+        if (front.IsNone)
+        {
+            // Nothing has focus, which Windows allows for a moment. Don't leave it that way.
+            if (_lastForeground.IsNone) Take(FocusTarget(), "nothing-focused");
+            _lastForeground = WindowHandle.None;
+        }
+        else if (front != _lastForeground || (front == _uiWindow && _state == SessionState.InGame && GameWindow() is not null))
+            HandleForeground(front, Now);
+    }
+
+    private WindowInfo? GameWindow() =>
+        _launch is { Lifetime.Phase: GamePhase.Running, Window: { } game } && _os.Foreground.Describe(game.Handle) is not null ? game : null;
+
+    private void OnSignal(InputSignal signal) => Post(() =>
+    {
+        if (_state is SessionState.Desktop or SessionState.Exiting) return;
+        _log.Info("input.signal", ("signal", signal), ("state", _state));
+        if (signal == InputSignal.Exit)
+        {
+            ExitNow("exit-signal");
+            return;
+        }
+        if (_state == SessionState.InGame && Move(SessionTrigger.OpenUi)) Take(_uiWindow, "menu");
+        else if (_state == SessionState.Overlay && GameWindow() is { } game && Move(SessionTrigger.ReturnToGame)) Take(game.Handle, "menu");
+        Signal?.Invoke(signal);
+    });
 
     private WindowHandle FocusTarget() =>
         _state == SessionState.InGame && _launch?.Window is { } window && _os.Foreground.Describe(window.Handle) is not null
@@ -479,11 +589,12 @@ public sealed class SessionEngine : IDisposable
     private static List<ProcessKey> Keys(Launch launch) => [.. launch.Processes.Select(p => p.Key)];
 
     private SessionView Snapshot() => new(_state, _launch?.Game.Id, _launch?.Lifetime.Phase, _launch?.Lifetime.TimedOut ?? false,
-        _os.Network.IsOnline, [.. _attention.Values], _error, _guarded);
+        _os.Network.IsOnline, [.. _attention.Values], _error, _guarded, [.. _notices]);
 
     public void Dispose()
     {
         _os.Foreground.WindowChanged -= OnWindowChanged;
+        _os.Input.Signaled -= OnSignal;
         _os.Foreground.Stop();
     }
 }

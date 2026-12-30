@@ -13,7 +13,8 @@ namespace App.Host;
 
 /// <summary>Accepts UI connections, validates every request and translates between the protocol and the engine.</summary>
 public sealed class HostServer(string pipeName, string sessionId, string platform, SessionEngine engine,
-    IReadOnlyList<IStoreProvider> stores, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null)
+    IReadOnlyList<IStoreProvider> stores, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null,
+    Action<Core.Input.InputSignal>? simulateSignal = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -42,6 +43,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     public async Task RunAsync(CancellationToken ct)
     {
         engine.Changed += Broadcast;
+        engine.Signal += BroadcastSignal;
         var connections = new List<Task>();
         try
         {
@@ -64,7 +66,11 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             }
         }
         catch (OperationCanceledException) { }
-        finally { engine.Changed -= Broadcast; }
+        finally
+        {
+            engine.Changed -= Broadcast;
+            engine.Signal -= BroadcastSignal;
+        }
         await Task.WhenAll(connections);
     }
 
@@ -166,23 +172,28 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             case SimControl sim:
                 if (stores.OfType<SimStore>().FirstOrDefault() is not { } store) return new Failure("unsupported", "Not a simulator host");
                 if (sim.Scenario is not null && !SimScenarios.All.Contains(sim.Scenario)) return new Failure("invalid", "Unknown scenario");
-                store.ForcedScenario = sim.Scenario;
+                if (sim.Signal is not (null or "menu" or "exit")) return new Failure("invalid", "Unknown signal");
+                if (sim.Signal is null) store.ForcedScenario = sim.Scenario;
+                else simulateSignal?.Invoke(sim.Signal == "menu" ? Core.Input.InputSignal.Menu : Core.Input.InputSignal.Exit);
                 return new Ack();
             default:
                 return new Failure("unsupported", "Unknown request");
         }
     }
 
-    private void Broadcast(SessionView view)
+    private void BroadcastSignal(Core.Input.InputSignal signal) => Send(new InputSignaled(Camel(signal)));
+
+    private void Broadcast(SessionView view) => Send(ToMessage(view));
+
+    private void Send(HostMessage message)
     {
-        var message = ToMessage(view);
         lock (_gate)
             foreach (var client in _clients)
                 if (!client.Writer.TryWrite(message)) client.Writer.TryComplete();
     }
 
     private static SessionChanged ToMessage(SessionView v) => new(Camel(v.State), v.GameId, v.Phase is { } p ? Camel(p) : null,
-        v.LaunchTimedOut, v.Online, [.. v.Attention.Select(a => new AttentionDto(a.Id, a.Process, a.Title, a.Reason))], v.LastError, v.Guarded);
+        v.LaunchTimedOut, v.Online, [.. v.Attention.Select(a => new AttentionDto(a.Id, a.Process, a.Title, a.Reason))], v.LastError, v.Guarded, v.Notices);
 
     private static string Camel<T>(T value) where T : struct, Enum => JsonNamingPolicy.CamelCase.ConvertName(value.ToString());
 }

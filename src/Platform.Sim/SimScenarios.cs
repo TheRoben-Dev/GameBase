@@ -7,10 +7,11 @@ namespace App.Platform.Sim;
 public static class SimScenarios
 {
     public const string Normal = "normal", Slow = "slow", Handoff = "handoff", Restart = "restart",
-        FocusSteal = "focus-steal", RequiredDialog = "required-dialog", Crash = "crash", NetworkLoss = "network-loss";
+        FocusSteal = "focus-steal", RequiredDialog = "required-dialog", Crash = "crash", NetworkLoss = "network-loss",
+        Detached = "detached";
 
     public static IReadOnlyList<string> All { get; } =
-        [Normal, Slow, Handoff, Restart, FocusSteal, RequiredDialog, Crash, NetworkLoss];
+        [Normal, Slow, Handoff, Restart, FocusSteal, RequiredDialog, Crash, NetworkLoss, Detached];
 
     public static LaunchSession Start(SimWorld world, Game game, string scenario)
     {
@@ -80,6 +81,15 @@ public static class SimScenarios
                 world.After(400, () => { var p = Run(); world.After(1500, () => Window(p)); });
                 world.After(4000, () => world.Online = false);
                 world.After(12_000, () => world.Online = true);
+                break;
+            case Detached:
+                // The game belongs to another launcher: started by its service, from its folder. Nothing ties it to the launch.
+                world.After(1500, () =>
+                {
+                    var p = world.StartProcess("othergame", @"C:\Program Files\Other Launcher\Games\Other\othergame.exe");
+                    world.After(1500, () => Window(p));
+                    world.After(9000, () => End(p));
+                });
                 break;
             default:
                 throw new ArgumentException($"Unknown scenario '{scenario}'");

@@ -113,9 +113,12 @@ public sealed class ProcessTracker : IProcessTracker, IDisposable
         catch (Exception e) when (e is ArgumentException or InvalidOperationException or Win32Exception) { return "?"; }
     }
 
+    // Windows counts from the year 1601, .NET from the year 1. Converted here so that Core can compare with its own clock.
+    private const long TicksFrom1601 = 504_911_232_000_000_000;
+
     private static long StartTime(SafeHandle process) =>
         PInvoke.GetProcessTimes(process, out var created, out _, out _, out _)
-            ? ((long)created.dwHighDateTime << 32) | (uint)created.dwLowDateTime : 0;
+            ? ((((long)created.dwHighDateTime << 32) | (uint)created.dwLowDateTime) + TicksFrom1601) : 0;
 
     private static string? ImagePath(SafeHandle process)
     {

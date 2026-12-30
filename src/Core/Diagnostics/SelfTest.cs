@@ -1,3 +1,5 @@
+using App.Core.Config;
+using App.Core.Input;
 using App.Core.Platform;
 using App.Core.Safety;
 
@@ -70,6 +72,20 @@ public sealed class SelfTest(PlatformServices os, AppPaths paths, Func<SnapshotS
             var front = os.Foreground.Describe(os.Foreground.Foreground);
             os.Foreground.Stop();
             return (CheckStatus.Pass, front is null ? "no window is in front" : $"in front: {front.ProcessName}");
+        });
+        Check("Exit shortcut and controller can be watched", () =>
+        {
+            // Without key blocking: a self-test must not take keys away from whoever is at the PC.
+            var options = new InputGuardOptions(false, PadButtons.Back | PadButtons.Start, TimeSpan.FromMilliseconds(600), TimeSpan.FromSeconds(3),
+                Shortcut.Parse(new FeatureFlags().Get(FeatureFlags.ExitShortcut)));
+            os.Input.Start(options);
+            try
+            {
+                var active = os.Input.Active;
+                return (active.Contains("hotkey") ? CheckStatus.Pass : CheckStatus.Fail, active.Contains("hotkey") ? string.Join(", ", active)
+                    : $"another program holds {options.ExitShortcut}; set {FeatureFlags.ExitShortcut.Name} to a free shortcut");
+            }
+            finally { os.Input.Stop(); }
         });
         Check("Network state can be read", () => (CheckStatus.Pass, os.Network.IsOnline ? "online" : "offline"));
         Check("Secrets can be stored", () =>

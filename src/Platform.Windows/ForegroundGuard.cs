@@ -196,5 +196,9 @@ public sealed class ForegroundGuard : IForegroundGuard, IDisposable
         PInvoke.SetWindowPos(ToHwnd(handle), new HWND(1), 0, 0, 0, 0, SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
             SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
 
+    public bool PlaceBehind(WindowHandle handle, WindowHandle reference) =>
+        PInvoke.SetWindowPos(ToHwnd(handle), ToHwnd(reference), 0, 0, 0, 0, SET_WINDOW_POS_FLAGS.SWP_NOMOVE | SET_WINDOW_POS_FLAGS.SWP_NOSIZE |
+            SET_WINDOW_POS_FLAGS.SWP_NOACTIVATE | SET_WINDOW_POS_FLAGS.SWP_ASYNCWINDOWPOS);
+
     private static HWND ToHwnd(WindowHandle handle) => new((nint)handle.Value);
 }

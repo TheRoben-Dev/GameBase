@@ -45,8 +45,8 @@ public sealed record OpenUi : Request;
 public sealed record ReturnToGame : Request;
 public sealed record CloseGame(bool Force) : Request;
 public sealed record ResolveAttention(string Id, bool Show) : Request;
-/// <summary>Simulator only. Forces a scenario for later launches, or clears it with null.</summary>
-public sealed record SimControl(string? Scenario) : Request;
+/// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu or exit.</summary>
+public sealed record SimControl(string? Scenario, string? Signal = null) : Request;
 
 /// <summary>Sent by the host, either as a reply (Seq set) or on its own (Seq zero).</summary>
 [JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
@@ -55,6 +55,7 @@ public sealed record SimControl(string? Scenario) : Request;
 [JsonDerivedType(typeof(Failure), "failure")]
 [JsonDerivedType(typeof(LibraryData), "library")]
 [JsonDerivedType(typeof(SessionChanged), "session")]
+[JsonDerivedType(typeof(InputSignaled), "input")]
 public abstract record HostMessage
 {
     public int Seq { get; init; }
@@ -70,7 +71,10 @@ public sealed record GameDto(string Id, string Store, string Title, bool Install
 /// <param name="Phase">starting, running, exitPending or exited; null without a game.</param>
 /// <param name="Guarded">False in safe mode, and after the session had to stop changing the system.</param>
 public sealed record SessionChanged(string State, string? GameId, string? Phase, bool LaunchTimedOut, bool Online,
-    IReadOnlyList<AttentionDto> Attention, string? Error, bool Guarded) : HostMessage;
+    IReadOnlyList<AttentionDto> Attention, string? Error, bool Guarded, IReadOnlyList<string> Notices) : HostMessage;
+/// <summary>The user gave one of the Host's reserved inputs. Sent after the session state reacted to it.</summary>
+/// <param name="Signal">menu or exit.</param>
+public sealed record InputSignaled(string Signal) : HostMessage;
 public sealed record AttentionDto(string Id, string Process, string Title, string Reason);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,

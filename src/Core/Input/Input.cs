@@ -1,0 +1,119 @@
+namespace App.Core.Input;
+
+/// <summary>Controller buttons, with the bit values that XInput uses.</summary>
+[Flags]
+public enum PadButtons : ushort
+{
+    None = 0,
+    DpadUp = 0x0001, DpadDown = 0x0002, DpadLeft = 0x0004, DpadRight = 0x0008,
+    Start = 0x0010, Back = 0x0020, LeftThumb = 0x0040, RightThumb = 0x0080,
+    LeftShoulder = 0x0100, RightShoulder = 0x0200,
+    A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000,
+}
+
+public enum InputSignal
+{
+    /// <summary>Open or close the quick menu.</summary>
+    Menu,
+    /// <summary>Leave the session and return to the desktop, now.</summary>
+    Exit,
+}
+
+[Flags]
+public enum KeyModifiers { None = 0, Alt = 1, Control = 2, Shift = 4, Win = 8 }
+
+/// <summary>A keyboard shortcut as modifiers plus one Windows virtual-key code.</summary>
+public sealed record Shortcut(KeyModifiers Modifiers, int VirtualKey)
+{
+    private static readonly Dictionary<string, int> Keys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ["backspace"] = 0x08, ["tab"] = 0x09, ["enter"] = 0x0D, ["pause"] = 0x13, ["escape"] = 0x1B, ["esc"] = 0x1B,
+        ["space"] = 0x20, ["pageup"] = 0x21, ["pagedown"] = 0x22, ["end"] = 0x23, ["home"] = 0x24,
+        ["insert"] = 0x2D, ["delete"] = 0x2E, ["del"] = 0x2E,
+    };
+
+    /// <summary>Reads text like "ctrl+alt+backspace". Null when it is not a usable shortcut.</summary>
+    public static Shortcut? Parse(string text)
+    {
+        var modifiers = KeyModifiers.None;
+        int? key = null;
+        foreach (var part in text.Split('+', StringSplitOptions.TrimEntries))
+        {
+            switch (part.ToLowerInvariant())
+            {
+                case "ctrl" or "control": modifiers |= KeyModifiers.Control; continue;
+                case "alt": modifiers |= KeyModifiers.Alt; continue;
+                case "shift": modifiers |= KeyModifiers.Shift; continue;
+                case "win": modifiers |= KeyModifiers.Win; continue;
+            }
+            if (key is not null) return null;
+            if (Keys.TryGetValue(part, out var named)) key = named;
+            else if (part.Length == 1 && char.IsAsciiLetterOrDigit(part[0])) key = char.ToUpperInvariant(part[0]);
+            else if (part.Length is 2 or 3 && part[0] is 'f' or 'F' && int.TryParse(part[1..], out var f) && f is >= 1 and <= 24) key = 0x70 + f - 1;
+            else return null;
+        }
+        // A shortcut without a modifier would take a plain key away from every game.
+        return key is { } vk && modifiers != KeyModifiers.None ? new(modifiers, vk) : null;
+    }
+
+    /// <summary>Reads text like "back+start". Null when a name is unknown or nothing is named.</summary>
+    public static PadButtons? ParseButtons(string text)
+    {
+        var buttons = PadButtons.None;
+        foreach (var part in text.Split('+', StringSplitOptions.TrimEntries))
+        {
+            if (!Enum.TryParse<PadButtons>(part, ignoreCase: true, out var button) || button == PadButtons.None || int.TryParse(part, out _)) return null;
+            buttons |= button;
+        }
+        return buttons == PadButtons.None ? null : buttons;
+    }
+}
+
+/// <summary>
+/// Turns "these buttons are held on one controller" into signals: the menu after a short hold, the exit when the
+/// hold goes on. Each fires once per press.
+/// </summary>
+public sealed class HoldDetector(PadButtons combo, TimeSpan menuHold, TimeSpan exitHold)
+{
+    private DateTimeOffset? _since;
+    private bool _menuFired, _exitFired;
+
+    public InputSignal? Update(PadButtons held, DateTimeOffset now)
+    {
+        if (combo == PadButtons.None || (held & combo) != combo)
+        {
+            (_since, _menuFired, _exitFired) = (null, false, false);
+            return null;
+        }
+        _since ??= now;
+        var heldFor = now - _since.Value;
+        if (!_exitFired && exitHold > TimeSpan.Zero && heldFor >= exitHold)
+        {
+            _exitFired = _menuFired = true;
+            return InputSignal.Exit;
+        }
+        if (!_menuFired && menuHold > TimeSpan.Zero && heldFor >= menuHold)
+        {
+            _menuFired = true;
+            return InputSignal.Menu;
+        }
+        return null;
+    }
+}
+
+/// <param name="BlockSystemKeys">Keep the Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc away from Windows.</param>
+public sealed record InputGuardOptions(bool BlockSystemKeys, PadButtons Combo, TimeSpan MenuHold, TimeSpan ExitHold, Shortcut? ExitShortcut);
+
+/// <summary>
+/// The Host's own reserved input. It works whatever has focus and whatever state the UI is in, which is what
+/// makes the exit signals a safety feature.
+/// </summary>
+public interface IInputGuard
+{
+    /// <summary>Raised on an arbitrary thread.</summary>
+    event Action<InputSignal>? Signaled;
+    void Start(InputGuardOptions options);
+    void Stop();
+    /// <summary>The parts that are really running, such as "hotkey", "key-block" and "controller". For logs and the self-test.</summary>
+    IReadOnlyList<string> Active { get; }
+}

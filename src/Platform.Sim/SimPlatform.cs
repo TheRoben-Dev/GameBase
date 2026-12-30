@@ -1,10 +1,11 @@
+using App.Core.Input;
 using App.Core.Platform;
 
 namespace App.Platform.Sim;
 
 /// <summary>The platform interfaces on top of a <see cref="SimWorld"/>.</summary>
 public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTracker, ISteamRuntime, IShellController,
-    IDisplayController, IPowerController, ISecretStore, INetworkStatus
+    IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard
 {
     private readonly Dictionary<string, string> _secrets = [];
     private DisplayState _display = new("SIM-1", 1920, 1080, 60, false);
@@ -13,7 +14,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public static PlatformServices Create(SimWorld world)
     {
         var p = new SimPlatform(world);
-        return new("simulator", p, p, p, p, p, p, p, p);
+        return new("simulator", p, p, p, p, p, p, p, p, p);
     }
 
     public event Action<WindowEvent>? WindowChanged
@@ -22,8 +23,8 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
         remove => world.WindowChanged -= value;
     }
 
-    public void Start() { }
-    public void Stop() { }
+    void IForegroundGuard.Start() { }
+    void IForegroundGuard.Stop() { }
     public WindowHandle Foreground => world.Foreground;
 
     public WindowInfo? Describe(WindowHandle handle) => EnumerateWindows().FirstOrDefault(w => w.Handle == handle);
@@ -39,6 +40,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
         methods.Count > 0 && world.Activate(handle) ? new(true, methods[0], [methods[0]]) : new(false, null, methods);
 
     public bool SendBehind(WindowHandle handle) => world.SendBehind(handle);
+    public bool PlaceBehind(WindowHandle handle, WindowHandle reference) => world.PlaceBehind(handle, reference);
 
     public IReadOnlyList<ProcessInfo> Snapshot() => world.Processes;
 
@@ -89,4 +91,14 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public void Delete(string name) => _secrets.Remove(name);
 
     public bool IsOnline => world.Online;
+
+    public event Action<InputSignal>? Signaled
+    {
+        add => world.Signaled += value;
+        remove => world.Signaled -= value;
+    }
+
+    void IInputGuard.Start(InputGuardOptions options) => world.InputGuard = options;
+    void IInputGuard.Stop() => world.InputGuard = null;
+    public IReadOnlyList<string> Active => world.InputGuard is { } o ? o.BlockSystemKeys ? ["hotkey", "key-block", "controller"] : ["hotkey", "controller"] : [];
 }

@@ -1,3 +1,5 @@
+using App.Core.Input;
+
 namespace App.Core.Platform;
 
 // Every OS call goes through these interfaces. Platform.Windows holds the real implementations,
@@ -11,6 +13,7 @@ public readonly record struct WindowHandle(long Value)
 }
 
 /// <summary>PIDs are reused, so a process is identified by PID and start time together.</summary>
+/// <param name="StartedTicks">The UTC start time in .NET ticks, or 0 when the process does not let us read it.</param>
 public readonly record struct ProcessKey(int Pid, long StartedTicks);
 
 public sealed record ProcessInfo(ProcessKey Key, int ParentPid, string Name, string? Path, string? JobId = null)
@@ -46,6 +49,8 @@ public interface IForegroundGuard
     FocusAttempt TakeFocus(WindowHandle handle, IReadOnlyList<string> methods);
     /// <summary>Puts a window at the bottom of the z-order without activating, hiding or closing it.</summary>
     bool SendBehind(WindowHandle handle);
+    /// <summary>Puts a window directly behind another one, without activating either.</summary>
+    bool PlaceBehind(WindowHandle handle, WindowHandle reference);
 }
 
 public sealed record ProcessLaunch(string FileName, IReadOnlyList<string> Arguments, string? WorkingDirectory = null);
@@ -122,7 +127,8 @@ public sealed record PlatformServices(
     IDisplayController Display,
     IPowerController Power,
     ISecretStore Secrets,
-    INetworkStatus Network)
+    INetworkStatus Network,
+    IInputGuard Input)
 {
     /// <summary>
     /// True when this process has more rights than the user's desktop. A shell started from here would run with

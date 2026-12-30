@@ -102,7 +102,7 @@ Func<Hello, (WindowHandle, int)>? mapUi = world is null ? null : _ =>
     var ui = world.StartProcess("ui");
     return (world.OpenWindow(ui.Pid, AppInfo.Name, "UI").Handle, ui.Pid);
 };
-var server = new HostServer(pipeName, sessionId, os.Name, engine, stores, log, mapUi);
+var server = new HostServer(pipeName, sessionId, os.Name, engine, stores, log, mapUi, world is null ? null : world.Signal);
 
 if (world is null)
 {

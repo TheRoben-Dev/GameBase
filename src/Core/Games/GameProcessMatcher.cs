@@ -18,6 +18,9 @@ public sealed class GameProcessMatcher(LaunchSession session)
     private readonly string[] _dirs = [.. session.InstallDirs.Append(session.Game.InstallDir ?? "")
         .Where(d => d.Length > 0).Select(Normalize).Distinct()];
 
+    /// <summary>Makes a process part of the game although nothing ties it to the launch. Its children follow.</summary>
+    public void Adopt(ProcessKey process) => _known.Add(process);
+
     public IReadOnlyList<ProcessInfo> Match(IReadOnlyList<ProcessInfo> snapshot)
     {
         var byPid = new Dictionary<int, ProcessInfo>();

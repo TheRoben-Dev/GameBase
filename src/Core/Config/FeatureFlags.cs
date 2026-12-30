@@ -29,6 +29,18 @@ public sealed class FeatureFlags
         "Correct focus steals during a session.", "on", "off");
     public static readonly FlagDefinition BlockKeys = new("input.blockKeys", "on",
         "Block the Windows key and Alt+Tab during a session.", "on", "off");
+    public static readonly FlagDefinition AdoptFullscreen = new("focus.adoptFullscreen", "on",
+        "While a launch has found no game process, treat a new fullscreen window as the game.", "on", "off");
+    public static readonly FlagDefinition FocusPollMs = new("focus.pollMs", "500",
+        "How often the foreground window is re-checked while a game runs, in case an event was missed. 0 turns this off.");
+    public static readonly FlagDefinition PadCombo = new("input.combo", "back+start",
+        "Controller buttons that open the quick menu when held, and exit to the desktop when held longer.");
+    public static readonly FlagDefinition MenuHoldMs = new("input.menuHoldMs", "600",
+        "How long the combination is held before the quick menu opens. 0 turns this off.");
+    public static readonly FlagDefinition ExitHoldMs = new("input.exitHoldMs", "3000",
+        "How long the combination is held before the session exits to the desktop. 0 turns this off.");
+    public static readonly FlagDefinition ExitShortcut = new("input.exitShortcut", "ctrl+alt+backspace",
+        "Keyboard shortcut that exits to the desktop from anywhere.");
     public static readonly FlagDefinition ExplorerClose = new("explorer.closeMethod", "auto",
         "auto tries Restart Manager, then taskkill. hide only hides the taskbar.", "auto", "restart-manager", "taskkill", "hide");
 
@@ -41,7 +53,8 @@ public sealed class FeatureFlags
 
     public static IReadOnlyList<FlagDefinition> All { get; } =
         [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
-         TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode];
+         TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode,
+         AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut];
 
     private readonly Dictionary<string, string> _values;
 

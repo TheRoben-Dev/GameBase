@@ -1,3 +1,4 @@
+using App.Core.Input;
 using App.Core.Platform;
 
 namespace App.Platform.Sim;
@@ -34,7 +35,18 @@ public sealed class SimWorld(TimeProvider time)
     public bool Online { get; set; } = true;
     public bool ShellRunning { get; set; } = true;
     public bool TaskbarVisible { get; set; } = true;
+    /// <summary>While true, window changes happen without any event, as if the guard had missed them.</summary>
+    public bool MuteEvents { get; set; }
     public event Action<WindowEvent>? WindowChanged;
+    public event Action<InputSignal>? Signaled;
+    /// <summary>What the session asked the input guard for, or null while it is stopped.</summary>
+    public InputGuardOptions? InputGuard { get; set; }
+
+    /// <summary>The user holds the controller combination or presses the exit shortcut.</summary>
+    public void Signal(InputSignal signal)
+    {
+        if (InputGuard is not null) Signaled?.Invoke(signal);
+    }
 
     public IReadOnlyList<ProcessInfo> Processes { get { lock (_gate) return [.. _processes.Values]; } }
     public IReadOnlyList<SimWindow> Windows { get { lock (_gate) return [.. _windows]; } }
@@ -61,13 +73,14 @@ public sealed class SimWorld(TimeProvider time)
         }
     }
 
-    public ProcessInfo StartProcess(string name, string? path = null, int parent = 0, string? job = null)
+    /// <param name="elevated">Runs as administrator: Windows then hides its path and start time from us.</param>
+    public ProcessInfo StartProcess(string name, string? path = null, int parent = 0, string? job = null, bool elevated = false)
     {
         lock (_gate)
         {
             // Children inherit the job, as on Windows.
             if (_processes.TryGetValue(parent, out var p)) job ??= p.JobId;
-            var info = new ProcessInfo(new(_nextPid++, time.GetUtcNow().Ticks), parent, name, path, job);
+            var info = new ProcessInfo(new(_nextPid++, elevated ? 0 : time.GetUtcNow().UtcTicks), parent, name, elevated ? null : path, job);
             return _processes[info.Pid] = info;
         }
     }
@@ -147,5 +160,20 @@ public sealed class SimWorld(TimeProvider time)
         }
     }
 
-    private void Raise(WindowEventKind kind, WindowHandle handle) => WindowChanged?.Invoke(new(kind, handle, time.GetUtcNow()));
+    public bool PlaceBehind(WindowHandle handle, WindowHandle reference)
+    {
+        lock (_gate)
+        {
+            var window = _windows.Find(w => w.Handle == handle);
+            if (window is null || handle == reference || _windows.FindIndex(w => w.Handle == reference) < 0) return false;
+            _windows.Remove(window);
+            _windows.Insert(_windows.FindIndex(w => w.Handle == reference) + 1, window);
+            return true;
+        }
+    }
+
+    private void Raise(WindowEventKind kind, WindowHandle handle)
+    {
+        if (!MuteEvents) WindowChanged?.Invoke(new(kind, handle, time.GetUtcNow()));
+    }
 }

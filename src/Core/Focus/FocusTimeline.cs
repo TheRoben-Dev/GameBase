@@ -11,6 +11,8 @@ public sealed record FocusRecord
     public required string State { get; init; }
     public string? GameId { get; init; }
     public required WindowInfo Window { get; init; }
+    /// <summary>What the window's process was to the session: "own", "game" or "other". Rules can't know this, so a replay needs it.</summary>
+    public string Relation { get; init; } = "other";
     public required WindowClass Class { get; init; }
     public required string Rule { get; init; }
     public required FocusAction Action { get; init; }
