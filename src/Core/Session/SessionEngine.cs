@@ -60,6 +60,7 @@ public sealed class SessionEngine : IDisposable
     private readonly bool _adopt;
     private WindowHandle _lastForeground;
     private DateTimeOffset _nextFocusPoll;
+    private string _helperState = "none";
 
     private WindowHandle _uiWindow;
     private SessionState _state = SessionState.Desktop;
@@ -532,6 +533,12 @@ public sealed class SessionEngine : IDisposable
     /// <summary>Catches what the event stream missed: a dropped event, or a game window that came back without taking focus.</summary>
     private void CheckFocus()
     {
+        // The helper starts in the background. Its outcome belongs in the log, where a remote diagnosis looks for it.
+        if (_state != SessionState.Desktop && _os.Foreground.HelperState is var helper && helper != _helperState && helper != "starting")
+        {
+            _helperState = helper;
+            _log.Info("focus.helper", ("state", helper));
+        }
         if (_focusPoll <= TimeSpan.Zero || Now < _nextFocusPoll || _state is not (SessionState.InGame or SessionState.Launching)) return;
         _nextFocusPoll = Now + _focusPoll;
         var front = _os.Foreground.Foreground;

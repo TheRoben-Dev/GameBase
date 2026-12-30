@@ -18,10 +18,18 @@ public sealed class ForegroundGuard : IForegroundGuard, IDisposable
 {
     private readonly WINEVENTPROC _callback;
     private readonly HashSet<HWND> _reported = []; // Only touched by the hook thread.
+    private readonly FocusHelperClient? _helper;
     private Thread? _thread;
     private uint _threadId;
 
-    public ForegroundGuard() => _callback = OnEvent; // The field keeps the delegate alive while the hook exists.
+    /// <param name="helper">The optional program with uiAccess, for the "uiaccess" way of taking focus.</param>
+    public ForegroundGuard(FocusHelperClient? helper = null)
+    {
+        _callback = OnEvent; // The field keeps the delegate alive while the hook exists.
+        _helper = helper;
+    }
+
+    public string HelperState => _helper?.State ?? "none";
 
     public event Action<WindowEvent>? WindowChanged;
 
@@ -50,9 +58,12 @@ public sealed class ForegroundGuard : IForegroundGuard, IDisposable
         }) { IsBackground = true, Name = "foreground-guard", Priority = ThreadPriority.AboveNormal };
         _thread.Start();
         ready.Wait();
-        if (failure is null) return;
-        _thread = null;
-        throw failure;
+        if (failure is not null)
+        {
+            _thread = null;
+            throw failure;
+        }
+        _helper?.StartInBackground();
     }
 
     public void Stop()
@@ -61,6 +72,7 @@ public sealed class ForegroundGuard : IForegroundGuard, IDisposable
         PInvoke.PostThreadMessage(_threadId, PInvoke.WM_QUIT, default, default);
         _thread.Join(2000);
         _thread = null;
+        _helper?.Dispose();
     }
 
     public void Dispose() => Stop();
@@ -143,6 +155,7 @@ public sealed class ForegroundGuard : IForegroundGuard, IDisposable
             switch (method)
             {
                 case "direct": PInvoke.SetForegroundWindow(window); break;
+                case "uiaccess" when _helper is { Ready: true }: _helper.Focus(window); break;
                 case "input": TakeWithInput(window); break;
                 case "attach": TakeAttached(window); break;
                 default: continue; // Not available in this build or configuration.

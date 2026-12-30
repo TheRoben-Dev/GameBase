@@ -73,6 +73,23 @@ public sealed class SelfTest(PlatformServices os, AppPaths paths, Func<SnapshotS
             os.Foreground.Stop();
             return (CheckStatus.Pass, front is null ? "no window is in front" : $"in front: {front.ProcessName}");
         });
+        Check("Focus helper (optional)", () =>
+        {
+            os.Foreground.Start();
+            try
+            {
+                var until = DateTime.UtcNow.AddSeconds(8);
+                while (os.Foreground.HelperState == "starting" && DateTime.UtcNow < until) Thread.Sleep(50);
+                return os.Foreground.HelperState switch
+                {
+                    "ready" => (CheckStatus.Pass, "ready"),
+                    "none" => (CheckStatus.Skipped, "not part of this platform"),
+                    "missing" => (CheckStatus.Skipped, "not installed"),
+                    var state => (CheckStatus.Skipped, state),
+                };
+            }
+            finally { os.Foreground.Stop(); }
+        });
         Check("Exit shortcut and controller can be watched", () =>
         {
             // Without key blocking: a self-test must not take keys away from whoever is at the PC.

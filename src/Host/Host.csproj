@@ -13,6 +13,8 @@
     <ProjectReference Include="../Platform.Windows/Platform.Windows.csproj" Condition="'$(TargetFramework)' == '$(WindowsTfm)'" />
     <!-- Puts the Watchdog next to the Host, where the Host looks for it. -->
     <ProjectReference Include="../Watchdog/Watchdog.csproj" Condition="'$(TargetFramework)' == '$(WindowsTfm)'" ReferenceOutputAssembly="false" OutputItemType="None" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The optional focus helper. Windows only starts it from a signed copy under Program Files. -->
+    <ProjectReference Include="../Helper/Helper.csproj" Condition="'$(TargetFramework)' == '$(WindowsTfm)'" ReferenceOutputAssembly="false" OutputItemType="None" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup><InternalsVisibleTo Include="App.Tests.Simulation" /></ItemGroup>
 </Project>

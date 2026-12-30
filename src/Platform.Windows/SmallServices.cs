@@ -97,7 +97,7 @@ public static class Elevation
 
 public static class WindowsPlatform
 {
-    public static PlatformServices Create(string dataFolder) => new("windows", new ForegroundGuard(), new ProcessTracker(), new SteamRuntime(),
+    public static PlatformServices Create(string dataFolder) => new("windows", new ForegroundGuard(new(FocusHelperClient.DefaultPath)), new ProcessTracker(), new SteamRuntime(),
         new ShellController(), new DisplayController(), new PowerController(), new SecretStore(Path.Combine(dataFolder, "secrets")), new NetworkStatus(), new InputGuard())
     { Elevated = Elevation.IsElevated() };
 }

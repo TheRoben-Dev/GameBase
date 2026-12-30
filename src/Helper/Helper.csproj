@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>$(WindowsTfm)</TargetFramework>
+    <RootNamespace>App.Helper</RootNamespace>
+    <AssemblyName>$(ProductName).FocusHelper</AssemblyName>
+    <!-- Asks Windows for uiAccess. Windows only grants it to a signed program under Program Files, and refuses
+         to start this one otherwise. The Host then simply works without it. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Core/Core.csproj" />
+    <ProjectReference Include="../Platform.Windows/Platform.Windows.csproj" />
+  </ItemGroup>
+</Project>

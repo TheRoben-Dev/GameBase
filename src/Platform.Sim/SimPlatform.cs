@@ -25,6 +25,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
 
     void IForegroundGuard.Start() { }
     void IForegroundGuard.Stop() { }
+    public string HelperState => "none";
     public WindowHandle Foreground => world.Foreground;
 
     public WindowInfo? Describe(WindowHandle handle) => EnumerateWindows().FirstOrDefault(w => w.Handle == handle);

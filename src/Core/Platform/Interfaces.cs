@@ -47,6 +47,11 @@ public interface IForegroundGuard
     WindowInfo? Describe(WindowHandle handle);
     IReadOnlyList<WindowInfo> EnumerateWindows();
     FocusAttempt TakeFocus(WindowHandle handle, IReadOnlyList<string> methods);
+    /// <summary>
+    /// The optional helper behind the "uiaccess" method: "none" where there is no such thing, "starting", "ready",
+    /// or the reason why it isn't available. For logs and the self-test.
+    /// </summary>
+    string HelperState { get; }
     /// <summary>Puts a window at the bottom of the z-order without activating, hiding or closing it.</summary>
     bool SendBehind(WindowHandle handle);
     /// <summary>Puts a window directly behind another one, without activating either.</summary>

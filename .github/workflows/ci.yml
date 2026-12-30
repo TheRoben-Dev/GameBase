@@ -39,6 +39,25 @@ jobs:
       - run: dotnet test --project tests/Unit --no-build
       - run: dotnet test --project tests/Simulation --no-build
         if: success() || failure()
+      # Windows gives uiAccess only to a program that is signed by someone it trusts and sits in a protected folder.
+      # This makes such a copy of the focus helper with a certificate that exists only on this throwaway runner,
+      # so the tests can run the helper for real. Nothing like this happens on a user's PC.
+      - name: Make a signed copy of the focus helper for the tests
+        if: success() || failure()
+        shell: pwsh
+        run: |
+          $source = Get-ChildItem src/Host/bin/Debug -Directory -Filter 'net*-windows*' | Select-Object -First 1
+          $target = Join-Path $env:ProgramFiles 'GameModeCI'
+          Copy-Item $source.FullName $target -Recurse
+          $helper = Get-ChildItem $target -Filter '*.FocusHelper.exe' | Select-Object -First 1
+          $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=GameMode CI test only' -CertStoreLocation Cert:\LocalMachine\My
+          $root = [System.Security.Cryptography.X509Certificates.X509Store]::new('Root', 'LocalMachine')
+          $root.Open('ReadWrite'); $root.Add($cert); $root.Close()
+          $signature = Set-AuthenticodeSignature -FilePath $helper.FullName -Certificate $cert
+          "Signature on the helper copy: $($signature.Status)" | Tee-Object -FilePath $env:CI_REPORT -Append
+          $uac = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA
+          "UAC on this runner (EnableLUA): $uac" | Tee-Object -FilePath $env:CI_REPORT -Append
+          if ($signature.Status -eq 'Valid') { "CI_SIGNED_HELPER=$($helper.FullName)" >> $env:GITHUB_ENV }
       - name: Windows integration tests
         if: success() || failure()
         run: dotnet test --project tests/Windows.Integration --no-build --output Detailed --filter-not-trait "Category=Shell"
