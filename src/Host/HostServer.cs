@@ -166,7 +166,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                     return new Failure("not-found", "Unknown game");
                 if (!entry.Game.Installed) return new Failure("invalid", "The game is not installed");
                 // The user's own setting for this game adds to what its store says about it.
-                var toStart = choices?.For(entry.Game.Id).KeepShell == true ? entry.Game with { KeepExplorer = true } : entry.Game;
+                var toStart = entry.Game with { KeepExplorer = Choice(entry.Game.Id).KeepShell ?? entry.Game.KeepExplorer };
                 engine.StartGame(toStart, ct => launcher.LaunchAsync(entry.Game, ct));
                 return new Ack();
             case ChooseLaunch choose:
@@ -283,7 +283,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 if (choices is null) return new Failure("unsupported", "No game settings in this host");
                 if (option.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(option.GameId) is null) return new Failure("not-found", "Unknown game");
                 if (option.Option != "keepShell") return new Failure("invalid", "Unknown setting");
-                if (!choices.SetKeepShell(option.GameId, option.On)) return new Failure("failed", "The setting could not be saved");
+                // What the store wants anyway is not written down as the user's wish, so that it follows the store if that changes.
+                if (!choices.SetKeepShell(option.GameId, option.On == library.Find(option.GameId)!.Game.KeepExplorer ? null : option.On)) return new Failure("failed", "The setting could not be saved");
                 Send(ToMessage(library));
                 return new Ack();
             case GetSystem:
@@ -473,7 +474,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             .OrderByDescending(g => g.LastPlayed ?? DateTimeOffset.MinValue).ThenBy(g => g.Shown.Game.Title, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Id, StringComparer.Ordinal)
             .Select(g => new GameDto(g.Id, g.Shown.Game.Store, g.Shown.Game.Title, g.Shown.Game.Installed, g.PlaytimeMinutes, g.LastPlayed,
                 Camel(g.Shown.Game.State), g.Shown.Game.Progress, g.Shown.Owned, g.Shown.Game.SizeBytes, g.Cover, g.Hero,
-                g.Collections.Count > 0 ? g.Collections : null, Choice(g.Id).KeepShell,
+                g.Collections.Count > 0 ? g.Collections : null, Choice(g.Id).KeepShell ?? g.Shown.Game.KeepExplorer,
                 g.Copies.Count > 1 ? [.. g.Copies.Select(c => new CopyDto(c.Id, c.Game.Store, c.Game.Installed, Camel(c.Game.State)))] : null))],
         [.. library.Stores.Select(s => new StoreDto(s.Id,
             [.. Enum.GetValues<StoreFeatures>().Where(f => f != StoreFeatures.None && s.Features.HasFlag(f)).Select(Camel), .. s is IStoreUserList ? ["userList"] : Array.Empty<string>()],

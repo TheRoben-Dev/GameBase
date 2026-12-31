@@ -80,7 +80,13 @@ public sealed class IpcTests : IAsyncLifetime
         var game = after.Games.Single(g => g.Id == "sim:5001");
         Assert.Equal(["Co-op nights"], game.Collections);
         Assert.True(game.KeepShell);
-        Assert.All(after.Games.Where(g => g.Id != "sim:5001"), g => Assert.True(g.Collections is null && !g.KeepShell));
+        // Only a packaged app keeps the shell without being told to, and the user can still say no.
+        Assert.All(after.Games.Where(g => g.Id != "sim:5001"), g => Assert.True(g.Collections is null && g.KeepShell == (g.Id == "xbox:7201")));
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameOption("xbox:7201", "keepShell", false), Ct));
+        Assert.False((await Library(client)).Games.Single(g => g.Id == "xbox:7201").KeepShell);
+        Assert.False(new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")).For("xbox:7201").KeepShell);
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameOption("xbox:7201", "keepShell", true), Ct));
+        Assert.Null(new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")).For("xbox:7201").KeepShell);
         // Everyone who is connected hears about it.
         for (var i = 0; i < 200; i++)
         {

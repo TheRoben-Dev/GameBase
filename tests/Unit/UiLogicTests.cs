@@ -739,8 +739,8 @@ public class HomeRowStateTests
 public class EmptyHomeTests
 {
     [Theory]
-    [InlineData(true, false, "Steam is on this PC, but no game is installed yet. Install one in Steam and it shows up here by itself.")]
-    [InlineData(false, false, "Steam was not found on this PC. Once Steam and a game are installed, they show up here by themselves.")]
+    [InlineData(true, false, "No game is installed on this PC yet. Install one with Steam or another store and it shows up here by itself. Any other program can be added under Settings, Stores and accounts.")]
+    [InlineData(false, false, "No games were found on this PC. Games installed with Steam, GOG, Epic, the Xbox app, EA, Ubisoft Connect or Battle.net show up here by themselves. Any other program can be added under Settings, Stores and accounts.")]
     [InlineData(null, false, "No games were found.")]
     public void An_empty_home_says_why(bool? steam, bool demo, string expected) => Assert.Equal(expected, HomeRow.WhyEmpty(steam, demo));
 

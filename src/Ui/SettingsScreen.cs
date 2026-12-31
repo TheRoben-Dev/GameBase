@@ -19,6 +19,7 @@ public partial class SettingsScreen : Screen
     private IReadOnlyList<SettingsGroup> _shown = [];
     private Dictionary<string, (string Value, IReadOnlyList<string> Allowed)>? _host;
     private IReadOnlyList<DiagnosticsEntryDto>? _preview;
+    private List<ProgramDto>? _programs;
     private string? _capturing;
     private bool _inItems;
     private int _seen = -1;
@@ -40,13 +41,17 @@ public partial class SettingsScreen : Screen
     public bool InItems => _inItems;
     /// <summary>How many parts of a diagnostics file are listed, or 0 while the settings themselves show.</summary>
     public int Previewing => _preview?.Count ?? 0;
+    /// <summary>How many Start menu programs are listed, or 0 while the settings themselves show.</summary>
+    public int Programs => _programs?.Count ?? 0;
+    public ProgramDto? FocusedProgram => _programs is { } list && _items.Focus < list.Count ? list[_items.Focus] : null;
     public IReadOnlyList<SettingsGroup> Shown => _shown;
-    public SettingItem? Focused => !_inItems || _preview is not null || Group is not { } group || _items.Focus >= group.Items.Count ? null : group.Items[_items.Focus];
+    public int GroupFocus => _groups.Focus;
+    public SettingItem? Focused => !_inItems || _preview is not null || _programs is not null || Group is not { } group || _items.Focus >= group.Items.Count ? null : group.Items[_items.Focus];
     private SettingsGroup? Group => _groups.Focus < _shown.Count ? _shown[_groups.Focus] : null;
 
     protected override void Opened()
     {
-        (_preview, _capturing) = (null, null);
+        (_preview, _capturing, _programs) = (null, null, null);
         if (Context.HostSettings) Context.Link.Send(new GetSettings(), reply => { if (reply is SettingsData data) Take(data); });
         Fill();
     }
@@ -62,13 +67,15 @@ public partial class SettingsScreen : Screen
         _seen = Context.LibraryVersion;
         var updates = Context.Updates();
         var welcome = Context.Link.Welcome;
-        _shown = SettingsModel.Build(new(Context.Settings(), _host, [.. Context.Stores.Select(s => new StoreState(s.Id, s.ClientInstalled, s.SignedIn, s.Problem))],
-            updates?.Choice, welcome?.Version ?? "", updates?.Available, updates?.Ready ?? false, CanExport: true, Context.Product));
+        _shown = SettingsModel.Build(new(Context.Settings(), _host, [.. Context.Stores.Select(s => new StoreState(s.Id, s.ClientInstalled, s.SignedIn, s.Problem, Context.GamesOf(s.Id), s.Features))],
+            updates?.Choice, welcome?.Version ?? "", updates?.Available, updates?.Ready ?? false, CanExport: true, Context.Product, Context.Programs));
         _groups.SetRows([.. _shown.Select(g => new ListRow(g.Title))]);
         // The parts of a diagnostics file have two lines each, and need the room.
         _items.RowHeight = _preview is null ? 62 : 84;
         if (_preview is { } preview)
             _items.SetRows([.. preview.Select(e => new ListRow(e.Name, e.Contains, Texts.FileSize(e.Bytes)))]);
+        else if (_programs is { } programs)
+            _items.SetRows([.. programs.Select(p => new ListRow(p.Name, null, p.Added ? "In the library" : null))]);
         else
             _items.SetRows([.. (Group?.Items ?? []).Select(i => new ListRow(i.Title, null, i.Value, Faint: i.Kind == SettingKind.Info && i.Value.Length == 0))]);
     }
@@ -110,6 +117,31 @@ public partial class SettingsScreen : Screen
         {
             _items.Reset();
             Fill();
+        }
+        if (_programs is { } programs)
+        {
+            if (pressed.Cancel)
+            {
+                _programs = null;
+                _items.Reset();
+                Context.Play(UiSound.Back);
+                Fill();
+                return true;
+            }
+            if (pressed.Accept && FocusedProgram is { } program)
+            {
+                if (program.Added) { Context.Bump(); Context.Toast($"{program.Name} is in the library already."); return false; }
+                Context.Play(UiSound.Move);
+                Context.Link.Send(new AddProgram(program.Id), reply =>
+                {
+                    if (reply is not GameAdded) return;
+                    Context.Toast($"{program.Name} is in the library now.");
+                    if (_programs is not { } shown || shown.IndexOf(program) is not (>= 0 and var at)) return;
+                    shown[at] = program with { Added = true };
+                    Fill();
+                }, _ => Context.Toast($"{program.Name} could not be added."));
+            }
+            return false;
         }
         if (_preview is not null)
         {
@@ -176,6 +208,17 @@ public partial class SettingsScreen : Screen
                 Context.Play(UiSound.Move);
                 Context.Link.Send(new SignOutStore("steam"), _ => Context.Toast("The key was removed from this PC."), _ => Context.Toast("The key could not be removed."));
                 break;
+            case "programs.add":
+                Context.Play(UiSound.MenuOpen);
+                Context.Link.Send(new GetPrograms(), reply =>
+                {
+                    if (reply is not ProgramsData data) return;
+                    _programs = [.. data.Programs.OrderBy(p => LibraryView.Fold(p.Name), StringComparer.Ordinal).ThenBy(p => p.Id, StringComparer.Ordinal)];
+                    _items.Reset();
+                    Fill();
+                    if (_programs.Count == 0) Context.Toast("No programs were found in the Start menu.");
+                }, _ => Context.Toast("The programs could not be listed."));
+                break;
             case "diag.preview":
                 Context.Play(UiSound.MenuOpen);
                 Context.Link.Send(new ExportDiagnostics(Preview: true), reply =>
@@ -209,6 +252,7 @@ public partial class SettingsScreen : Screen
     {
         if (_capturing is not null) return names.Pad ? [] : [(names.B, "Leave it as it is")];
         if (_preview is not null) return [(names.B, "Back")];
+        if (_programs is not null) return FocusedProgram is { Added: false } ? [(names.A, "Add to the library"), (names.B, "Back")] : [(names.B, "Back")];
         if (!_inItems) return [(names.A, "Open"), (names.B, "Home")];
         return Focused is { Kind: SettingKind.Info } ? [(names.B, "Back")] : [(names.A, Focused is { Kind: SettingKind.Choice } ? "Change" : "Choose"), (names.B, "Back")];
     }
@@ -228,6 +272,7 @@ public partial class SettingsScreen : Screen
         _groups.Step(dt, new(left - 22, top, groupsWidth, view.Y - top - 130), reducedMotion);
         _items.Step(dt, new(itemsLeft, top, itemsWidth, listHeight), reducedMotion);
         _about.Text = _preview is not null ? "This is everything a diagnostics file would contain. Names of users and all keys are removed before it is written."
+            : _programs is not null ? "The programs in this PC's Start menu. The one you choose becomes a game in the library. It can be taken off again on its own page."
             : _inItems ? Focused?.About ?? "" : "";
         _about.Position = new(itemsLeft + 24, top + _items.Size.Y + 22);
         _about.Size = new(itemsWidth - 48, 0);

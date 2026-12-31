@@ -4,13 +4,13 @@ using System.Text.Json.Nodes;
 namespace App.Core.Config;
 
 /// <param name="Collections">The collections the user put the game in, in the order of their names.</param>
-/// <param name="KeepShell">Keep the Windows shell running while this game runs, whatever its store says.</param>
+/// <param name="KeepShell">Keep the Windows shell running while this game runs, or not, whatever its store says. Null leaves it to the store.</param>
 /// <param name="SameAs">The user said this entry is the same game as the one with that id in another store.</param>
 /// <param name="Separate">The user said this entry is not the game its title put it together with.</param>
 /// <param name="Preferred">Of the copies of one game in several stores, this is the one the user wants to see and start.</param>
-public sealed record GameChoice(IReadOnlyList<string> Collections, bool KeepShell, string? SameAs = null, bool Separate = false, bool Preferred = false)
+public sealed record GameChoice(IReadOnlyList<string> Collections, bool? KeepShell, string? SameAs = null, bool Separate = false, bool Preferred = false)
 {
-    public static GameChoice None { get; } = new([], false);
+    public static GameChoice None { get; } = new([], null);
 }
 
 /// <summary>
@@ -29,9 +29,10 @@ public sealed class GameChoices
     private sealed class Entry
     {
         public SortedSet<string> Collections { get; } = new(StringComparer.OrdinalIgnoreCase);
-        public bool KeepShell, Separate, Preferred;
+        public bool Separate, Preferred;
+        public bool? KeepShell;
         public string? SameAs;
-        public bool Empty => Collections.Count == 0 && !KeepShell && !Separate && !Preferred && SameAs is null;
+        public bool Empty => Collections.Count == 0 && KeepShell is null && !Separate && !Preferred && SameAs is null;
     }
 
     public GameChoices(string path)
@@ -49,7 +50,7 @@ public sealed class GameChoices
                 if (game["collections"] is JsonArray names)
                     foreach (var name in names)
                         if (name is JsonValue value && value.TryGetValue<string>(out var text) && CleanName(text) is { } clean) entry.Collections.Add(clean);
-                entry.KeepShell = Flag(game, "keepShell");
+                entry.KeepShell = game["keepShell"] is JsonValue keep && keep.TryGetValue<bool>(out var kept) ? kept : null;
                 entry.Separate = Flag(game, "separate");
                 entry.Preferred = Flag(game, "preferred");
                 if (game["sameAs"] is JsonValue same && same.TryGetValue<string>(out var other) && other.Length is > 0 and <= MaxGameIdLength && other != id) entry.SameAs = other;
@@ -100,7 +101,8 @@ public sealed class GameChoices
         }
     }
 
-    public bool SetKeepShell(string gameId, bool on) => Change(gameId, game => game.KeepShell = on);
+    /// <param name="on">Null leaves it to the game's store again.</param>
+    public bool SetKeepShell(string gameId, bool? on) => Change(gameId, game => game.KeepShell = on);
 
     /// <summary>Says which other entry this one is the same game as, or (with null) takes that back.</summary>
     public bool SetSameAs(string gameId, string? other)
@@ -193,7 +195,7 @@ public sealed class GameChoices
         {
             var o = new JsonObject();
             if (game.Collections.Count > 0) o["collections"] = new JsonArray([.. game.Collections.Select(c => (JsonNode)c)]);
-            if (game.KeepShell) o["keepShell"] = true;
+            if (game.KeepShell is { } keepShell) o["keepShell"] = keepShell;
             if (game.SameAs is not null) o["sameAs"] = game.SameAs;
             if (game.Separate) o["separate"] = true;
             if (game.Preferred) o["preferred"] = true;

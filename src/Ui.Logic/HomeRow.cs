@@ -3,13 +3,31 @@ namespace App.Ui.Logic;
 /// <summary>What the home row needs to know about a game.</summary>
 /// <param name="State">ready, updateWaiting, working, paused, needsRepair, uninstalling or notInstalled, as the Host says it.</param>
 /// <param name="Progress">0 to 1 while the store downloads or installs, when it is known.</param>
+/// <param name="Copies">Every store's copy of the game when several stores have it, a line each: store, id, 1 or 0 for installed, state. Empty otherwise.</param>
 public sealed record HomeGame(string Id, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
-    string State = "ready", double? Progress = null, string Store = "", bool Owned = false, long SizeBytes = 0, string Collections = "", bool KeepShell = false)
+    string State = "ready", double? Progress = null, string Store = "", bool Owned = false, long SizeBytes = 0, string Collections = "", bool KeepShell = false,
+    string Copies = "")
 {
+    /// <summary>The copies as text, for <see cref="Copies"/>.</summary>
+    public static string CopiesText(IEnumerable<GameCopy> copies) => string.Join('\n', copies.Select(c => $"{c.Store}\t{c.Id}\t{(c.Installed ? 1 : 0)}\t{c.State}"));
+
+    /// <summary>Every store's copy of this game. Empty for a game that only one store has.</summary>
+    public IReadOnlyList<GameCopy> CopyList =>
+        Copies.Length == 0 ? [] : [.. Copies.Split('\n').Select(line => line.Split('\t')).Where(p => p.Length == 4).Select(p => new GameCopy(p[1], p[0], p[2] == "1", p[3]))];
+
+    /// <summary>True for the entry's own id and for the id of any of its copies.</summary>
+    public bool Is(string id) => Id == id || (Copies.Length > 0 && CopyList.Any(c => c.Id == id));
+
+    /// <summary>The stores that have this game, the shown one first.</summary>
+    public IReadOnlyList<string> Stores => Copies.Length == 0 ? [Store] : [Store, .. CopyList.Select(c => c.Store).Where(s => s != Store)];
+
     /// <summary>The collections the user put it in. Kept as one text, a line each, so that two games with the same facts compare as equal.</summary>
     public string[] InCollections => Collections.Length == 0 ? [] : Collections.Split('\n');
     public bool In(string collection) => Collections.Length > 0 && InCollections.Contains(collection, StringComparer.OrdinalIgnoreCase);
 }
+
+/// <summary>One store's copy of a game.</summary>
+public sealed record GameCopy(string Id, string Store, bool Installed, string State);
 
 public static class HomeRow
 {
@@ -32,8 +50,8 @@ public static class HomeRow
     {
         var why = steamInstalled switch
         {
-            true => "Steam is on this PC, but no game is installed yet. Install one in Steam and it shows up here by itself.",
-            false => "Steam was not found on this PC. Once Steam and a game are installed, they show up here by themselves.",
+            true => "No game is installed on this PC yet. Install one with Steam or another store and it shows up here by itself. Any other program can be added under Settings, Stores and accounts.",
+            false => "No games were found on this PC. Games installed with Steam, GOG, Epic, the Xbox app, EA, Ubisoft Connect or Battle.net show up here by themselves. Any other program can be added under Settings, Stores and accounts.",
             null => "No games were found.",
         };
         return canDemo ? why + " Until then, the demo shows how this feels, with made-up games. Nothing real is started in it." : why;

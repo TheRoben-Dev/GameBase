@@ -42,6 +42,7 @@ public sealed class Script
             case "pad": Pad(); break;
             case "screens": Screens(); break;
             case "setup": Setup(); break;
+            case "stores": Stores(); break;
             default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens, setup."); break;
         }
     }
@@ -218,7 +219,7 @@ public sealed class Script
         Tap(() => _section = 1, 0.15);
         Shot("03-to-the-library-midway");
         Pause(1.0);
-        Expect("the next section is the library, with every game", () => pages.Section == Section.Library && pages.Library.Count == 240);
+        Expect("the next section is the library, with every game", () => pages.Section == Section.Library && pages.Library.Count == 246);
         Expect("the collections are filters there", () => pages.Library.Filters.Count(f => f is { Id: "c:Favorites" or "c:Co-op nights", Count: 1 }) == 2);
         Shot("04-library");
         Hold(() => _vertical = 1, () => _vertical = 0, 1.2, 0.7);
@@ -240,7 +241,7 @@ public sealed class Script
         Expect("the search shows only matching games", () => !pages.Typing && pages.Library.Search == "iron" && pages.Library.Count is > 0 and < 40);
         Shot("09-search-result");
         Tap(() => _cancel = true, 0.5);
-        Expect("back clears the search", () => pages.Library.Search == "" && pages.Library.Count == 240 && pages.Section == Section.Library);
+        Expect("back clears the search", () => pages.Library.Search == "" && pages.Library.Count == 246 && pages.Section == Section.Library);
 
         // Up to the filters, across to the games that are not installed, and into the first of them.
         Do(() => _vertical = -1);
@@ -384,6 +385,130 @@ public sealed class Script
         {
             GD.Print("screens: every step did its job");
             if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "screens-passed.txt"), "every step did its job\n");
+        });
+        Tap(() => _cancel = true, 0.6);
+        Do(() => _accept = true);
+    }
+
+    /// <summary>
+    /// One game in several stores against the simulator: the store picker, taking a match apart and joining it
+    /// again, a program from the Start menu as a game, and what Settings says about each store. Each step is checked.
+    /// </summary>
+    private void Stores()
+    {
+        var pages = _main.Pages;
+        var game = pages.Game;
+        var settings = pages.Settings;
+        int Entries() => _main.Context.Games.Count;
+        void Down(int times) { for (var i = 0; i < times; i++) { Tap(() => _vertical = 1, 0.05); Tap(() => _vertical = 0, 0.2); } }
+        void ToAction(string id)
+        {
+            Do(() => _vertical = game.Offered.TakeWhile(a => a.Id != id).Count() > game.Focus ? 1 : 0);
+            When(() => game.Focus < game.Offered.Count && game.Offered[game.Focus].Id == id, () => _vertical = 0);
+            Pause(0.3);
+        }
+        void ToOption(string id)
+        {
+            Do(() => _vertical = 1);
+            When(() => game.FocusedOption?.Id == id, () => _vertical = 0);
+            Pause(0.3);
+        }
+
+        When(HomeReady, () => { });
+        Pause(1.0);
+        Do(() => pages.OpenSection(Section.Library));
+        Pause(1.0);
+        Expect("the library has one entry per game, whatever stores have it", () => pages.Library.Count == 246 && Entries() == 246);
+        var shared = "";
+        Do(() => shared = _main.Context.Games.FirstOrDefault(g => g.Is("sim:5002"))?.Id ?? "");
+        Do(() => pages.OpenGame(shared));
+        Pause(0.9);
+        Expect("a game that three stores have shows the installed copy of the best known store", () => pages.GameOpen && game.GameId == "gog:7001"
+            && game.Offered.Select(a => a.Id).SequenceEqual(new[] { GameActions.Start, GameActions.Copies, GameActions.Options }));
+        Shot("01-game-in-three-stores");
+        ToAction(GameActions.Copies);
+        Tap(() => _accept = true, 0.5);
+        Expect("the store picker lists every copy", () => game.InCopies && GameActions.CopyRows(_main.Context.Game("gog:7001")!).Count == 3);
+        Shot("02-store-picker");
+        Down(2);
+        Tap(() => _accept = true, 0.4);
+        Expect("the chosen copy is the one shown, as the Host stores it", () => !game.InCopies && game.GameId == "sim:5002" && game.Offered.Any(a => a.Id == GameActions.Achievements), realSeconds: 5);
+        Pause(0.5);
+        Shot("03-other-copy-shown");
+
+        // A wrong match is taken apart, and joined again by hand.
+        ToAction(GameActions.Options);
+        Tap(() => _accept = true, 0.5);
+        Expect("corrections are among the game's settings", () => game.InOptions && game.Options.Select(o => o.Id).TakeLast(2).SequenceEqual(new[] { GameOptions.Separate, GameOptions.SameAs }));
+        ToOption(GameOptions.Separate);
+        Shot("04-corrections");
+        Tap(() => _accept = true, 0.4);
+        Expect("the copy becomes a game of its own", () => !game.InOptions && game.GameId == "sim:5002" && game.Offered.All(a => a.Id != GameActions.Copies) && Entries() == 247, realSeconds: 5);
+        ToAction(GameActions.Options);
+        Tap(() => _accept = true, 0.5);
+        ToOption(GameOptions.SameAs);
+        Tap(() => _accept = true, 0.5);
+        Expect("the entry with the same name in the other stores is offered first", () => game.InMatching && game.Candidates.FirstOrDefault()?.Is("gog:7001") == true);
+        Shot("05-same-game-as");
+        Tap(() => _accept = true, 0.4);
+        Expect("the two are one entry again", () => !game.InMatching && game.Offered.Any(a => a.Id == GameActions.Copies) && Entries() == 246, realSeconds: 5);
+        Tap(() => _cancel = true, 0.9);
+
+        // A game of the Xbox app keeps the shell by itself, and says so.
+        Do(() => pages.OpenGame("xbox:7201"));
+        Pause(0.9);
+        Expect("a store that only starts what is installed offers no more than that", () => pages.GameOpen && game.Offered.Select(a => a.Id).SequenceEqual(new[] { GameActions.Start, GameActions.Options }));
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.2);
+        Tap(() => _accept = true, 0.5);
+        Expect("an Xbox game keeps the shell without being told to", () => game.Options.Any(o => o is { Id: GameOptions.KeepShell, Value: "On" }));
+        Shot("06-xbox-keeps-the-shell");
+        Tap(() => _cancel = true, 0.4);
+        Tap(() => _cancel = true, 0.9);
+
+        // What the user added themselves can be taken off the list again.
+        Do(() => pages.OpenGame("manual:8001"));
+        Pause(0.9);
+        Expect("a program the user added can be started and taken off the list", () => pages.GameOpen && game.Offered.Select(a => a.Id).SequenceEqual(new[] { GameActions.Start, GameActions.Options, GameActions.Forget }));
+        ToAction(GameActions.Forget);
+        Tap(() => _accept = true, 0.5);
+        Expect("taking it off asks first, with keeping it in front", () => game.Forgetting && game.Focus == 0);
+        Shot("07-take-off-my-list");
+        Down(1);
+        Tap(() => _accept = true, 0.4);
+        Expect("it leaves the library and the page closes", () => !pages.GameOpen && Entries() == 245, realSeconds: 12);
+
+        // Settings: a row for every store that was found, and the Start menu's programs to add one.
+        Do(() => pages.OpenSection(Section.Settings));
+        Pause(1.0);
+        Do(() => _vertical = 1);
+        When(() => settings.Shown.Count > 0 && settings.Shown[Math.Min(settings.GroupFocus, settings.Shown.Count - 1)].Id == "stores", () => _vertical = 0);
+        Pause(0.3);
+        Tap(() => _accept = true, 0.5);
+        Expect("every store with games has a row", () => settings.InItems && new[] { "store.gog", "store.epic", "store.xbox", "store.battlenet", "programs.add" }
+            .All(id => settings.Shown.SelectMany(g => g.Items).Any(i => i.Id == id)));
+        Shot("08-settings-stores");
+        Do(() => _vertical = 1);
+        When(() => settings.Focused?.Id == "programs.add", () => _vertical = 0);
+        Pause(0.3);
+        Shot("09-settings-add-a-program");
+        Tap(() => _accept = true, 0.3);
+        Expect("the Start menu's programs are listed", () => settings.Programs == 10 && settings.FocusedProgram is { Name: "Brightside Notes", Added: false }, realSeconds: 8);
+        Pause(0.4);
+        Shot("10-programs");
+        Tap(() => _accept = true, 0.3);
+        Expect("the chosen one is in the library", () => settings.FocusedProgram is { Added: true } && _main.Context.Game("manual:8002") is { Title: "Brightside Notes", Installed: true }, realSeconds: 12);
+        Tap(() => _accept = true, 0.3);
+        Expect("and is not added twice", () => Entries() == 246 && _main.Toasted.Contains("already"));
+        Tap(() => _cancel = true, 0.5);
+        Expect("back returns to the rows", () => settings.Programs == 0 && settings.InItems);
+        Tap(() => _cancel = true, 0.4);
+        Tap(() => _cancel = true, 1.0);
+        Expect("back leads home", () => pages.AtHome);
+        Do(() =>
+        {
+            GD.Print("stores: every step did its job");
+            if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "stores-passed.txt"), "every step did its job\n");
         });
         Tap(() => _cancel = true, 0.6);
         Do(() => _accept = true);

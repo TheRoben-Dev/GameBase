@@ -682,3 +682,129 @@ public class CollectionTests
         Assert.Contains("Favorite", GameActions.For(Game("a", "Favorites"), [], choices: true).Single(a => a.Id == GameActions.Options).Label);
     }
 }
+
+public class SeveralStoresUiTests
+{
+    private static HomeGame Entry(string id, string title, bool installed = true, params GameCopy[] copies) =>
+        new(id, title, installed, 0, null, installed ? "ready" : "notInstalled", Store: id.Split(':')[0], Copies: copies.Length == 0 ? "" : HomeGame.CopiesText(copies));
+
+    private static readonly GameCopy Gog = new("gog:2", "gog", true, "ready"), Epic = new("epic:3", "epic", false, "notInstalled"), Steam = new("steam:1", "steam", false, "notInstalled");
+
+    [Fact]
+    public void A_game_knows_its_copies_and_answers_to_each_of_their_ids()
+    {
+        var game = Entry("gog:2", "Hollow Harbor", true, Steam, Gog, Epic);
+        Assert.Equal([Steam, Gog, Epic], game.CopyList);
+        Assert.True(game.Is("gog:2") && game.Is("steam:1") && game.Is("epic:3"));
+        Assert.False(game.Is("steam:2"));
+        Assert.Equal(["gog", "steam", "epic"], game.Stores);
+        Assert.Equal("GOG  ·  also in Steam, Epic Games", Texts.Stores(game));
+        // Two games with the same copies are the same to a screen, so nothing is drawn again for them.
+        Assert.Equal(game, Entry("gog:2", "Hollow Harbor", true, Steam, Gog, Epic));
+        Assert.NotEqual(game, Entry("gog:2", "Hollow Harbor", true, Steam, Gog));
+
+        var alone = Entry("steam:9", "Iron Circuit");
+        Assert.Empty(alone.CopyList);
+        Assert.True(alone.Is("steam:9"));
+        Assert.Equal(["steam"], alone.Stores);
+        Assert.Equal("Steam", Texts.Stores(alone));
+        Assert.Equal("Added by you", Texts.Stores(Entry("manual:ab", "Pixel Kart")));
+    }
+
+    [Fact]
+    public void The_store_picker_is_offered_only_for_a_game_in_several_stores_and_says_which_copy_is_what()
+    {
+        var game = Entry("gog:2", "Hollow Harbor", true, Steam, Gog, Epic);
+        Assert.Equal("Store  ·  GOG", GameActions.For(game, []).Single(a => a.Id == GameActions.Copies).Label);
+        Assert.DoesNotContain(GameActions.For(Entry("steam:9", "Iron Circuit"), []), a => a.Id == GameActions.Copies);
+        Assert.Equal([("Steam", "Not installed"), ("GOG", "Shown  ·  Installed"), ("Epic Games", "Not installed")], GameActions.CopyRows(game).Select(r => (r.Label, r.Value)));
+    }
+
+    [Fact]
+    public void Actions_follow_what_each_store_can_do()
+    {
+        static string[] Labels(HomeGame game, params string[] features) => [.. GameActions.For(game, features).Select(a => a.Label)];
+        // Steam installs when asked. The others show the game in their own program, and the labels say so.
+        Assert.Equal(["Install", "Achievements", "Store page in Steam", "Community hub in Steam"], Labels(Entry("steam:1", "A", false), "install", "achievements"));
+        Assert.Equal(["Install with GOG Galaxy"], Labels(Entry("gog:1", "A", false), "ownedGames", "install"));
+        Assert.Equal(["Start", "Remove from this PC with the Epic Games Launcher"], Labels(Entry("epic:1", "A"), "install"));
+        // Stores that only know what is installed offer starting, and nothing they cannot do.
+        foreach (var store in new[] { "xbox", "ea", "ubisoft", "battlenet" }) Assert.Equal(["Start"], Labels(Entry(store + ":1", "A")));
+        // What the user added themselves can be taken off the list again.
+        Assert.Equal(["Start", "Take off my list"], Labels(Entry("manual:1", "A"), "userList"));
+        Assert.Equal("GOG Galaxy shows the game. Install it there.", Texts.Asked("gog", install: true));
+        Assert.Equal("The Epic Games Launcher shows your library. Remove the game there.", Texts.Asked("epic", install: false));
+        Assert.Equal("Steam was asked to remove it.", Texts.Asked("steam", install: false));
+    }
+
+    [Fact]
+    public void Corrections_are_offered_where_the_host_takes_them()
+    {
+        var merged = Entry("gog:2", "Hollow Harbor", true, Steam, Gog);
+        var alone = Entry("steam:9", "Iron Circuit");
+        Assert.Equal(["c:Favorites", "new", "keepShell"], GameOptions.For(merged, []).Select(r => r.Id));
+        Assert.Equal(["c:Favorites", "new", "keepShell", "separate", "sameAs"], GameOptions.For(merged, [], matching: true).Select(r => r.Id));
+        // A game that only one store has cannot be taken apart, but it can be joined.
+        Assert.Equal(["c:Favorites", "new", "keepShell", "sameAs"], GameOptions.For(alone, [], matching: true).Select(r => r.Id));
+        Assert.Contains("GOG copy", GameOptions.For(merged, [], matching: true).Single(r => r.Id == "separate").About);
+    }
+
+    [Fact]
+    public void The_same_game_is_looked_for_among_other_stores_entries_with_a_name_alike()
+    {
+        var game = Entry("gog:2", "Harbor", true, Steam, Gog);
+        HomeGame[] all =
+        [
+            game, Entry("epic:1", "Harbor Town Stories"), Entry("epic:2", "Harbor (2019)"), Entry("epic:3", "The Iron Circuit"), Entry("steam:5", "Harbor"),
+            Entry("gog:8", "Harbor Remastered"), Entry("xbox:1", "HARBOR"), Entry("epic:9", "Hárbor: Definitive Edition", true, new GameCopy("epic:9", "epic", true, "ready"), new GameCopy("xbox:4", "xbox", true, "ready")),
+        ];
+        // No entry that shares a store with this one, none without a word in common, and the closest names first.
+        Assert.Equal(["xbox:1", "epic:2", "epic:9", "epic:1"], GameOptions.SameAsCandidates(game, all).Select(g => g.Id));
+        Assert.Empty(GameOptions.SameAsCandidates(Entry("gog:7", "The Edition of A"), all));
+        Assert.Single(GameOptions.SameAsCandidates(game, all, most: 1));
+    }
+}
+
+public class StoreSettingsTests
+{
+    private static readonly IReadOnlyList<string> OnOff = ["on", "off"];
+
+    private static IReadOnlyList<SettingItem> Stores(bool programs, params StoreState[] stores) => SettingsModel.Build(new(new UiSettings(),
+        new Dictionary<string, (string, IReadOnlyList<string>)> { ["gog.launch"] = ("direct", ["direct", "galaxy"]), ["stores.artDownload"] = ("on", OnOff) },
+        stores, null, "0.4.0", null, false, true, "GameBase", programs)).Single(g => g.Id == "stores").Items;
+
+    [Fact]
+    public void Every_store_that_was_found_has_a_row_and_the_rest_are_named_in_one()
+    {
+        var rows = Stores(true,
+            new StoreState("steam", true, false, "notSignedIn", 12, ["ownedGames", "install"]), new StoreState("gog", true, true, null, 5, ["ownedGames", "install", "playtime"]),
+            new StoreState("epic", true, true, null, 2, []), new StoreState("xbox", true, true, null, 0, []), new StoreState("ea", false, true, null, 0, []),
+            new StoreState("ubisoft", false, true, null, 1, []), new StoreState("battlenet", true, true, null, 0, []), new StoreState("manual", true, true, null, 3, ["userList"]));
+        Assert.Equal(["steam.status", "steam.key", "store.gog", "store.epic", "store.ubisoft", "store.battlenet", "host.gog.launch", "host.stores.artDownload", "stores.missing", "programs.add"],
+            rows.Select(r => r.Id));
+        Assert.Equal(("5 games", "1 game", "No games"), (rows.Single(r => r.Id == "store.gog").Value, rows.Single(r => r.Id == "store.ubisoft").Value, rows.Single(r => r.Id == "store.battlenet").Value));
+        // The Xbox app is part of Windows: without a game of its own it counts as not there.
+        Assert.Equal("Xbox, EA", rows.Single(r => r.Id == "stores.missing").Value);
+        Assert.Contains("read from GOG Galaxy", rows.Single(r => r.Id == "store.gog").About);
+        Assert.Contains("Legendary installed and signed in", rows.Single(r => r.Id == "store.epic").About);
+        Assert.Equal(("Directly", "galaxy"), (rows.Single(r => r.Id == "host.gog.launch").Value, rows.Single(r => r.Id == "host.gog.launch").Next));
+        Assert.Equal("3 games added", rows.Single(r => r.Id == "programs.add").Value);
+        Assert.All(rows, r => Assert.NotEmpty(r.About));
+    }
+
+    [Fact]
+    public void A_stores_row_says_what_is_missing_for_the_whole_library()
+    {
+        var rows = Stores(false, new StoreState("gog", false, true, null, 1, []), new StoreState("epic", true, false, "notSignedIn", 1, ["ownedGames"]), new StoreState("manual", true, true, null, 0, ["userList"]));
+        Assert.Contains("With GOG Galaxy installed and signed in", rows.Single(r => r.Id == "store.gog").About);
+        Assert.Contains("legendary auth", rows.Single(r => r.Id == "store.epic").About);
+        // Where the Host cannot list programs, adding one is not offered.
+        Assert.DoesNotContain(rows, r => r.Id is "programs.add" or "stores.missing");
+
+        rows = Stores(false, new StoreState("gog", true, true, "notSignedIn", 0, ["ownedGames"]), new StoreState("epic", true, true, null, 0, ["ownedGames"]));
+        Assert.Contains("start GOG Galaxy on the desktop once and sign in", rows.Single(r => r.Id == "store.gog").About);
+        Assert.Contains("listed by Legendary", rows.Single(r => r.Id == "store.epic").About);
+        // Covers are only worth a setting once one of the two stores has a game.
+        Assert.DoesNotContain(rows, r => r.Id == "host.stores.artDownload");
+    }
+}

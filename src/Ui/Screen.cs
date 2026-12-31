@@ -40,7 +40,15 @@ public sealed class Context
     /// <summary>Counts up whenever the library changed, so a screen knows when to look again.</summary>
     public int LibraryVersion { get; set; }
 
-    public HomeGame? Game(string id) => Games.FirstOrDefault(g => g.Id == id);
+    /// <summary>The Host puts the same game from several stores together and takes corrections.</summary>
+    public bool Matching { get; set; }
+    /// <summary>The Host can list the Start menu's programs, to add one as a game.</summary>
+    public bool Programs { get; set; }
+
+    /// <summary>The entry with this id, or the one that holds the copy with this id.</summary>
+    public HomeGame? Game(string id) => Games.FirstOrDefault(g => g.Id == id) ?? Games.FirstOrDefault(g => g.Copies.Length > 0 && g.Is(id));
+    /// <summary>How many games the library has from this store, copies of games in several stores included.</summary>
+    public int GamesOf(string store) => Games.Count(g => g.Store == store || (g.Copies.Length > 0 && g.Stores.Contains(store)));
     public IReadOnlyCollection<string> FeaturesOf(string store) => Stores.FirstOrDefault(s => s.Id == store)?.Features ?? [];
 }
 

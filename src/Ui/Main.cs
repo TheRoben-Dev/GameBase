@@ -87,6 +87,7 @@ public partial class Main : Control
     public SystemData? SystemNow => _system;
     public string SettingsFile => _settingsFile;
     public string Toasted => _hud.ToastText;
+    public Context Context => _context;
     public bool AskingUpdates => _askUpdates;
 
     /// <summary>For a script that got stuck: leave the session if there is one, and end with an error code.</summary>
@@ -180,6 +181,8 @@ public partial class Main : Control
         _canSystem = welcome.Features.Contains("system");
         _context.HostSettings = welcome.Features.Contains("settings");
         _context.Choices = welcome.Features.Contains("choices");
+        _context.Matching = welcome.Features.Contains("copies");
+        _context.Programs = welcome.Features.Contains("programs");
         if (_context.HostSettings) _link.Send(new GetSettings(), reply => { if (reply is SettingsData data) _hostSettings = data; _factsAsked = true; }, _ => _factsAsked = true);
         else _factsAsked = true;
         RequestLibrary();
@@ -234,7 +237,8 @@ public partial class Main : Control
         foreach (var g in data.Games)
         {
             _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed, g.State, g.Progress, g.Store, g.Owned, g.SizeBytes,
-                g.Collections is { Count: > 0 } collections ? string.Join('\n', collections) : "", g.KeepShell);
+                g.Collections is { Count: > 0 } collections ? string.Join('\n', collections) : "", g.KeepShell,
+                g.Copies is { Count: > 1 } copies ? HomeGame.CopiesText(copies.Select(c => new GameCopy(c.Id, c.Store, c.Installed, c.State))) : "");
             _art.SetFile(Artwork.CoverKey(g.Id), g.Cover);
             _art.SetFile(Artwork.HeroKey(g.Id), g.Hero);
         }
@@ -314,7 +318,7 @@ public partial class Main : Control
         if (before?.Notices.Contains("launcher-window") != true && session.Notices.Contains("launcher-window")) Play(UiSound.MenuOpen);
     }
 
-    private string TitleOf(string gameId) => _library.TryGetValue(gameId, out var game) ? game.Title : "";
+    private string TitleOf(string gameId) => _library.TryGetValue(gameId, out var game) ? game.Title : _context.Game(gameId)?.Title ?? "";
 
     private void Leave(string why)
     {

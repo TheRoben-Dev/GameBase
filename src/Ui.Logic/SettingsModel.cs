@@ -13,13 +13,19 @@ public sealed record SettingItem(string Id, string Title, string Value, string A
 public sealed record SettingsGroup(string Id, string Title, IReadOnlyList<SettingItem> Items);
 
 /// <param name="Problem">Why account data is missing, as the Host names it.</param>
-public sealed record StoreState(string Id, bool ClientInstalled, bool SignedIn, string? Problem);
+/// <param name="Games">How many games of this store the library has.</param>
+/// <param name="Features">What the store can do, as the Host names it.</param>
+public sealed record StoreState(string Id, bool ClientInstalled, bool SignedIn, string? Problem, int Games = 0, IReadOnlyCollection<string>? Features = null)
+{
+    public bool Can(string feature) => Features?.Contains(feature) == true;
+}
 
 /// <summary>Everything the settings screen shows, gathered from the UI's own file, the Host and the stores.</summary>
 /// <param name="Host">The Host's flags by name, with the values it takes. Null where the Host offers none.</param>
 /// <param name="UpdateChoice">ask, on or off; null where this copy cannot update itself.</param>
+/// <param name="Programs">The Host can list the Start menu's programs, to add one as a game.</param>
 public sealed record SettingsState(UiSettings Ui, IReadOnlyDictionary<string, (string Value, IReadOnlyList<string> Allowed)>? Host, IReadOnlyList<StoreState> Stores,
-    string? UpdateChoice, string Version, string? UpdateAvailable, bool UpdateReady, bool CanExport, string Product);
+    string? UpdateChoice, string Version, string? UpdateAvailable, bool UpdateReady, bool CanExport, string Product, bool Programs = false);
 
 /// <summary>The settings screen's content. Pure, so every row and every step through its values is tested.</summary>
 public static class SettingsModel
@@ -78,6 +84,29 @@ public static class SettingsModel
         }
         Host(stores, state, "steam.startSilently", "Start Steam in the background", OnOffName, "Starts Steam without its window when a session begins, so that its games are ready.");
         Host(stores, state, "steam.artDownload", "Fetch missing covers", OnOffName, "Covers that Steam has not put on this PC are fetched from Steam's public image servers. Nothing about you is sent.");
+
+        // The other stores need nothing entered here. Each row says what was found and what more there could be.
+        var missing = new List<string>();
+        foreach (var store in state.Stores.Where(s => s.Id is not ("steam" or "sim" or "manual")))
+        {
+            // The Xbox app is part of Windows, so only its games say whether it is in use.
+            var here = store.Games > 0 || (store.ClientInstalled && store.Id != "xbox");
+            if (!here) { missing.Add(Texts.StoreLabel(store.Id)); continue; }
+            stores.Add(new("store." + store.Id, Texts.StoreLabel(store.Id), Texts.Games(store.Games), AboutStore(store), SettingKind.Info));
+        }
+        if (state.Stores.Any(s => s.Id == "gog" && (s.Games > 0 || s.ClientInstalled)))
+            Host(stores, state, "gog.launch", "Start GOG games", v => v == "galaxy" ? "Through GOG Galaxy" : "Directly",
+                "Directly starts the game's own program, with no launcher in between. Through GOG Galaxy keeps cloud saves and Galaxy's own playtime going.");
+        if (state.Stores.Any(s => s.Id is "gog" or "epic" && s.Games > 0))
+            Host(stores, state, "stores.artDownload", "Fetch covers for GOG and Epic games", OnOffName, "Covers are fetched from the addresses that GOG's and Epic's own files on this PC name. Nothing about you is sent.");
+        if (missing.Count > 0)
+            stores.Add(new("stores.missing", "Not found on this PC", string.Join(", ", missing), "Games of these stores show up by themselves once the store's program and a game are installed.", SettingKind.Info));
+        if (state.Programs && state.Stores.FirstOrDefault(s => s.Can("userList")) is { } own)
+        {
+            stores.Add(new("programs.add", "Add a program from this PC", own.Games == 0 ? "" : Texts.Games(own.Games) + " added",
+                $"Lists the programs in the Start menu. The one you choose becomes a game in the library and starts like any other. Emulators and the folders of their games are set up in the file manual.json in {state.Product}'s data folder.",
+                SettingKind.Action));
+        }
         if (stores.Count > 0) groups.Add(new("stores", "Stores and accounts", stores));
 
         var safety = new List<SettingItem>
@@ -105,6 +134,21 @@ public static class SettingsModel
         groups.Add(new("about", "Updates and diagnostics", about));
         return groups;
     }
+
+    private static string AboutStore(StoreState store) => store.Id switch
+    {
+        "gog" => "Installed GOG games are found by themselves and start without GOG Galaxy. "
+            + (!store.ClientInstalled ? "With GOG Galaxy installed and signed in, games you own but have not installed show up as well."
+                : Texts.Problem(store.Problem, "gog", "games you own but have not installed") ?? "Games you own but have not installed, and the time played, are read from GOG Galaxy on this PC."),
+        "epic" => "Installed Epic games are found by themselves and start through the Epic Games Launcher. "
+            + (!store.Can("ownedGames") ? "With the free program Legendary installed and signed in, games you own but have not installed show up as well."
+                : Texts.Problem(store.Problem, "epic", "games you own but have not installed") ?? "Games you own but have not installed are listed by Legendary."),
+        "xbox" => "Games installed with the Xbox app, Game Pass included. They need the Windows shell, so Explorer keeps running while one of them plays, with the taskbar hidden.",
+        "ea" => "Installed EA games are found by themselves. Each starts with its own program and hands over to the EA app, which has to be signed in.",
+        "ubisoft" => "Installed Ubisoft games are found by themselves and start through Ubisoft Connect, which has to be signed in.",
+        "battlenet" => "Installed Blizzard games are found by themselves and start through Battle.net, which has to be signed in.",
+        _ => "Installed games of this store are found by themselves.",
+    };
 
     /// <summary>The UI's own settings after a row was pressed. Null for rows that are not the UI's.</summary>
     public static UiSettings? Apply(UiSettings ui, SettingItem item) => item.Id switch

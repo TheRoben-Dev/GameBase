@@ -124,7 +124,7 @@ public sealed record GameAction(string Id, string Label);
 public static class GameActions
 {
     public const string Start = "start", Install = "install", Downloads = "downloads", Achievements = "achievements",
-        StorePage = "storePage", Hub = "hub", Remove = "remove", Options = "options";
+        StorePage = "storePage", Hub = "hub", Remove = "remove", Options = "options", Copies = "copies", Forget = "forget";
 
     /// <param name="storeFeatures">What the game's store can do, as the Host names it: install, achievements and so on.</param>
     /// <param name="choices">The Host keeps collections and a game's own settings.</param>
@@ -133,9 +133,12 @@ public static class GameActions
         var store = Texts.StoreName(game.Store);
         var actions = new List<GameAction>();
         var canInstall = storeFeatures.Contains("install");
+        // Only Steam installs and removes on request. The others show the game in their own program, where the user does it.
+        var with = game.Store is "steam" or "sim" ? "" : $" with {Texts.ClientName(game.Store)}";
         if (game.Installed && HomeRow.CanStart(game)) actions.Add(new(Start, game.State == "updateWaiting" ? "Update and start" : "Start"));
         else if (game.State is "working" or "paused") { if (game.Store == "steam") actions.Add(new(Downloads, $"Show the download in {store}")); }
-        else if (!game.Installed && canInstall && game.State != "uninstalling") actions.Add(new(Install, "Install"));
+        else if (!game.Installed && canInstall && game.State != "uninstalling") actions.Add(new(Install, "Install" + with));
+        if (game.Copies.Length > 0) actions.Add(new(Copies, $"Store  ·  {Texts.StoreLabel(game.Store)}"));
         if (storeFeatures.Contains("achievements")) actions.Add(new(Achievements, "Achievements"));
         if (game.Store == "steam")
         {
@@ -143,20 +146,26 @@ public static class GameActions
             actions.Add(new(Hub, $"Community hub in {store}"));
         }
         if (choices) actions.Add(new(Options, game.In(LibraryView.Favorites) ? "Collections and settings  ·  Favorite" : "Collections and settings"));
-        if (game.Installed && canInstall && game.State != "uninstalling") actions.Add(new(Remove, "Remove from this PC"));
+        if (game.Installed && canInstall && game.State != "uninstalling") actions.Add(new(Remove, "Remove from this PC" + with));
+        if (storeFeatures.Contains("userList")) actions.Add(new(Forget, "Take off my list"));
         return actions;
     }
+
+    /// <summary>The rows of the store picker: every copy, and what choosing it means.</summary>
+    public static IReadOnlyList<(GameCopy Copy, string Label, string Value)> CopyRows(HomeGame game) =>
+        [.. game.CopyList.Select(c => (c, Texts.StoreLabel(c.Store), (c.Id == game.Id ? "Shown  ·  " : "") + (c.Installed ? "Installed" : "Not installed")))];
 }
 
-/// <param name="Id">c:NAME for a collection, new for the row that makes one, keepShell for the game's own setting.</param>
+/// <param name="Id">c:NAME for a collection, new for the row that makes one, keepShell for the game's own setting, separate and sameAs for corrections.</param>
 public sealed record GameOption(string Id, string Label, string Value, string About);
 
 /// <summary>The rows of a game's "collections and settings".</summary>
 public static class GameOptions
 {
-    public const string New = "new", KeepShell = "keepShell";
+    public const string New = "new", KeepShell = "keepShell", Separate = "separate", SameAs = "sameAs";
 
-    public static IReadOnlyList<GameOption> For(HomeGame game, IReadOnlyList<string> collections)
+    /// <param name="matching">The Host puts the same game from several stores together and takes corrections.</param>
+    public static IReadOnlyList<GameOption> For(HomeGame game, IReadOnlyList<string> collections, bool matching = false)
     {
         var rows = new List<GameOption>();
         // Favorites is always offered, also before any game is in it.
@@ -165,8 +174,50 @@ public static class GameOptions
         rows.Add(new(New, "New collection", "", "Names a new collection and puts this game into it. A collection lasts for as long as a game is in it."));
         if (game.Installed)
             rows.Add(new(KeepShell, "Keep the Windows shell running", game.KeepShell ? "On" : "Off",
-                "For a game or launcher that does not start, or shows no window, while Explorer is closed. The taskbar stays hidden. It has no effect in safe mode, where Explorer runs anyway."));
+                "For a game or launcher that does not start, or shows no window, while Explorer is closed. The taskbar stays hidden. It is on from the start for games of the Xbox app, which need the shell. It has no effect in safe mode, where Explorer runs anyway."));
+        if (matching)
+        {
+            if (game.Copies.Length > 0)
+                rows.Add(new(Separate, "Not the same game", "", $"Takes the {Texts.StoreLabel(game.Store)} copy out of this entry and lists it as a game of its own. For two different games that were put together because their names are alike."));
+            rows.Add(new(SameAs, "Same game as another entry", "", "Joins this entry with another store's entry for the same game, when their names differ too much to be matched by themselves."));
+        }
         return rows;
+    }
+
+    /// <summary>
+    /// The entries this one could be the same game as: those of other stores whose title shares a word with it,
+    /// the most alike first. A store has a game once, so entries that share a store with this one are left out.
+    /// </summary>
+    public static IReadOnlyList<HomeGame> SameAsCandidates(HomeGame game, IEnumerable<HomeGame> all, int most = 40)
+    {
+        var mine = game.Stores.ToHashSet(StringComparer.Ordinal);
+        var words = Words(game.Title);
+        return
+        [
+            .. all.Where(g => g.Id != game.Id && !g.Stores.Any(mine.Contains))
+                .Select(g => (Game: g, Words: Words(g.Title)))
+                .Select(g => (g.Game, Shared: g.Words.Count(words.Contains), Total: g.Words.Count))
+                .Where(g => g.Shared > 0)
+                // Most of both titles in common first: "Harbor" against "Harbor (2019)" before "Harbor Town Stories".
+                .OrderByDescending(g => (double)g.Shared / Math.Max(1, Math.Max(g.Total, words.Count)))
+                .ThenBy(g => LibraryView.Fold(g.Game.Title), StringComparer.Ordinal).ThenBy(g => g.Game.Id, StringComparer.Ordinal)
+                .Take(most).Select(g => g.Game),
+        ];
+    }
+
+    private static readonly HashSet<string> Small = new(StringComparer.Ordinal) { "the", "of", "and", "a", "an", "edition" };
+
+    private static HashSet<string> Words(string title)
+    {
+        var words = new HashSet<string>(StringComparer.Ordinal);
+        var word = new System.Text.StringBuilder();
+        foreach (var c in LibraryView.Fold(title) + " ")
+        {
+            if (char.IsLetterOrDigit(c)) { word.Append(c); continue; }
+            if (word.Length > 0 && !Small.Contains(word.ToString())) words.Add(word.ToString());
+            word.Clear();
+        }
+        return words;
     }
 }
 
@@ -179,6 +230,10 @@ public static class Texts
         "gog" => "GOG",
         "epic" => "Epic Games",
         "xbox" => "Xbox",
+        "ea" => "EA",
+        "ubisoft" => "Ubisoft Connect",
+        "battlenet" => "Battle.net",
+        "manual" => "your own list",
         "sim" => "the simulator",
         "" => "its store",
         _ => id,
@@ -188,9 +243,37 @@ public static class Texts
     public static string StoreLabel(string id) => id switch
     {
         "sim" => "Simulator",
+        "manual" => "Added by you",
         "" => "",
         _ => StoreName(id),
     };
+
+    /// <summary>The store's own program on the PC, as it is named in a sentence.</summary>
+    public static string ClientName(string id) => id switch
+    {
+        "gog" => "GOG Galaxy",
+        "epic" => "the Epic Games Launcher",
+        "xbox" => "the Xbox app",
+        "ea" => "the EA app",
+        _ => StoreName(id),
+    };
+
+    /// <summary>What to say after a store's program was asked to install or remove a game.</summary>
+    public static string Asked(string store, bool install) => store switch
+    {
+        "steam" or "sim" => install ? $"{Capital(StoreName(store))} was asked to install it. It may ask you where to put it." : $"{Capital(StoreName(store))} was asked to remove it.",
+        "epic" => $"The Epic Games Launcher shows your library. {(install ? "Install" : "Remove")} the game there.",
+        _ => $"{Capital(ClientName(store))} shows the game. {(install ? "Install" : "Remove")} it there.",
+    };
+
+    public static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
+
+    /// <summary>The stores a game is in, as one line for its page.</summary>
+    public static string Stores(HomeGame game)
+    {
+        var others = game.Stores.Skip(1).Select(StoreLabel).ToList();
+        return others.Count == 0 ? StoreLabel(game.Store) : $"{StoreLabel(game.Store)}  ·  also in {string.Join(", ", others)}";
+    }
 
     public static string Size(long bytes) => bytes switch
     {
@@ -214,9 +297,13 @@ public static class Texts
     public static string? Problem(string? code, string store, string what) => code switch
     {
         null or "" => null,
-        "notSignedIn" => store == "steam"
-            ? $"To see {what}, add your Steam Web API key under Settings, Stores and accounts."
-            : $"To see {what}, sign in to {StoreName(store)} under Settings, Stores and accounts.",
+        "notSignedIn" => store switch
+        {
+            "steam" => $"To see {what}, add your Steam Web API key under Settings, Stores and accounts.",
+            "gog" => $"To see {what}, start GOG Galaxy on the desktop once and sign in.",
+            "epic" => $"To see {what}, sign in to Legendary on the desktop once, with the command: legendary auth",
+            _ => $"To see {what}, sign in to {StoreName(store)} under Settings, Stores and accounts.",
+        },
         "keyRefused" => $"{StoreName(store)} no longer accepts the key. Enter it again under Settings, Stores and accounts.",
         "private" => $"{StoreName(store)} keeps this private for the account. Its profile's privacy settings decide that.",
         "offline" => $"No connection to {StoreName(store)} right now.",
@@ -261,6 +348,8 @@ public static class Texts
         "online" or "lookingToPlay" or "lookingToTrade" => 1,
         _ => 2,
     };
+
+    public static string Games(int count) => count switch { 0 => "No games", 1 => "1 game", _ => $"{count} games" };
 
     public static string Achievements(int unlocked, int total) => total == 0 ? "This game has no achievements." : $"{unlocked} of {total} unlocked";
 }

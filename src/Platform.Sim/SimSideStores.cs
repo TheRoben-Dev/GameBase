@@ -47,7 +47,7 @@ public sealed class SimSideStore(SimWorld world, string id, IReadOnlyList<Game> 
             new(world, StoreIds.Gog,
             [
                 Copy(StoreIds.Gog, 7001, main[2].Title, true), Copy(StoreIds.Gog, 7002, onlyThere.Title, true), Copy(StoreIds.Gog, 7003, main[5].Title + "™", false),
-                Copy(StoreIds.Gog, 7004, "Lanterns of the Deep", true), Copy(StoreIds.Gog, 7005, "A Quiet Orbit", false),
+                Copy(StoreIds.Gog, 7004, "Lanterns of the Deep", true), Copy(StoreIds.Gog, 7005, "Quiet Orbit", false),
             ], withAccount: true),
             new(world, StoreIds.Epic, [Copy(StoreIds.Epic, 7101, main[2].Title, false), Copy(StoreIds.Epic, 7102, "Rust & Ribbons", true)], withAccount: true),
             new(world, StoreIds.Xbox, [Copy(StoreIds.Xbox, 7201, "Tidewater Rally", true, keepExplorer: true)], withAccount: false),

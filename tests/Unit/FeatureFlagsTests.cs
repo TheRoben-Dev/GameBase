@@ -102,7 +102,7 @@ public class GameChoicesTests : IDisposable
 
         var again = new GameChoices(File1);
         Assert.Equal(["Co-op", "Favorites"], again.For("steam:620").Collections);
-        Assert.False(again.For("steam:620").KeepShell);
+        Assert.Null(again.For("steam:620").KeepShell);
         Assert.True(again.For("steam:440").KeepShell);
         Assert.Equal(["Favorites", "Co-op", "Shooters"], again.Collections);
         Assert.False(File.Exists(File1 + ".new"));
