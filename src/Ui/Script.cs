@@ -45,6 +45,7 @@ public sealed class Script
             case "perf": Perf(); break;
             case "stores": Stores(); break;
             case "typing": Typing(); break;
+            case "look": Look(); break;
             default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens, setup, stores, typing, perf."); break;
         }
     }
@@ -372,6 +373,27 @@ public sealed class Script
         for (var i = 0; i < 3; i++) Tap(() => _accept = true, 0.3);
         Expect("and comes back to normal after the last size", () => _main.UiSettingsNow.TextScale == 1f);
         Expect("the settings file is written", () => File.Exists(_main.SettingsFile) && UiSettings.Load(_main.SettingsFile) == _main.UiSettingsNow);
+
+        // Look and atmosphere: every row acts at once, so pressing through one is trying each choice.
+        Group(1);
+        Expect("the look of the home screen comes second", () => settings.Focused?.Id == "ui.backdrop" && settings.Focused.Value == "Soft light");
+        Tap(() => _accept = true, 0.6);
+        Expect("another background shows at once", () => _main.UiSettingsNow.Backdrop == "aurora" && _main.Backdrop.Style == 1);
+        Shot("16a-settings-look");
+        for (var i = 0; i < 5; i++) Tap(() => _accept = true, 0.3);
+        Expect("without pictures of one's own the round ends at the soft light again", () => _main.UiSettingsNow.Backdrop == "glow" && _main.Backdrop.Style == 0);
+        Down(4);
+        Expect("the ambient sound has its row", () => settings.Focused?.Id == "ui.ambience" && settings.Focused.Value == "Drift");
+        Tap(() => _accept = true, 0.3);
+        Expect("and steps to the next sound", () => _main.UiSettingsNow.Ambience == "deep");
+        for (var i = 0; i < 4; i++) Tap(() => _accept = true, 0.3);
+        Expect("without music of one's own the round goes through Off and comes back", () => _main.UiSettingsNow.Ambience == "drift");
+        Down(3);
+        Expect("the style of the sounds comes last", () => settings.Focused?.Id == "ui.soundSet");
+        Tap(() => _accept = true, 0.4);
+        Expect("the sounds are made anew in the other style", () => _main.SoundSet == "glass");
+        for (var i = 0; i < 2; i++) Tap(() => _accept = true, 0.3);
+        Expect("and the soft ones come back", () => _main.SoundSet == "soft" && UiSettings.Load(_main.SettingsFile) == _main.UiSettingsNow);
 
         Group(1);
         Expect("the controller's buttons are listed", () => settings.Focused?.Id == "button.accept" && settings.Focused.Value == "A");
@@ -903,6 +925,98 @@ public sealed class Script
         Pause(0.6);
         Shot("15-leave-question");
         Do(() => _accept = true);
+    }
+
+    /// <summary>
+    /// The home screen's mood: every background, a theme's colors, the user's own pictures taking turns, and the
+    /// ambient sound, which has to be on the air at home, gone under a game and back afterwards.
+    /// </summary>
+    private void Look()
+    {
+        var start = new UiSettings();
+        void Set(Func<UiSettings, UiSettings> change) => Do(() => _main.Context.ChangeSettings(change(_main.UiSettingsNow)));
+        When(HomeReady, () => { });
+        Do(() => start = _main.UiSettingsNow);
+        Pause(1.0);
+        Expect("the ambient sound is on the air at home", () => _main.Ambience.Playing == "drift" && _main.Ambience.Level > 0.1f, realSeconds: 20);
+        foreach (var (id, label) in Atmosphere.Backdrops)
+        {
+            if (id == Atmosphere.Pictures) continue;
+            Set(ui => ui with { Backdrop = id });
+            Pause(1.5);
+            Expect($"the background is {label}", () => _main.Backdrop.Style == Atmosphere.StyleOf(id));
+            Shot($"0{Atmosphere.StyleOf(id) + 1}-{id}");
+        }
+        Set(ui => ui with { Backdrop = "aurora", Colors = "ember", BackdropLevel = "vivid" });
+        Pause(2.5);
+        Shot("07-aurora-ember-vivid");
+        Set(ui => ui with { Backdrop = "stars", Colors = "forest", BackdropLevel = "calm" });
+        Pause(2.5);
+        Shot("08-stars-forest-calm");
+
+        // The user's own files: two pictures and a second of sound, put where the settings say to put them.
+        Do(() =>
+        {
+            var data = Path.GetDirectoryName(_main.SettingsFile)!;
+            foreach (var (name, hue) in new[] { ("a-dawn.png", 0.07f), ("b-dusk.png", 0.62f) })
+            {
+                var image = Image.CreateEmpty(640, 360, false, Image.Format.Rgb8);
+                for (var y = 0; y < 360; y++)
+                    for (var x = 0; x < 640; x++)
+                        image.SetPixel(x, y, Color.FromHsv(hue + x / 6400f, 0.75f, 0.25f + 0.6f * (1 - y / 360f)));
+                Directory.CreateDirectory(Path.Combine(data, MediaFiles.PictureFolder));
+                image.SavePng(Path.Combine(data, MediaFiles.PictureFolder, name));
+            }
+            var samples = SoundSynth.Render(UiSound.Launch);
+            var wav = new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = SoundSynth.SampleRate, Data = System.Runtime.InteropServices.MemoryMarshal.AsBytes(samples.AsSpan()).ToArray() };
+            Directory.CreateDirectory(Path.Combine(data, MediaFiles.MusicFolder));
+            wav.SaveToWav(Path.Combine(data, MediaFiles.MusicFolder, "piece.wav"));
+            _main.Context.RescanMedia();
+        });
+        Expect("pictures and music put into their folders are found", () => _main.Media is { Pictures.Count: 2, Music.Count: 1 }, realSeconds: 10);
+        Set(ui => ui with { Backdrop = Atmosphere.Pictures, Colors = Atmosphere.GameColors, BackdropLevel = "normal", Ambience = Atmosphere.Music });
+        Expect("the first picture becomes the background", () => _main.Backdrop.Style == 6 && _main.Backdrop.ShownPicture?.EndsWith("a-dawn.png") == true, realSeconds: 10);
+        Pause(1.0);
+        Shot("09-own-picture");
+        Expect("the user's music is on the air", () => _main.Ambience.Playing == Atmosphere.Music, realSeconds: 20);
+        Expect("a piece that ended is followed by the next", () => _main.Ambience.Playing == Atmosphere.Off, realSeconds: 20);
+        Expect("which here is the same one again", () => _main.Ambience.Playing == Atmosphere.Music, realSeconds: 20);
+
+        // Under a game there is no sound of ours at all.
+        Set(ui => ui with { Ambience = "tide", Backdrop = "waves" });
+        Expect("another sound takes over", () => _main.Ambience.Playing == "tide" && _main.Ambience.Level > 0.1f, realSeconds: 20);
+        Do(() => _accept = true);
+        When(() => _main.Stage == Stage.InGame, () => { });
+        Expect("the ambient sound is gone while a game runs", () => _main.Ambience.Playing == Atmosphere.Off && _main.Ambience.Level < 0.01f, realSeconds: 10);
+        Do(() => _menu = true);
+        When(() => _main.Stage == Stage.QuickMenu, () => { });
+        Pause(0.7);
+        Expect("and stays away under the quick menu, where the game is still heard", () => _main.Ambience.Playing == Atmosphere.Off);
+        Down();
+        Do(() => _accept = true);
+        When(() => _main.Stage == Stage.Home, () => { });
+        Expect("back at home it returns", () => _main.Ambience.Playing == "tide" && _main.Ambience.Level > 0.1f, realSeconds: 20);
+        Pause(1.0);
+        Shot("10-waves-home-again");
+        // The next run starts as this one did.
+        Do(() => _main.Context.ChangeSettings(start));
+        Do(() =>
+        {
+            GD.Print("look: every step did its job");
+            if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "look-passed.txt"), "every step did its job\n");
+        });
+        Pause(0.3);
+        Do(() => _cancel = true);
+        Pause(0.6);
+        Do(() => _accept = true);
+
+        void Down()
+        {
+            Do(() => _vertical = 1);
+            Pause(0.05);
+            Do(() => _vertical = 0);
+            Pause(0.5);
+        }
     }
 
     /// <summary>For a host started with --sim-update: the question, a yes, and the note that a version is ready.</summary>

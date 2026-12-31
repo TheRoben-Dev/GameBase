@@ -45,6 +45,14 @@ public partial class Main : Control
     private int _erase;
     private bool _wasTyping;
     private Sounds _sounds = null!;
+    private Ambience _ambience = null!;
+    private MediaFiles _media = MediaFiles.None;
+    private volatile MediaFiles? _scanned;
+    private string _dataFolder = "";
+    public Backdrop Backdrop => _backdrop;
+    public Ambience Ambience => _ambience;
+    public MediaFiles Media => _media;
+    public string SoundSet => _sounds.Style;
     private FrameStats _stats = new(60);
     private Script? _script;
     private PadRelay? _pads;
@@ -122,6 +130,7 @@ public partial class Main : Control
         _args = OS.GetCmdlineUserArgs();
         _product = UiEnvironment.ProductOf(typeof(Main).Assembly);
         var data = UiEnvironment.Option(_args, "--data") ?? UiEnvironment.DataFolder(_product);
+        _dataFolder = data;
         _settingsFile = Path.Combine(data, "ui.json");
         _settings = UiSettings.Load(_settingsFile);
         Controls.Install(_settings.Buttons);
@@ -148,6 +157,7 @@ public partial class Main : Control
         // Images for about two screens of covers and a few large ones. More cores paint a cold row sooner.
         _art = new(budgetBytes: 256L << 20, workers: Math.Clamp(System.Environment.ProcessorCount / 2, 1, 4));
         AddChild(_backdrop = new());
+        _backdrop.Apply(_settings, []);
         AddChild(_shelf = new(_art));
         _context = new()
         {
@@ -164,7 +174,8 @@ public partial class Main : Control
                     _ => _hud.Toast("The choice could not be saved. Settings, Safety and recovery has it too.", 7));
                 _hud.Toast(full ? "The full session begins with the next start." : "Safe mode it is. Settings, Safety and recovery changes that.", 6);
             },
-            Tick = () => { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); },
+            Media = () => _media, DataFolder = data, RescanMedia = ScanMedia,
+            Tick = () => { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); _backdrop.Pulse(0.10f); },
             Bump = () => { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); },
         };
         AddChild(_pages = new(_context, SetupState, () =>
@@ -180,7 +191,10 @@ public partial class Main : Control
         AddChild(_menu = new() { ZIndex = 4 });
         // The keyboard for another program's window covers whatever is up: the splash, the menu, a page.
         AddChild(_ask = new(_context) { ZIndex = 5 });
-        AddChild(_sounds = new() { Volume = _settings.UiVolume });
+        AddChild(_sounds = new() { Volume = _settings.UiVolume, Style = _settings.SoundSet });
+        AddChild(_ambience = new());
+        _ambience.Apply(_settings, []);
+        ScanMedia();
         _hud.SetWordmark(_product);
 
         Godot.Input.JoyConnectionChanged += (device, connected) => { if (!connected) _echo.Gone((int)device); };
@@ -258,8 +272,20 @@ public partial class Main : Control
         }
         _sounds.Volume = settings.UiVolume;
         if (settings.UiVolume != before.UiVolume) Play(UiSound.Move);
+        // A new style of sound is heard at once, with one of its longer sounds: that is how it is chosen.
+        _sounds.Style = settings.SoundSet;
+        if (settings.SoundSet != before.SoundSet) Play(UiSound.MenuOpen);
+        _backdrop.Apply(settings, _media.Pictures);
+        _ambience.Apply(settings, _media.Music);
         if (settings.Haptics && !before.Haptics) Rumble(0.3f, 0.3f, 0.12f);
         if (!settings.Save(_settingsFile)) _hud.Toast("The settings could not be written to this PC. They hold until you leave.", 7);
+    }
+
+    /// <summary>Looks into the folders for the user's own pictures and music, on another thread. The frame loop takes the answer.</summary>
+    private void ScanMedia()
+    {
+        var folder = _dataFolder;
+        Task.Run(() => _scanned = MediaFiles.Scan(folder));
     }
 
     private void RequestLibrary()
@@ -493,6 +519,14 @@ public partial class Main : Control
             _hud.Toast("The game could not be started.");
         }
 
+        if (_scanned is { } found)
+        {
+            (_scanned, _media) = (null, found);
+            _backdrop.Apply(_settings, found.Pictures);
+            _ambience.Apply(_settings, found.Music);
+            _context.MediaVersion++;
+        }
+        _ambience.Step(dt, Atmosphere.AmbienceWanted(stage, _pendingLaunch is not null));
         // While a real game has the screen, this window is behind it and draws nothing at all.
         SetIdle(stage == Stage.InGame && _inStage > 1.0 && _splash.Settled);
         if (_idle && !_sim) return;
@@ -1018,6 +1052,7 @@ public partial class Main : Control
         (_pendingLaunch, _pendingFor) = (game.Id, 0);
         _splash.Begin(game.Id, game.Title);
         Play(UiSound.Launch);
+        _backdrop.Pulse(1);
         Rumble(0.25f, 0.55f, 0.22f);
         _link.Send(new LaunchGame(game.Id), failed: reason =>
         {
@@ -1054,6 +1089,7 @@ public partial class Main : Control
         OS.LowProcessorUsageModeSleepUsec = idle ? 50_000 : 6900;
         Engine.PhysicsTicksPerSecond = idle ? 1 : 60;
         if (!_sim) RenderingServer.RenderLoopEnabled = !idle;
+        _ambience.Silence(idle);
         if (idle)
         {
             GD.Print($"idle: {_stats}");

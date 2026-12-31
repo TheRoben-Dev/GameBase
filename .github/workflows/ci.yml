@@ -170,6 +170,9 @@ jobs:
           # A launcher that asks for a name: the keyboard button, our keyboard over the launch, the text typed into it.
           run typing typing
           grep -q "typing: every step did its job" typing.txt
+          # Backgrounds, themes, the user's own pictures and music, and the ambient sound leaving for a game.
+          run look look
+          grep -q "look: every step did its job" look.txt
           # The performance pass: the UI's own work per frame in its heaviest moments, on the packaged build.
           run perf perf
           grep "^perf:" perf.txt

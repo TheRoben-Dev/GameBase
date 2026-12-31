@@ -786,3 +786,190 @@ public class PadEchoTests
         Assert.False(echo.Covers(5));
     }
 }
+
+public class AtmosphereTests
+{
+    [Fact]
+    public void Settings_from_before_get_the_defaults_and_nonsense_in_the_file_is_not_believed()
+    {
+        var old = UiSettings.Parse("""{ "textScale": 1.15 }""");
+        Assert.Equal(("glow", "game", "normal", "drift", 0.4f, "soft"), (old.Backdrop, old.Colors, old.BackdropLevel, old.Ambience, old.AmbienceVolume, old.SoundSet));
+        var odd = UiSettings.Parse("""{ "backdrop": "lava", "colors": 7, "backdropLevel": "loud", "ambience": "whales", "ambienceVolume": 9, "soundSet": "" }""");
+        Assert.Equal(("glow", "game", "normal", "drift", 1f, "soft"), (odd.Backdrop, odd.Colors, odd.BackdropLevel, odd.Ambience, odd.AmbienceVolume, odd.SoundSet));
+        var chosen = new UiSettings { Backdrop = "grid", Colors = "ember", BackdropLevel = "vivid", Ambience = "off", AmbienceVolume = 0.8f, SoundSet = "retro" };
+        Assert.Equal(chosen, UiSettings.Parse(chosen.ToJson()));
+    }
+
+    [Fact]
+    public void Every_choice_has_a_label_and_a_step_through_a_row_comes_round()
+    {
+        foreach (var choices in new[] { Atmosphere.Backdrops, Atmosphere.Colors, Atmosphere.Levels, Atmosphere.Ambiences, Atmosphere.SoundSets })
+        {
+            var at = choices[0].Id;
+            var seen = new HashSet<string>();
+            for (var i = 0; i < choices.Count; i++) { Assert.True(seen.Add(at)); Assert.NotEmpty(Atmosphere.Label(choices, at)); at = Atmosphere.Next(choices, at); }
+            Assert.Equal(choices[0].Id, at);
+        }
+        // What this PC cannot offer is stepped over, and a choice that is not offered any more is left by the next press.
+        Assert.Equal("glow", Atmosphere.Next(Atmosphere.Backdrops, "grid", id => id != Atmosphere.Pictures));
+        Assert.Equal("glow", Atmosphere.Next(Atmosphere.Backdrops, Atmosphere.Pictures, id => id != Atmosphere.Pictures));
+        Assert.Equal(6, Atmosphere.StyleOf(Atmosphere.Pictures));
+        Assert.Equal(0, Atmosphere.StyleOf("lava"));
+    }
+
+    [Fact]
+    public void A_theme_is_as_dark_behind_the_text_as_a_game_s_own_colors()
+    {
+        Assert.Null(Atmosphere.Theme(Atmosphere.GameColors));
+        foreach (var (id, _) in Atmosphere.Colors.Skip(1))
+        {
+            var theme = Atmosphere.Theme(id);
+            Assert.NotNull(theme);
+            Assert.True(Palette.ToHsl(theme.Value.Deep).L < 0.10f, id);
+            Assert.True(Palette.ToHsl(theme.Value.Primary).L < 0.45f, id);
+            Assert.True(Palette.ToHsl(theme.Value.Accent).L > 0.6f, id);
+        }
+        Assert.True(Atmosphere.Strength("calm") < Atmosphere.Strength("normal") && Atmosphere.Strength("normal") < Atmosphere.Strength("vivid"));
+    }
+
+    [Theory]
+    [InlineData(Stage.Starting, false, true)]
+    [InlineData(Stage.Home, false, true)]
+    [InlineData(Stage.Home, true, false)]
+    [InlineData(Stage.Launching, false, false)]
+    [InlineData(Stage.InGame, false, false)]
+    [InlineData(Stage.QuickMenu, false, false)]
+    [InlineData(Stage.Leaving, false, false)]
+    public void The_ambient_sound_is_only_wanted_while_no_game_starts_or_runs(Stage stage, bool launching, bool wanted) =>
+        Assert.Equal(wanted, Atmosphere.AmbienceWanted(stage, launching));
+
+    [Theory]
+    [InlineData("drift")]
+    [InlineData("deep")]
+    [InlineData("tide")]
+    [InlineData("rain")]
+    public void An_ambient_loop_is_stereo_fills_its_level_and_meets_its_own_start_without_a_step(string kind)
+    {
+        var samples = AmbienceSynth.Render(kind);
+        Assert.Equal((int)(AmbienceSynth.Seconds * AmbienceSynth.SampleRate) * 2, samples.Length);
+        var peak = samples.Max(s => Math.Abs((int)s));
+        Assert.InRange(peak, short.MaxValue * 0.55, short.MaxValue * 0.65);
+        // The step from the last sample to the first is no larger than the largest step anywhere inside the loop.
+        for (var channel = 0; channel < 2; channel++)
+        {
+            var inside = 0;
+            for (var i = channel + 2; i < samples.Length; i += 2) inside = Math.Max(inside, Math.Abs(samples[i] - samples[i - 2]));
+            var seam = Math.Abs(samples[channel] - samples[samples.Length - 2 + channel]);
+            Assert.True(seam <= inside, $"{kind}, channel {channel}: seam {seam}, inside {inside}");
+            // And nothing stands still: neither channel is silent or a constant.
+            Assert.True(inside > 20);
+        }
+        // The two channels are not the same signal, or it would sit in the middle of the room.
+        Assert.Contains(Enumerable.Range(0, samples.Length / 2), i => Math.Abs(samples[i * 2] - samples[i * 2 + 1]) > 200);
+        Assert.Empty(AmbienceSynth.Render("whales"));
+        Assert.False(AmbienceSynth.Has(Atmosphere.Music));
+    }
+
+    [Theory]
+    [InlineData("soft")]
+    [InlineData("glass")]
+    [InlineData("retro")]
+    public void Every_sound_of_every_style_is_short_starts_and_ends_in_silence_and_never_clips(string set)
+    {
+        foreach (var sound in Enum.GetValues<UiSound>())
+        {
+            var samples = SoundSynth.Render(sound, set);
+            Assert.InRange(samples.Length, SoundSynth.SampleRate / 50, SoundSynth.SampleRate * 3 / 2);
+            Assert.True(Math.Abs((int)samples[0]) < 600 && Math.Abs((int)samples[^1]) < 600, $"{set} {sound}");
+            var peak = samples.Max(s => Math.Abs((int)s));
+            Assert.InRange(peak, 1500, short.MaxValue * 0.9);
+        }
+        Assert.Equal(SoundSynth.Render(UiSound.Move), SoundSynth.Render(UiSound.Move, "nothing known"));
+        Assert.NotEqual(SoundSynth.Render(UiSound.Move, "soft"), SoundSynth.Render(UiSound.Move, set == "soft" ? "glass" : set));
+    }
+
+    [Fact]
+    public void Pictures_take_turns_and_one_alone_stays()
+    {
+        var show = new PictureShow(secondsEach: 10);
+        Assert.False(show.Step(100, 0));
+        Assert.False(show.Step(100, 1));
+        Assert.Equal(0, show.Index);
+        Assert.False(show.Step(9, 3));
+        Assert.True(show.Step(2, 3));
+        Assert.Equal(1, show.Index);
+        for (var i = 0; i < 2; i++) Assert.True(show.Step(11, 3));
+        Assert.Equal(0, show.Index);
+        // Files were taken away while a later one showed.
+        show.Step(11, 3); show.Step(11, 3);
+        Assert.Equal(2, show.Index);
+        Assert.True(show.Step(0.1, 2));
+        Assert.Equal(0, show.Index);
+    }
+
+    [Fact]
+    public void Music_plays_every_piece_once_before_any_again_and_never_the_same_twice_in_a_row()
+    {
+        var shuffle = new Shuffle(42);
+        Assert.Equal(-1, shuffle.Next(0));
+        var last = -1;
+        for (var round = 0; round < 20; round++)
+        {
+            var heard = Enumerable.Range(0, 5).Select(_ => shuffle.Next(5)).ToList();
+            Assert.Equal([0, 1, 2, 3, 4], heard.Order());
+            Assert.NotEqual(last, heard[0]);
+            last = heard[^1];
+        }
+        Assert.Equal(0, new Shuffle(1).Next(1));
+    }
+
+    [Fact]
+    public void The_user_s_files_are_found_by_kind_in_folders_that_are_made_for_them()
+    {
+        var data = Path.Combine(Path.GetTempPath(), "media-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var none = MediaFiles.Scan(data);
+            Assert.Empty(none.Pictures);
+            Assert.True(Directory.Exists(Path.Combine(data, MediaFiles.PictureFolder)) && Directory.Exists(Path.Combine(data, MediaFiles.MusicFolder)));
+            foreach (var name in new[] { "b.JPG", "a.png", "notes.txt", "c.webp" }) File.WriteAllText(Path.Combine(data, MediaFiles.PictureFolder, name), "");
+            foreach (var name in new[] { "one.ogg", "two.mp3", "three.wav", "cover.png", "four.flac" }) File.WriteAllText(Path.Combine(data, MediaFiles.MusicFolder, name), "");
+            var found = MediaFiles.Scan(data);
+            Assert.Equal(["a.png", "b.JPG", "c.webp"], found.Pictures.Select(Path.GetFileName));
+            Assert.Equal(["one.ogg", "three.wav", "two.mp3"], found.Music.Select(Path.GetFileName));
+        }
+        finally { Directory.Delete(data, recursive: true); }
+    }
+
+    [Fact]
+    public void The_look_has_its_own_group_of_settings_that_act_through_the_same_rows()
+    {
+        SettingsState State(UiSettings ui, int pictures = 0, int music = 0) =>
+            new(ui, null, [], null, "1.0.0", null, false, true, "GameBase", Pictures: pictures, Music: music, DataFolder: Path.Combine("data", "GameBase"));
+        SettingItem Item(SettingsState state, string id) => SettingsModel.Build(state).SelectMany(g => g.Items).First(i => i.Id == id);
+        var ui = new UiSettings();
+        var groups = SettingsModel.Build(State(ui));
+        Assert.Equal(["display", "look"], groups.Take(2).Select(g => g.Id));
+        Assert.Equal(["ui.backdrop", "ui.colors", "ui.backdropLevel", "media.pictures", "ui.ambience", "ui.ambienceVolume", "media.music", "ui.soundSet"], groups[1].Items.Select(i => i.Id));
+
+        // Without files of one's own neither round offers them, and the rows say where files go.
+        ui = ui with { Backdrop = "grid", Ambience = "rain" };
+        Assert.Equal("glow", SettingsModel.Apply(ui, Item(State(ui), "ui.backdrop"))!.Backdrop);
+        Assert.Equal("off", SettingsModel.Apply(ui, Item(State(ui), "ui.ambience"))!.Ambience);
+        Assert.Equal("pictures", SettingsModel.Apply(ui, Item(State(ui, pictures: 2), "ui.backdrop"))!.Backdrop);
+        Assert.Equal("music", SettingsModel.Apply(ui, Item(State(ui, music: 1), "ui.ambience"))!.Ambience);
+        Assert.Contains(Path.Combine("data", "GameBase", "backgrounds"), Item(State(ui), "media.pictures").About);
+        Assert.Contains(Path.Combine("data", "GameBase", "music"), Item(State(ui), "media.music").About);
+        Assert.Equal(("None found", "2 pictures", "1 piece"), (Item(State(ui), "media.pictures").Value, Item(State(ui, pictures: 2), "media.pictures").Value, Item(State(ui, music: 1), "media.music").Value));
+        Assert.Equal("Your pictures (none found)", Item(State(ui with { Backdrop = "pictures" }), "ui.backdrop").Value);
+
+        Assert.Equal("midnight", SettingsModel.Apply(ui, Item(State(ui), "ui.colors"))!.Colors);
+        Assert.Equal("vivid", SettingsModel.Apply(ui, Item(State(ui), "ui.backdropLevel"))!.BackdropLevel);
+        Assert.Equal("glass", SettingsModel.Apply(ui, Item(State(ui), "ui.soundSet"))!.SoundSet);
+        Assert.Equal(0.6f, SettingsModel.Apply(ui, Item(State(ui), "ui.ambienceVolume"))!.AmbienceVolume);
+        // The volume row turns a switched-off sound on, since that is what pressing it asks for.
+        var off = ui with { Ambience = "off" };
+        Assert.Equal("Off", Item(State(off), "ui.ambienceVolume").Value);
+        Assert.Equal("drift", SettingsModel.Apply(off, Item(State(off), "ui.ambienceVolume"))!.Ambience);
+    }
+}

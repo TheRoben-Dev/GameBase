@@ -10,8 +10,46 @@ public static class SoundSynth
 {
     public const int SampleRate = 44100;
 
+    /// <param name="set">Which of the sound styles in <see cref="Atmosphere.SoundSets"/>. Anything else gives the soft one.</param>
     /// <returns>Mono samples, 16 bits each.</returns>
-    public static short[] Render(UiSound sound) => sound switch
+    public static short[] Render(UiSound sound, string set = "soft") => set switch
+    {
+        "glass" => Glass(sound),
+        "retro" => Retro(sound),
+        _ => Soft(sound),
+    };
+
+    /// <summary>The same gestures as the soft set, struck on glass: a clear tone with a second one above it that is not quite in tune, and a longer ring.</summary>
+    private static short[] Glass(UiSound sound) => sound switch
+    {
+        UiSound.Move => Mix(0.11f, t => 0.20f * Bell(t, 1320, 0.035f)),
+        UiSound.Edge => Mix(0.20f, t => 0.24f * Bell(t, 330, 0.06f)),
+        UiSound.Launch => Mix(1.1f, t =>
+            0.30f * Tone(t, 82, 55, 0.5f) * Pluck(t, 0.004f, 0.18f)
+            + 0.16f * Bell(t, 523.25f, 0.30f) + 0.15f * Bell(t - 0.12f, 783.99f, 0.30f)
+            + 0.14f * Bell(t - 0.24f, 1046.5f, 0.28f) + 0.12f * Bell(t - 0.36f, 1567.98f, 0.24f)),
+        UiSound.Back => Mix(0.20f, t => 0.18f * Bell(t, 880, 0.05f) + 0.10f * Bell(t - 0.04f, 660, 0.05f)),
+        UiSound.MenuOpen => Mix(0.34f, t => 0.17f * Bell(t, 783.99f, 0.07f) + 0.17f * Bell(t - 0.08f, 1174.66f, 0.08f)),
+        UiSound.MenuClose => Mix(0.34f, t => 0.17f * Bell(t, 1174.66f, 0.07f) + 0.15f * Bell(t - 0.08f, 783.99f, 0.08f)),
+        UiSound.Return => Mix(0.6f, t => 0.15f * Bell(t, 1046.5f, 0.12f) + 0.13f * Bell(t - 0.10f, 783.99f, 0.14f) + 0.12f * Bell(t - 0.20f, 523.25f, 0.16f)),
+        _ => [],
+    };
+
+    /// <summary>Square waves and steps of pitch, as a sound chip of the eighties would have made them. Quieter than it looks: a square is loud.</summary>
+    private static short[] Retro(UiSound sound) => sound switch
+    {
+        UiSound.Move => Mix(0.045f, t => 0.09f * Square(t, 880) * Gate(t, 0.040f)),
+        UiSound.Edge => Mix(0.12f, t => 0.11f * Square(t, t < 0.05f ? 147 : 110) * Gate(t, 0.11f)),
+        UiSound.Launch => Mix(0.80f, t => 0.10f * Square(t, Steps(t, 0.07f, 262, 330, 392, 523, 659, 784, 1047)) * Gate(t, 0.70f)
+            + 0.08f * Square(t, Steps(t, 0.14f, 65, 98, 131, 131)) * Gate(t, 0.56f)),
+        UiSound.Back => Mix(0.12f, t => 0.09f * Square(t, Steps(t, 0.05f, 659, 440)) * Gate(t, 0.10f)),
+        UiSound.MenuOpen => Mix(0.20f, t => 0.09f * Square(t, Steps(t, 0.06f, 523, 659, 784)) * Gate(t, 0.18f)),
+        UiSound.MenuClose => Mix(0.20f, t => 0.09f * Square(t, Steps(t, 0.06f, 784, 659, 523)) * Gate(t, 0.18f)),
+        UiSound.Return => Mix(0.40f, t => 0.09f * Square(t, Steps(t, 0.07f, 1047, 784, 659, 523, 392)) * Gate(t, 0.35f)),
+        _ => [],
+    };
+
+    private static short[] Soft(UiSound sound) => sound switch
     {
         // A soft tick with a hint of pitch: heard on every move, so it has to be nearly nothing.
         UiSound.Move => Mix(0.060f, t => 0.30f * Tone(t, 720, 560, 0.060f) * Pluck(t, 0.002f, 0.022f)
@@ -57,6 +95,24 @@ public static class SoundSynth
         var phase = t < glide ? from * t + (to - from) * t * k / 2 : from * glide + (to - from) * glide / 2 + to * (t - glide);
         return MathF.Sin(MathF.Tau * phase);
     }
+
+    /// <summary>A struck tone: the note, a partial a little under three times as high as bells have, and a trace above.</summary>
+    private static float Bell(float t, float hz, float decay) => t < 0 ? 0
+        : Tone(t, hz, hz, 1) * Pluck(t, 0.002f, decay) + 0.35f * Tone(t, hz * 2.76f, hz * 2.76f, 1) * Pluck(t, 0.001f, decay * 0.45f)
+        + 0.12f * Tone(t, hz * 5.4f, hz * 5.4f, 1) * Pluck(t, 0.001f, decay * 0.2f);
+
+    /// <summary>A square wave with its corners rounded a little, so that it does not ring harshly on TV speakers.</summary>
+    private static float Square(float t, float hz)
+    {
+        var x = MathF.Sin(MathF.Tau * hz * t);
+        return Math.Clamp(x * 6, -1f, 1f);
+    }
+
+    /// <summary>The pitch of a run of notes, each held for the same time. The last one stays.</summary>
+    private static float Steps(float t, float each, params ReadOnlySpan<float> notes) => notes[Math.Clamp((int)(t / each), 0, notes.Length - 1)];
+
+    /// <summary>On at once, off within a few milliseconds at the end: the hard edges of a sound chip, without the clicks.</summary>
+    private static float Gate(float t, float length) => t < 0 || t > length ? 0 : Math.Clamp(t / 0.002f, 0f, 1f) * Math.Clamp((length - t) / 0.006f, 0f, 1f);
 
     /// <summary>Fast attack, exponential decay.</summary>
     private static float Pluck(float t, float attack, float decay) =>

@@ -24,8 +24,12 @@ public sealed record StoreState(string Id, bool ClientInstalled, bool SignedIn, 
 /// <param name="Host">The Host's flags by name, with the values it takes. Null where the Host offers none.</param>
 /// <param name="UpdateChoice">ask, on or off; null where this copy cannot update itself.</param>
 /// <param name="Programs">The Host can list the Start menu's programs, to add one as a game.</param>
+/// <param name="Pictures">How many of the user's own pictures were found for the background.</param>
+/// <param name="Music">How many pieces of the user's own music were found.</param>
+/// <param name="DataFolder">Where the folders for both are, to say so.</param>
 public sealed record SettingsState(UiSettings Ui, IReadOnlyDictionary<string, (string Value, IReadOnlyList<string> Allowed)>? Host, IReadOnlyList<StoreState> Stores,
-    string? UpdateChoice, string Version, string? UpdateAvailable, bool UpdateReady, bool CanExport, string Product, bool Programs = false, bool Interrupters = false);
+    string? UpdateChoice, string Version, string? UpdateAvailable, bool UpdateReady, bool CanExport, string Product, bool Programs = false, bool Interrupters = false,
+    int Pictures = 0, int Music = 0, string DataFolder = "");
 
 /// <summary>The settings screen's content. Pure, so every row and every step through its values is tested.</summary>
 public static class SettingsModel
@@ -51,6 +55,7 @@ public static class SettingsModel
                     Step(Volumes, ui.UiVolume).ToString(CultureInfo.InvariantCulture)),
                 Choice("ui.haptics", "Vibration", OnOff(ui.Haptics), "A light tap in the controller when the focus moves, and a firmer one where it cannot.", Flip(ui.Haptics)),
             ]),
+            new("look", "Look and atmosphere", Look(state)),
         };
 
         var buttons = ButtonMap.Parse(ui.Buttons);
@@ -147,6 +152,43 @@ public static class SettingsModel
         return groups;
     }
 
+    private static readonly float[] AmbienceVolumes = [0.2f, 0.4f, 0.6f, 0.8f, 1f];
+
+    /// <summary>The rows that give the home screen its mood. All of them act at once, so each can be tried by pressing through it.</summary>
+    private static List<SettingItem> Look(SettingsState state)
+    {
+        var ui = state.Ui;
+        // A choice whose files are gone still shows under its own name, and the next press leaves it.
+        bool Backdrop(string id) => id != Atmosphere.Pictures || state.Pictures > 0;
+        bool Ambience(string id) => id != Atmosphere.Music || state.Music > 0;
+        var pictures = Path.Combine(state.DataFolder, MediaFiles.PictureFolder);
+        var music = Path.Combine(state.DataFolder, MediaFiles.MusicFolder);
+        var silent = ui.Ambience == Atmosphere.Off;
+        return
+        [
+            Choice("ui.backdrop", "Background", Atmosphere.Label(Atmosphere.Backdrops, ui.Backdrop)
+                    + (ui.Backdrop == Atmosphere.Pictures && state.Pictures == 0 ? " (none found)" : ""),
+                "What moves behind the home screen. With reduced motion it stands still.", Atmosphere.Next(Atmosphere.Backdrops, ui.Backdrop, Backdrop)),
+            Choice("ui.colors", "Colors", Atmosphere.Label(Atmosphere.Colors, ui.Colors),
+                "The background can take its colors from the cover of the game in focus, or keep one set of colors everywhere.", Atmosphere.Next(Atmosphere.Colors, ui.Colors)),
+            Choice("ui.backdropLevel", "Background strength", Atmosphere.Label(Atmosphere.Levels, ui.BackdropLevel),
+                "Calm keeps the background nearly dark. Vivid lets its colors and movement carry the screen.", Atmosphere.Next(Atmosphere.Levels, ui.BackdropLevel)),
+            new("media.pictures", "Your own pictures", state.Pictures == 0 ? "None found" : state.Pictures == 1 ? "1 picture" : $"{state.Pictures} pictures",
+                $"Pictures (PNG, JPEG or WebP) in the folder {pictures} can be the background. Several take turns, a minute each. Once there are some, Background offers them.",
+                SettingKind.Info),
+            Choice("ui.ambience", "Ambient sound", Atmosphere.Label(Atmosphere.Ambiences, ui.Ambience)
+                    + (ui.Ambience == Atmosphere.Music && state.Music == 0 ? " (none found)" : ""),
+                "A quiet sound at home and in the menus. It fades away when a game starts and is silent for as long as one runs.", Atmosphere.Next(Atmosphere.Ambiences, ui.Ambience, Ambience)),
+            Choice("ui.ambienceVolume", "Ambient volume", silent ? "Off" : $"{MathF.Round(ui.AmbienceVolume * 100):0} %",
+                "How loud the ambient sound is, apart from the sounds of the interface.", Step(AmbienceVolumes, ui.AmbienceVolume).ToString(CultureInfo.InvariantCulture)),
+            new("media.music", "Your own music", state.Music == 0 ? "None found" : state.Music == 1 ? "1 piece" : $"{state.Music} pieces",
+                $"Music (OGG, MP3 or WAV) in the folder {music} can be the ambient sound, one piece after another in an order of chance. Once there is some, Ambient sound offers it.",
+                SettingKind.Info),
+            Choice("ui.soundSet", "Sound style", Atmosphere.Label(Atmosphere.SoundSets, ui.SoundSet),
+                "How the interface's own sounds are made: soft tones, struck glass, or the square waves of an old sound chip.", Atmosphere.Next(Atmosphere.SoundSets, ui.SoundSet)),
+        ];
+    }
+
     private static string AboutStore(StoreState store) => store.Id switch
     {
         "gog" => "Installed GOG games are found by themselves and start without GOG Galaxy. "
@@ -170,6 +212,14 @@ public static class SettingsModel
         "ui.reducedMotion" => ui with { ReducedMotion = item.Next == "on" },
         "ui.volume" when float.TryParse(item.Next, NumberStyles.Float, CultureInfo.InvariantCulture, out var volume) => ui with { UiVolume = volume },
         "ui.haptics" => ui with { Haptics = item.Next == "on" },
+        "ui.backdrop" when item.Next is not null => ui with { Backdrop = item.Next },
+        "ui.colors" when item.Next is not null => ui with { Colors = item.Next },
+        "ui.backdropLevel" when item.Next is not null => ui with { BackdropLevel = item.Next },
+        "ui.ambience" when item.Next is not null => ui with { Ambience = item.Next },
+        // Choosing a volume is asking to hear it.
+        "ui.ambienceVolume" when float.TryParse(item.Next, NumberStyles.Float, CultureInfo.InvariantCulture, out var ambience) =>
+            ui with { AmbienceVolume = ambience, Ambience = ui.Ambience == Atmosphere.Off ? "drift" : ui.Ambience },
+        "ui.soundSet" when item.Next is not null => ui with { SoundSet = item.Next },
         "buttons.reset" => ui with { Buttons = "" },
         _ => null,
     };

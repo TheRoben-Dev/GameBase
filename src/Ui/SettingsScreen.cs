@@ -23,7 +23,7 @@ public partial class SettingsScreen : Screen
     private IReadOnlyList<InterrupterDto>? _interrupters;
     private string? _capturing;
     private bool _inItems;
-    private int _seen = -1;
+    private int _seen = -1, _seenMedia = -1;
 
     /// <param name="write">Opens the keyboard: title, starting text, what to do with the answer, whether it is a secret, and its greatest length.</param>
     /// <param name="setup">Shows the first-time setup again.</param>
@@ -55,6 +55,8 @@ public partial class SettingsScreen : Screen
     protected override void Opened()
     {
         (_preview, _capturing, _programs, _interrupters) = (null, null, null, null);
+        // Pictures or music may have been put into their folders since the last look.
+        Context.RescanMedia();
         if (Context.HostSettings) Context.Link.Send(new GetSettings(), reply => { if (reply is SettingsData data) Take(data); });
         Fill();
     }
@@ -68,10 +70,13 @@ public partial class SettingsScreen : Screen
     private void Fill()
     {
         _seen = Context.LibraryVersion;
+        _seenMedia = Context.MediaVersion;
+        var media = Context.Media();
         var updates = Context.Updates();
         var welcome = Context.Link.Welcome;
         _shown = SettingsModel.Build(new(Context.Settings(), _host, [.. Context.Stores.Select(s => new StoreState(s.Id, s.ClientInstalled, s.SignedIn, s.Problem, Context.GamesOf(s.Id), s.Features))],
-            updates?.Choice, welcome?.Version ?? "", updates?.Available, updates?.Ready ?? false, CanExport: true, Context.Product, Context.Programs, Context.Interrupters));
+            updates?.Choice, welcome?.Version ?? "", updates?.Available, updates?.Ready ?? false, CanExport: true, Context.Product, Context.Programs, Context.Interrupters,
+            media.Pictures.Count, media.Music.Count, Context.DataFolder));
         _groups.SetRows([.. _shown.Select(g => new ListRow(g.Title))]);
         // The parts of a diagnostics file have two lines each, and need the room.
         _items.RowHeight = _preview is null ? 62 : 84;
@@ -296,7 +301,7 @@ public partial class SettingsScreen : Screen
     public override void Step(float dt, Vector2 view, bool reducedMotion)
     {
         // Stores sign in and out, and updates arrive, while this screen is open.
-        if (_seen != Context.LibraryVersion) Fill();
+        if (_seen != Context.LibraryVersion || _seenMedia != Context.MediaVersion) Fill();
         const float left = 84, top = 150;
         var groupsWidth = 430f;
         var itemsLeft = left + groupsWidth + 40;

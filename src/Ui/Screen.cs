@@ -29,6 +29,12 @@ public sealed class Context
     /// <summary>The answer to the setup's question about the full session. It is saved and holds from the next start.</summary>
     public required Action<bool> ChooseSession { get; init; }
     public string Product { get; set; } = "";
+    /// <summary>The user's own pictures and music, as last found in their folders.</summary>
+    public Func<MediaFiles> Media { get; init; } = () => MediaFiles.None;
+    /// <summary>Looks into those folders again. <see cref="MediaVersion"/> counts up when the answer is there.</summary>
+    public Action RescanMedia { get; init; } = () => { };
+    public int MediaVersion { get; set; }
+    public string DataFolder { get; init; } = "";
     /// <summary>True when a controller spoke last, false for a keyboard.</summary>
     public required Func<bool> Pad { get; init; }
     public bool HostSettings { get; set; }
