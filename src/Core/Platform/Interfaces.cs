@@ -238,6 +238,14 @@ public interface IProgramList
     IReadOnlyList<StartMenuProgram> StartMenu();
 }
 
+/// <summary>Strict mode's second desktop, as far as it can be tried without a session.</summary>
+public interface ISessionDesktopProbe
+{
+    /// <summary>Makes a desktop and lets it go again.</summary>
+    /// <param name="show">Also put it on screen for a moment, and the user's own back.</param>
+    (bool Ok, string Detail) Try(bool show);
+}
+
 /// <summary>Everything the session engine needs from the operating system.</summary>
 public sealed record PlatformServices(
     string Name,
@@ -257,6 +265,15 @@ public sealed record PlatformServices(
     /// those rights too, so sessions then leave the shell alone.
     /// </summary>
     public bool Elevated { get; init; }
+
+    /// <summary>
+    /// True when this process lives on a session desktop of its own (strict mode). The shell controller then shows
+    /// and leaves that desktop in place of closing and starting Explorer, which keeps running on the user's own.
+    /// </summary>
+    public bool SessionDesktop { get; init; }
+
+    /// <summary>Null where there are no desktops to switch between.</summary>
+    public ISessionDesktopProbe? StrictProbe { get; init; }
 
     /// <summary>Null where the system's volume can't be reached.</summary>
     public IAudioControl? Audio { get; init; }

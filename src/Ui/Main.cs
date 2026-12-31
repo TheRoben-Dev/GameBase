@@ -17,7 +17,7 @@ public partial class Main : Control
     private readonly HostLink _link = new();
     private readonly NavRepeat _nav = new(), _menuNav = new(), _volumeNav = new();
     private SystemData? _system;
-    private bool _canSystem, _homeMenu, _menuDirty = true;
+    private bool _canSystem, _strict, _homeMenu, _menuDirty = true;
     private double _systemAskedAt = -10;
     private readonly Dictionary<string, bool> _held = [];
     private readonly Dictionary<string, HomeGame> _library = [];
@@ -183,6 +183,7 @@ public partial class Main : Control
         _context.Choices = welcome.Features.Contains("choices");
         _context.Matching = welcome.Features.Contains("copies");
         _context.Programs = welcome.Features.Contains("programs");
+        _strict = welcome.Features.Contains("strict");
         if (_context.HostSettings) _link.Send(new GetSettings(), reply => { if (reply is SettingsData data) _hostSettings = data; _factsAsked = true; }, _ => _factsAsked = true);
         else _factsAsked = true;
         RequestLibrary();
@@ -281,7 +282,8 @@ public partial class Main : Control
         _session = session;
         _menuDirty = true;
         // Without an error, an unguarded session is the safe mode: Explorer and the system's settings stay as they are.
-        if (!_sim) _hud.SetWordmark(session is { Guarded: false, Error: null } && session.State != "desktop" ? $"{_product}  ·  safe mode" : _product);
+        if (!_sim) _hud.SetWordmark(session is { Guarded: false, Error: null } && session.State != "desktop" ? $"{_product}  ·  safe mode"
+            : _strict && session is { Guarded: true } ? $"{_product}  ·  strict mode" : _product);
         var change = _stage.Apply(session.State, session.GameId);
         if (change.Changed) _inStage = 0;
         switch (change.To)
@@ -814,12 +816,12 @@ public partial class Main : Control
         _splash.Begin(game.Id, game.Title);
         Play(UiSound.Launch);
         Rumble(0.25f, 0.55f, 0.22f);
-        _link.Send(new LaunchGame(game.Id), failed: _ =>
+        _link.Send(new LaunchGame(game.Id), failed: reason =>
         {
             if (_pendingLaunch != game.Id) return;
             _pendingLaunch = null;
             _splash.Return();
-            _hud.Toast("The game could not be started.");
+            _hud.Toast(Texts.LaunchRefused(reason.Split(':')[0]));
         });
     }
 

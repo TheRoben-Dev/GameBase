@@ -186,7 +186,14 @@ public sealed class SessionEngine : IDisposable
             if (_safety.Arm(snapshot))
             {
                 _guarded = true;
-                CloseShell("enter");
+                if (!CloseShell("enter") && _os.SessionDesktop)
+                {
+                    // The screen stayed on the user's own desktop, where nothing of this session can be seen.
+                    // A session nobody sees must not go on: everything goes back, and whoever started us is told.
+                    ExitNow("session-desktop-not-shown");
+                    _error = "strict-failed";
+                    return;
+                }
             }
             else unguarded = "watchdog-failed";
         }
@@ -242,12 +249,13 @@ public sealed class SessionEngine : IDisposable
         Move(SessionTrigger.Exited);
     }
 
-    private void CloseShell(string reason)
+    private bool CloseShell(string reason)
     {
         _shellClosed = true;
         var result = _safety.CloseShell(_closeMethod);
         _log.Write(result.Closed ? LogLevel.Info : LogLevel.Warn, "shell.close",
             ("reason", reason), ("closed", result.Closed), ("method", result.Method), ("error", result.Error));
+        return result.Closed;
     }
 
     private void CheckSafety()
@@ -279,6 +287,9 @@ public sealed class SessionEngine : IDisposable
             _recloses++;
             CloseShell("returned");
         }
+        // On a desktop of its own, a session that the screen keeps leaving can't be seen and can't be left with a
+        // button either. It ends, which is where the user already is.
+        else if (_os.SessionDesktop) ExitNow("session-desktop-left");
         else _os.Shell.SetTaskbarVisible(false);
     }
 
@@ -295,7 +306,8 @@ public sealed class SessionEngine : IDisposable
         _error = null;
         _policy.Reset();
         _recloses = 0;
-        if (_guarded && game.KeepExplorer)
+        // On a desktop of its own there is no shell to keep: Explorer was never closed, it is just not shown.
+        if (_guarded && game.KeepExplorer && !_os.SessionDesktop)
         {
             // Packaged apps and some launchers need the shell. It runs for this game, with the taskbar hidden.
             _keepingShell = true;

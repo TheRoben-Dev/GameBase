@@ -312,6 +312,13 @@ public static class Texts
         _ => $"{StoreName(store)} could not answer.",
     };
 
+    /// <summary>Why a game was not started, by the Host's failure code.</summary>
+    public static string LaunchRefused(string code) => code switch
+    {
+        "strict" => "Windows apps from the Xbox store can't run in strict mode.",
+        _ => "The game could not be started.",
+    };
+
     /// <summary>Why Steam did not take a key, by the Host's failure code.</summary>
     public static string SignInFailure(string code) => code switch
     {

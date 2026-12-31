@@ -145,6 +145,31 @@ Each line that would be decided differently now is marked with `!`, and the exit
 
 Timelines under `tests/Timelines` are regression tests. The simulator's scripted sessions must still produce exactly the stored timelines, and every stored timeline must replay to the same decisions both ways. A timeline from a real PC goes into `tests/Timelines/recorded` and is replayed from then on.
 
+## Strict mode (experimental)
+
+Off unless you switch it on: Settings, Safety and recovery, "Strict mode (experimental)", or the flag `session.strictDesktop`. It only applies outside safe mode.
+
+Windows can hold several desktops in one sign-in and shows one of them at a time. A window belongs to the desktop it was made on and can never appear on another. Strict mode uses that: the session runs on a desktop of its own, so a window from your normal desktop, whatever program it belongs to, cannot get in front of a game. It is not a virtual desktop from Task View; those all share one real desktop.
+
+How a strict session runs:
+
+1. The copy of the Host you started stays on your desktop, "at the door". It makes the new desktop and starts a second copy of the Host on it. That copy is the Host of the session. Everything it starts, the UI, the Watchdog, Steam, games, is on the new desktop by itself.
+2. If Steam is running on your desktop, it is asked to end first (`steam.exe -shutdown`) and started again inside the session. A game appears where its launcher runs, so Steam has to be there. When the session is over, Steam is started on your desktop again.
+3. When the UI is up, the Watchdog puts the session's desktop on screen. That is strict mode's version of closing Explorer. Explorer itself is not touched at all: it keeps running on your desktop, which is simply not shown.
+4. Leaving the session, a crash, or a freeze puts your desktop back on screen. Three programs can each do it alone: the Host of the session, its Watchdog, and the copy at the door.
+5. Afterwards the copy at the door looks at what is still running on the session's desktop: launchers the session started, or a game if the Host crashed. Nobody can see or reach them there any more. They are asked to close like a click on their X, get 15 seconds, and what is still there is ended. The log names them (`strict.left-behind`, `strict.ended`). After a crash, a message says which programs were closed.
+
+If the desktop cannot be made, or Windows will not show it, nothing stays changed and the session runs the normal way. The log says which one ran (`strict.fallback`).
+
+What does not work in strict mode, by its nature:
+
+- **Windows apps from the Xbox store and Game Pass.** Windows starts them itself, on your normal desktop. The game's page says so instead of starting them.
+- **A launcher that is already running on your desktop** (Epic, GOG Galaxy, EA, Ubisoft Connect, Battle.net). It would show the game on your desktop, where the session can't see it, and the start would run into the 45-second choice. Close such launchers before you enter, or let the session start them. Only Steam is moved for you.
+- **Overlays and tools that run on your desktop** (Discord, recording tools, performance overlays started before the session) can't draw over a game on another desktop. That is the point of the mode, and its price.
+- **Some anti-cheat programs** may refuse a game on a second desktop. Nothing here can be done about that.
+- **A game that is still running when the Host crashes is closed.** On your normal desktop it would simply keep running. On a desktop nobody can show any more it can't be left.
+- **Starting takes a moment longer and shows nothing at first.** Until the UI is up on the new desktop, your own desktop stays on screen.
+
 ## Known limits
 
 - **UAC and Ctrl+Alt+Del can't be suppressed.** UAC prompts appear on Windows' secure desktop, and Ctrl+Alt+Del is reserved by Windows. Both interrupt a game, and no program may prevent that. Win+L (lock) is handled by Windows before any program sees it as well.

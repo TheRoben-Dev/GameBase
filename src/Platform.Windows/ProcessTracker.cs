@@ -134,7 +134,13 @@ public sealed class ProcessTracker : IProcessTracker, IDisposable
             ? new string(buffer[..(int)length]) : null;
     }
 
-    private static unsafe List<uint> ProcessesIn(SafeHandle job)
+    internal static string? PathOf(uint pid)
+    {
+        using var process = PInvoke.OpenProcess_SafeHandle(PROCESS_ACCESS_RIGHTS.PROCESS_QUERY_LIMITED_INFORMATION, false, pid);
+        return process.IsInvalid ? null : ImagePath(process);
+    }
+
+    internal static unsafe List<uint> ProcessesIn(SafeHandle job)
     {
         // JOBOBJECT_BASIC_PROCESS_ID_LIST: two DWORD counts, then pointer-sized PIDs.
         var buffer = new byte[8 + 1024 * sizeof(nuint)];

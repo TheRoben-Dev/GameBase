@@ -8,7 +8,7 @@
 
 **Handshake:** the first request must be `hello` with the exact protocol version. Otherwise the host answers `failure` with code `protocol` and closes. After `welcome` the host sends the current `session` event.
 
-**Validation:** an unreadable frame ends that connection only. A valid request with bad content gets `failure` and the connection stays open. Failure codes: `protocol`, `invalid`, `not-found`, `unsupported`, `failed`.
+**Validation:** an unreadable frame ends that connection only. A valid request with bad content gets `failure` and the connection stays open. Failure codes: `protocol`, `invalid`, `not-found`, `unsupported`, `failed`. `launchGame` can also answer `strict`: the game is a packaged app and the session is in strict mode, where Windows cannot show it (feature `strict` in `welcome` says that the session runs on a desktop of its own, D-066).
 
 | Request | Fields | Reply |
 |---|---|---|

@@ -135,6 +135,13 @@ public sealed class SelfTest(PlatformServices os, AppPaths paths, Func<SnapshotS
             return (closed.Closed && gone && back && report.Complete ? CheckStatus.Pass : CheckStatus.Fail,
                 $"closed with {closed.Method}{(closed.Error is null ? "" : $" ({closed.Error})")}, back: {(back ? "yes" : "NO")}");
         });
+        Check("Strict mode's own desktop (optional, experimental)", () =>
+        {
+            if (os.StrictProbe is not { } probe) return (CheckStatus.Skipped, "not on this system");
+            // Showing another desktop is seen as a flicker, so it is only tried when the Explorer test was asked for too.
+            var (ok, detail) = probe.Try(show: withExplorer);
+            return (ok ? CheckStatus.Pass : CheckStatus.Skipped, ok ? detail : "not available here: " + detail);
+        });
         // Whatever happened above, nothing stays armed or changed.
         if (armed || store.Exists) safety.Disarm();
         return _results;

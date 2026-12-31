@@ -115,6 +115,7 @@ public static class SettingsModel
         };
         Host(safety, state, "session.safeMode", "Safe mode", OnOffName, $"In safe mode a session leaves Explorer and every system setting alone, and only shows {state.Product} over the desktop. Switched off, Explorer is closed for the session and put back when you leave.");
         Host(safety, state, "explorer.closeMethod", "Outside safe mode", v => v == "hide" ? "Only hide the taskbar" : "Close Explorer", "Closing Explorer keeps its windows and notifications out of the way. Hiding the taskbar changes less, and is the gentler choice if something misbehaves.");
+        Host(safety, state, "session.strictDesktop", "Strict mode (experimental)", OnOffName, $"Runs the session on a separate Windows desktop, where no window from your normal desktop can appear at all. Steam is restarted there for the session. Windows apps from the Xbox store can't run in it, and some overlays and anti-cheat programs may not either. Only outside safe mode. If it can't start, the session runs the normal way.");
         groups.Add(new("safety", "Safety and recovery", safety));
 
         var about = new List<SettingItem>();

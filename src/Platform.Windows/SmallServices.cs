@@ -68,6 +68,25 @@ public sealed class SteamRuntime : ISteamRuntime
 
     public bool StartSilently() => Start("-silent");
 
+    /// <summary>
+    /// Asks the running client to end, with the client's own "-shutdown" option
+    /// (https://developer.valvesoftware.com/wiki/Command_line_options_(Steam): "Shuts down (exits) Steam"), and waits for it to be gone.
+    /// </summary>
+    /// <param name="desktop">The session desktop the client runs on, or null for the desktop of this process.</param>
+    public bool Shutdown(string? desktop, TimeSpan patience)
+    {
+        if (!ClientRunning) return true;
+        if (desktop is null) { if (!Start("-shutdown")) return false; }
+        else
+        {
+            if (InstallFolder is not { } folder) return false;
+            SessionDesktop.Start(desktop, Path.Combine(folder, "steam.exe"), ["-shutdown"], null).Process.Dispose();
+        }
+        var until = Environment.TickCount64 + (long)patience.TotalMilliseconds;
+        while (ClientRunning && Environment.TickCount64 < until) Thread.Sleep(250);
+        return !ClientRunning;
+    }
+
     public bool Open(string address, bool throughShell)
     {
         if (!SteamLinks.IsValid(address)) return false;
@@ -244,7 +263,20 @@ public static class Elevation
 
 public static class WindowsPlatform
 {
-    public static PlatformServices Create(string dataFolder) => new("windows", new ForegroundGuard(new(FocusHelperClient.DefaultPath)), new ProcessTracker(), new SteamRuntime(),
-        new ShellController(), new DisplayController(), new PowerController(), new SecretStore(Path.Combine(dataFolder, "secrets")), new NetworkStatus(), new InputGuard(), new SystemInfo())
-    { Elevated = Elevation.IsElevated(), Audio = new AudioControl(), Registry = new RegistryReader(), Apps = new PackagedApps(), Programs = App.Core.Stores.StartMenuList.ForThisPc() };
+    public static PlatformServices Create(string dataFolder)
+    {
+        var strict = SessionDesktop.IsOurs(SessionDesktop.Own());
+        return new("windows", new ForegroundGuard(new(FocusHelperClient.DefaultPath)), new ProcessTracker(), new SteamRuntime(),
+            Shell(), new DisplayController(), new PowerController(), new SecretStore(Path.Combine(dataFolder, "secrets")), new NetworkStatus(), new InputGuard(), new SystemInfo())
+        {
+            Elevated = Elevation.IsElevated(), Audio = new AudioControl(), Registry = new RegistryReader(), Apps = new PackagedApps(),
+            Programs = App.Core.Stores.StartMenuList.ForThisPc(), SessionDesktop = strict, StrictProbe = new SessionDesktopProbe(),
+        };
+    }
+
+    /// <summary>
+    /// The shell as this process has to treat it. A process that was started on a session desktop (strict mode)
+    /// shows and leaves that desktop; every other one closes and starts Explorer.
+    /// </summary>
+    public static IShellController Shell() => SessionDesktop.IsOurs(SessionDesktop.Own()) ? new SessionDesktopShell() : new ShellController();
 }

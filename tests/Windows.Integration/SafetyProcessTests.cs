@@ -230,6 +230,123 @@ public sealed class SafetyProcessTests : IDisposable
         Assert.Equal(ShellState.Running, _shell.State);
     }
 
+    // Strict mode: the session on a Windows desktop of its own.
+
+    /// <summary>Tries on this very session what strict mode is made of, and puts the runner's desktop back in any case.</summary>
+    private static string RequireDesktopSwitching()
+    {
+        var home = SessionDesktop.OnScreen();
+        Assert.SkipWhen(home is null, "This session may not open the desktop that is on screen");
+        var name = SessionDesktop.Prefix + "probe" + Guid.NewGuid().ToString("N")[..6];
+        using var desktop = SessionDesktop.Create(name);
+        var shown = SessionDesktop.Show(name);
+        var seen = SessionDesktop.OnScreen();
+        var back = SessionDesktop.ShowHomeIfAway(home);
+        Support.Report($"Strict mode, tried by hand: a second desktop was made; Windows showed it: {shown} (on screen then: '{seen}'); the session's own desktop '{home}' came back: {back}");
+        Assert.True(back && SessionDesktop.OnScreen() == home, "The runner's own desktop did not come back");
+        Assert.SkipUnless(shown && seen == name, "The runner's session would not show a second desktop");
+        return home!;
+    }
+
+    private void TurnStrictModeOn() => File.WriteAllText(_paths.Config, """{ "flags": { "session.strictDesktop": "on" } }""");
+
+    [Fact]
+    public void A_program_started_on_a_session_desktop_has_its_windows_there_and_nowhere_else()
+    {
+        RequireDesktopSwitching();
+        var name = SessionDesktop.Prefix + "ci" + Guid.NewGuid().ToString("N")[..6];
+        using var desktop = SessionDesktop.Create(name);
+        var (process, pid) = SessionDesktop.Start(name, Support.DummyApp("FakeGame"), ["--lifetime", "60000"], null);
+        using (process)
+        {
+            try
+            {
+                Assert.True(Support.WaitUntil(() => SessionDesktop.ProgramsWithWindows(name).Contains("FakeGame", StringComparer.OrdinalIgnoreCase), 20),
+                    "The program's window never showed up on the session desktop");
+                using var guard = new ForegroundGuard();
+                Assert.DoesNotContain(guard.EnumerateWindows(), w => w.Pid == pid);
+                Assert.True(SessionDesktop.AskWindowsToClose(name) >= 1);
+                Assert.NotNull(SessionDesktop.WaitForExit(process, TimeSpan.FromSeconds(20)));
+            }
+            finally
+            {
+                try { using var left = Process.GetProcessById(pid); left.Kill(); }
+                catch (Exception e) when (e is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+            }
+        }
+        Support.Report("Strict mode: a program started on a session desktop had its window there and none on the user's desktop, and closed when its window was asked to");
+    }
+
+    [Fact]
+    public async Task A_strict_session_is_shown_on_a_desktop_of_its_own_and_leaving_it_shows_the_users_again()
+    {
+        RequireExplorer();
+        var home = RequireDesktopSwitching();
+        TurnStrictModeOn();
+        var (door, client, state) = await StartSession();
+        try
+        {
+            await using var _ = client;
+            Assert.Contains("strict", client.Welcome.Features);
+            await client.SendAsync(new EnterSession(), Ct);
+            await state("home");
+            var shown = SessionDesktop.OnScreen();
+            Assert.True(SessionDesktop.IsOurs(shown), $"On screen during the session: '{shown}'");
+            // Explorer is never touched in strict mode. It runs on, on the desktop that is not shown.
+            Assert.Equal((ShellState.Running, true), (_shell.State, _store.Exists));
+
+            await client.SendAsync(new ExitSession(), Ct);
+            await state("desktop");
+            Assert.True(Support.WaitUntil(() => SessionDesktop.OnScreen() == home, 30), $"On screen after leaving: '{SessionDesktop.OnScreen()}'");
+            Assert.True(door.WaitForExit(150_000), "The copy at the door did not end");
+            Assert.Equal((0, false, ShellState.Running), (door.ExitCode, _store.Exists, _shell.State));
+            Support.Report($"Strict mode: the real Host ran its session on '{shown}' with Explorer untouched, and leaving showed '{home}' again");
+        }
+        finally { SessionDesktop.ShowHomeIfAway(home); }
+    }
+
+    [Fact]
+    public async Task Killing_the_host_of_a_strict_session_shows_the_users_desktop_again_and_closes_what_was_left_there()
+    {
+        RequireExplorer();
+        var home = RequireDesktopSwitching();
+        TurnStrictModeOn();
+        File.WriteAllText(_paths.ManualGames, System.Text.Json.JsonSerializer.Serialize(new
+        {
+            games = new[] { new { title = "Dummy Game", program = Support.DummyApp("FakeGame"), arguments = "--lifetime 300000" } },
+        }));
+        var (door, client, state) = await StartSession();
+        try
+        {
+            await using var _ = client;
+            await client.SendAsync(new EnterSession(), Ct);
+            await state("home");
+            string? gameId = null;
+            for (var i = 0; i < 60 && gameId is null; i++)
+            {
+                gameId = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct)).Games.FirstOrDefault(g => g.Store == "manual")?.Id;
+                if (gameId is null) await Task.Delay(500, Ct);
+            }
+            Assert.NotNull(gameId);
+            Assert.IsType<Ack>(await client.SendAsync(new LaunchGame(gameId), Ct));
+            await state("inGame");
+            var shown = SessionDesktop.OnScreen();
+            Assert.True(SessionDesktop.IsOurs(shown), $"On screen during the game: '{shown}'");
+            Assert.Contains("FakeGame", SessionDesktop.ProgramsWithWindows(shown!), StringComparer.OrdinalIgnoreCase);
+
+            // The Host of the session is the copy that is not the one this test started.
+            var inner = Process.GetProcessesByName(Path.GetFileNameWithoutExtension(Support.HostProgram("Host"))).Single(p => p.Id != door.Id);
+            inner.Kill();
+            Assert.True(Support.WaitUntil(() => SessionDesktop.OnScreen() == home, 60), $"On screen after the Host was killed: '{SessionDesktop.OnScreen()}'");
+            Assert.True(door.WaitForExit(200_000), "The copy at the door did not end");
+            Assert.False(_store.Exists);
+            // The game was left on a desktop nobody can see any more. It was asked to close, and did.
+            Assert.DoesNotContain(Process.GetProcessesByName("FakeGame"), p => _started.All(s => s.Id != p.Id));
+            Support.Report($"Strict mode: with the Host killed during a game, the Watchdog showed '{home}' again and the copy at the door closed the game that was left on '{shown}'");
+        }
+        finally { SessionDesktop.ShowHomeIfAway(home); }
+    }
+
     [Fact]
     public void The_taskbar_can_be_hidden_and_shown()
     {

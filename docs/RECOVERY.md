@@ -50,6 +50,7 @@ The Watchdog variant has no other dependencies, so it works even when the Host i
 | The Watchdog crashes | The Host starts a new one. If that fails, the Host restores everything itself and the session goes on without closing Explorer |
 | The PC loses power or Windows is shut down in a session | The next start restores what is left, before anything else |
 | The UI crashes | Nothing changes for the system. The game keeps running |
+| In strict mode: any of the above | The same, and first of all your own desktop is put back on screen. The copy of the Host that waits on your desktop does this too, as the third after the Host of the session and its Watchdog |
 
 Display mode changes made by a session are temporary for Windows, so a restart undoes them by itself.
 
@@ -85,4 +86,5 @@ This writes one zip file into `%LOCALAPPDATA%\GameBase\exports` and lists what i
 ## Limits
 
 - Don't run the Host as administrator. A desktop started from an administrator process would itself run as administrator. The Host detects this, leaves Explorer alone and says so.
+- In strict mode (experimental, off by default) the session is on a Windows desktop of its own. If its screen ever stays up with nothing on it: press Ctrl+Alt+Del and choose **Sign out**, which ends everything on it. The restore command also puts your desktop back on screen, from wherever it is run. A game that is still running when the Host crashes in strict mode is closed, because nobody could reach it any more.
 - The app never writes `Winlogon\Shell` or any other value that Windows needs to start. A restart always brings the normal desktop.

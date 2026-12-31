@@ -43,6 +43,8 @@ public sealed class SimWorld(TimeProvider time)
     internal void AskSteam(string what) { SteamReceived.Add(what); SteamAsked?.Invoke(what); }
     public bool Online { get; set; } = true;
     public bool ShellRunning { get; set; } = true;
+    /// <summary>The shell refuses to go. On a session desktop this stands for a desktop that Windows would not show.</summary>
+    public bool ShellStays { get; set; }
     public bool TaskbarVisible { get; set; } = true;
     /// <summary>While true, window changes happen without any event, as if the guard had missed them.</summary>
     public bool MuteEvents { get; set; }

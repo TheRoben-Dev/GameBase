@@ -90,6 +90,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public ShellCloseResult Close(string method)
     {
         if (method == "hide") { world.TaskbarVisible = false; return new(false, "hide"); }
+        if (world.ShellStays) return new(false, method, "refused");
         world.ShellRunning = false;
         return new(true, method == "auto" ? "restart-manager" : method);
     }

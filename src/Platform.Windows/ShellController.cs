@@ -45,6 +45,9 @@ public sealed class ShellController : IShellController, IDisposable
 
     public bool Restore()
     {
+        // First of all, whatever else is wrong: if a strict session's desktop is still on screen, the user's own
+        // comes back. This is what the restore command and the next start do after a session that ended badly.
+        SessionDesktop.ShowHomeIfAway();
         if (State == ShellState.NotRunning)
         {
             // Restart Manager reopens the folder windows it closed. Elevated, it would start Explorer with our rights.

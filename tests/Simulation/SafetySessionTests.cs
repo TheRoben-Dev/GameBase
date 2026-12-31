@@ -121,6 +121,45 @@ public class SafetySessionTests
         Assert.Equal((true, true), (rig.World.ShellRunning, rig.World.TaskbarVisible));
     }
 
+    // Strict mode: the Host lives on a desktop of its own. "The shell runs" then means that the user's own desktop
+    // is the one on screen.
+    [Fact]
+    public void On_a_desktop_of_its_own_the_session_shows_that_desktop_and_leaving_goes_back()
+    {
+        using var rig = new SimRig(sessionDesktop: true);
+        Assert.Equal((SessionState.Home, true, false, true), (rig.View.State, rig.View.Guarded, rig.World.ShellRunning, rig.Snapshot.Exists));
+        // There is no shell to bring back for a game here: Explorer was never closed.
+        rig.Launch(SimScenarios.Normal, keepExplorer: true);
+        rig.Run(10_000);
+        Assert.Equal((SessionState.InGame, false), (rig.View.State, rig.World.ShellRunning));
+        rig.Engine.Exit("test");
+        rig.Run(100);
+        Assert.Equal((SessionState.Desktop, true, false, null), (rig.View.State, rig.World.ShellRunning, rig.Snapshot.Exists, rig.View.LastError));
+    }
+
+    [Fact]
+    public void A_session_desktop_that_windows_will_not_show_ends_the_session_and_says_why()
+    {
+        using var rig = new SimRig(sessionDesktop: true, shellStays: true);
+        Assert.Equal((SessionState.Desktop, "strict-failed", false, true), (rig.View.State, rig.View.LastError, rig.Snapshot.Exists, rig.World.ShellRunning));
+        Assert.False(rig.View.Guarded);
+    }
+
+    [Fact]
+    public void A_screen_that_keeps_leaving_the_session_desktop_ends_the_session()
+    {
+        using var rig = new SimRig(new() { ["explorer.recloseLimit"] = "2" }, sessionDesktop: true);
+        for (var i = 0; i < 2; i++)
+        {
+            rig.World.ShellRunning = true;
+            rig.Run(2_500);
+            Assert.Equal((SessionState.Home, false), (rig.View.State, rig.World.ShellRunning));
+        }
+        rig.World.ShellRunning = true;
+        rig.Run(2_500);
+        Assert.Equal((SessionState.Desktop, true, false), (rig.View.State, rig.World.ShellRunning, rig.Snapshot.Exists));
+    }
+
     [Fact]
     public void After_the_restore_command_the_session_stops_changing_the_system()
     {

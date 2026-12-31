@@ -36,6 +36,7 @@ string Usage = """
                      Add --ui-arg VALUE, once per value, for arguments that come before the Host's own. That
                      also works for the installed UI.
       --no-ui        Start no UI. One can be started by hand.
+      --no-strict    Run the session the normal way even if strict mode is switched on in config.json.
       --leave        Ask the running copy to leave its session and put the desktop back, then exit.
       --pipe NAME    Use another pipe name.
       --version      Print the version.
@@ -137,6 +138,51 @@ if (args.Contains("--restore"))
     return report.Shell ? 0 : 1;
 }
 
+// Before 1.0 a session leaves Explorer and the system's settings alone, unless the user asked for the full thing
+// on the command line or in config.json.
+var safeMode = args.Contains("--safe-mode") || (world is null && AppInfo.IsPreview && !args.Contains("--full") && !flags.IsSet(FeatureFlags.SafeMode))
+    || flags.IsOn(FeatureFlags.SafeMode);
+
+// Strict mode (experimental, off unless asked for): the session runs on a Windows desktop of its own. This copy
+// stays at the door, on the user's desktop, and runs a second copy on the new one. That copy is the Host of the
+// session; it finds itself on a session desktop and treats the shell accordingly.
+if (world is null && !os.SessionDesktop && !safeMode && flags.IsOn(FeatureFlags.StrictDesktop)
+    && !args.Contains("--no-strict") && !args.Contains("--self-test") && !StoreCommand.Wanted(args))
+{
+    FileStream door;
+    try
+    {
+        Directory.CreateDirectory(paths.Root);
+        door = new FileStream(paths.InstanceLock + ".door", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+    }
+    catch (IOException)
+    {
+        Console.Error.WriteLine($"{AppInfo.Name} is already running.");
+        return 3;
+    }
+    using (door)
+    {
+        if (HostPlatform.RunStrictSession(sessionId, args, log) is { } strict && strict.Code != ExitCodes.StrictFailed)
+        {
+            log.Info("strict.done", ("code", strict.Code), ("closed", string.Join(",", strict.Closed)));
+            // Whatever the Host on the session's desktop had to say or start at its end, it could only have done
+            // where nobody sees it. It is said and started here.
+            if (strict.Code == ExitCodes.UiLost)
+                HostPlatform.Tell($"{AppInfo.Name} could not show its screen and has put the desktop back. Details are in the log folder: {paths.Logs}");
+            else if (!ExitCodes.Expected(strict.Code))
+                HostPlatform.Tell($"{AppInfo.Name} stopped unexpectedly during a strict session. Your desktop is back."
+                    + (strict.Closed.Count == 0 ? "" : $" These programs were still running on the session's screen, where they could no longer be seen, and were closed: {string.Join(", ", strict.Closed)}.")
+                    + $" Details are in the log folder: {paths.Logs}");
+            if (strict.Code == ExitCodes.DemoAsked) RunDemoProgram();
+            else if (ExitCodes.Expected(strict.Code) && HostPlatform.InstallDownloadedUpdate(flags, log)) log.Info("host.update-handed-over");
+            return strict.Code == ExitCodes.DemoAsked ? 0 : strict.Code;
+        }
+        // The spec's rule for uncertain Windows behavior: the most likely way, a fallback, and a log of which ran.
+        log.Warn("strict.fallback");
+        Console.Error.WriteLine("Strict mode could not start on this PC. The session runs the normal way.");
+    }
+}
+
 // One Host per user. A second one would restore the system under the first one's session.
 FileStream instance;
 try
@@ -178,9 +224,6 @@ using var signals = new SignalHandlers(stop.Cancel);
 
 using var safety = world is null ? HostPlatform.CreateSafetyNet(store, os, sessionId, log) : new DirectSafetyNet(store, os, log);
 using var focusFile = new StreamWriter(Path.Combine(paths.Logs, $"focus-{sessionId}.jsonl")) { AutoFlush = true };
-// Before 1.0 a session leaves Explorer and the system's settings alone, unless the user asked for the full thing
-// on the command line or in config.json.
-var safeMode = args.Contains("--safe-mode") || (world is null && AppInfo.IsPreview && !args.Contains("--full") && !flags.IsSet(FeatureFlags.SafeMode));
 using var engine = new SessionEngine(os, safety, new(sessionId, safeMode), flags,
     WindowClassifier.Load(paths.WindowRules, w => log.Warn("rules", ("message", w))), TimeProvider.System, log, new FocusTimeline(focusFile));
 
@@ -246,7 +289,8 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     flags.Get(FeatureFlags.ReportedPads) == "on" ? os.Input.Report : null,
     // The simulator has settings of its own, so that trying them in the demo changes nothing about the real thing.
     world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask,
-    new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore);
+    new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore,
+    strictDesktop: os.SessionDesktop);
 
 // A real session is over when the desktop is back. The Host then ends, and the UI closes with it.
 var lifetime = new SessionLifetime(
@@ -297,11 +341,12 @@ if (uiCommand is not null)
         if (end == UiEnd.GaveUp)
         {
             // A session nobody can see must not go on. The desktop comes back, and the reason is said out loud.
-            exitCode = 4;
+            exitCode = ExitCodes.UiLost;
             engine.Exit("ui-lost");
             var message = $"{AppInfo.Name} could not show its screen and has put the desktop back. Details are in the log folder: {paths.Logs}";
             Console.Error.WriteLine(message);
-            HostPlatform.Tell(message);
+            // On a session desktop nobody would see the message. The copy at the door says it.
+            if (!os.SessionDesktop) HostPlatform.Tell(message);
         }
         stop.CancelAfter(end == UiEnd.GaveUp ? TimeSpan.FromMilliseconds(500) : TimeSpan.Zero);
     }, CancellationToken.None);
@@ -311,9 +356,26 @@ await Task.WhenAll(server.RunAsync(stop.Token), SessionLoop.RunAsync(engine, wor
 // However the Host was stopped, the desktop goes back first.
 engine.Shutdown("host-stopping");
 await uiTask;
-if (Volatile.Read(ref demoAsked))
+// On a session desktop of its own, this Host starts nothing at its end: it would start where nobody can see it.
+// The copy at the door does it, told by the exit code.
+if (os.SessionDesktop)
 {
-    // The desktop is back. The demo starts as its own program, with the same UI this Host was using.
+    if (engine.View.LastError == "strict-failed") exitCode = ExitCodes.StrictFailed;
+    else if (Volatile.Read(ref demoAsked)) exitCode = ExitCodes.DemoAsked;
+}
+// The desktop is back. The demo starts as its own program, with the same UI this Host was using.
+else if (Volatile.Read(ref demoAsked)) RunDemoProgram();
+// Last of all, with the desktop back: a version that was downloaded during this run installs itself once we are gone.
+// Not before the PC goes down, though: an installation that a shutdown cuts short helps nobody. It waits for the next run.
+else if (powerRequests.Waiting is null && updater.InstallOnExit()) log.Info("host.update-handed-over");
+powerRequests.CarryOut(engine.View.State == SessionState.Desktop);
+log.Info("host.stopped", ("code", exitCode));
+return exitCode;
+
+static string Word(bool ok) => ok ? "ok" : "FAILED";
+
+void RunDemoProgram()
+{
     string[] demoArgs = ["--demo", .. Option("--ui") is { } named ? ["--ui", named] : Array.Empty<string>(), .. Options("--ui-arg").SelectMany(a => new[] { "--ui-arg", a })];
     try
     {
@@ -324,14 +386,6 @@ if (Volatile.Read(ref demoAsked))
     }
     catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { log.Error("demo.start-failed", ("error", e)); }
 }
-// Last of all, with the desktop back: a version that was downloaded during this run installs itself once we are gone.
-// Not before the PC goes down, though: an installation that a shutdown cuts short helps nobody. It waits for the next run.
-else if (powerRequests.Waiting is null && updater.InstallOnExit()) log.Info("host.update-handed-over");
-powerRequests.CarryOut(engine.View.State == SessionState.Desktop);
-log.Info("host.stopped", ("code", exitCode));
-return exitCode;
-
-static string Word(bool ok) => ok ? "ok" : "FAILED";
 
 string? Option(string name)
 {
@@ -340,6 +394,19 @@ string? Option(string name)
 }
 
 string[] Options(string name) => [.. args.Select((value, index) => (value, index)).Where(a => a.index > 0 && args[a.index - 1] == name).Select(a => a.value)];
+
+/// <summary>What the Host's exit code tells whoever started it.</summary>
+internal static class ExitCodes
+{
+    public const int Ok = 0, AlreadyRunning = 3, UiLost = 4;
+    /// <summary>From a Host on a session desktop to the copy at the door: start the demo now.</summary>
+    public const int DemoAsked = 20;
+    /// <summary>From a Host on a session desktop: Windows would not show that desktop. Nothing stayed changed.</summary>
+    public const int StrictFailed = 24;
+
+    /// <summary>The codes a Host ends with by its own decision. Anything else means it was ended or crashed.</summary>
+    public static bool Expected(int code) => code is Ok or AlreadyRunning or UiLost or DemoAsked or StrictFailed;
+}
 
 internal sealed class SignalHandlers : IDisposable
 {

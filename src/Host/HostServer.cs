@@ -17,7 +17,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
     Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
-    Core.Config.GameChoices? choices = null, IProgramList? programs = null)
+    Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -165,6 +165,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 if (launch.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(launch.GameId) is not { } entry || library.StoreOf(entry) is not { } launcher)
                     return new Failure("not-found", "Unknown game");
                 if (!entry.Game.Installed) return new Failure("invalid", "The game is not installed");
+                // Windows starts a packaged app itself, on the user's own desktop. From a session desktop nobody would see it.
+                if (strictDesktop && entry.Game.Store == StoreIds.Xbox) return new Failure("strict", "Packaged apps can't run in strict mode");
                 // The user's own setting for this game adds to what its store says about it.
                 var toStart = entry.Game with { KeepExplorer = Choice(entry.Game.Id).KeepShell ?? entry.Game.KeepExplorer };
                 engine.StartGame(toStart, ct => launcher.LaunchAsync(entry.Game, ct));
@@ -485,7 +487,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
 
     private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores",
         reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null, "system", choices is not null ? "choices" : null, choices is not null ? "copies" : null,
-        programs is not null && library.Stores.OfType<IStoreUserList>().Any() ? "programs" : null }.OfType<string>()];
+        programs is not null && library.Stores.OfType<IStoreUserList>().Any() ? "programs" : null, strictDesktop ? "strict" : null }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

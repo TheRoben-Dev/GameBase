@@ -30,6 +30,28 @@ internal static class HostPlatform
 #endif
 
     /// <summary>
+    /// Runs this program again as the Host of a strict session, on a desktop of its own, and waits for it.
+    /// Null when that could not even be started; nothing was changed then.
+    /// </summary>
+    public static (int Code, IReadOnlyList<string> Closed)? RunStrictSession(string sessionId, string[] args, ILog log)
+    {
+#if WINDOWS
+        if (Environment.ProcessPath is { } self
+            && App.Platform.Windows.StrictSession.Run(sessionId, self, args, log, closeGrace: TimeSpan.FromSeconds(15)) is { Ran: true } outcome)
+            return (outcome.ExitCode, outcome.Closed);
+#endif
+        return null;
+    }
+
+    /// <summary>Hands a version that an earlier copy of this program downloaded over for installation. Returns whether it did.</summary>
+    public static bool InstallDownloadedUpdate(App.Core.Config.FeatureFlags flags, ILog log) =>
+#if WINDOWS
+        Installed.InstallDownloaded(flags, log);
+#else
+        false;
+#endif
+
+    /// <summary>
     /// Tells the user something when there is no UI to do it and nobody reads what the Host prints: a plain message
     /// window from a short-lived second copy of this program, so that the Host itself can end.
     /// </summary>

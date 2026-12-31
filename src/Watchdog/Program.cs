@@ -17,7 +17,9 @@ var paths = AppPaths.Default();
 var session = Value("--session") is { Length: > 0 and <= 32 } id && id.All(char.IsAsciiLetterOrDigit) ? id : "manual";
 using var log = JsonLog.ToFile(paths.Logs, "watchdog", session);
 var store = new SnapshotStore(paths.Snapshot);
-using var shell = new ShellController();
+// Started on a strict session's desktop, the Watchdog guards that desktop: its way back is to show the user's own.
+var shell = WindowsPlatform.Shell();
+using var shellResources = shell as IDisposable;
 var display = new DisplayController();
 var power = new PowerController();
 

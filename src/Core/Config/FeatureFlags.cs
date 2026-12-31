@@ -51,6 +51,10 @@ public sealed class FeatureFlags
     public static readonly FlagDefinition SafeMode = new("session.safeMode", "off",
         "Never close Explorer or change system settings. Same as starting with --safe-mode.", "on", "off");
 
+    public static readonly FlagDefinition StrictDesktop = new("session.strictDesktop", "off",
+        "Experimental. Runs the session on a Windows desktop of its own, where windows from the normal desktop can't appear. " +
+        "Packaged apps and some overlays and anti-cheat programs don't work there.", "on", "off");
+
     public static readonly FlagDefinition SurfaceWindows = new("launch.surfaceWindows", "on",
         "While a game starts, bring a launcher or dialog to the front when it keeps waiting, so a launch can't get stuck behind the splash.", "on", "off");
     public static readonly FlagDefinition SurfaceAfterMs = new("launch.surfaceAfterMs", "3000",
@@ -95,7 +99,7 @@ public sealed class FeatureFlags
 
     public static IReadOnlyList<FlagDefinition> All { get; } =
         [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
-         TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode,
+         TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode, StrictDesktop,
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
          SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, ReportedPads, UpdateCheck, UpdateSource,
          SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay,

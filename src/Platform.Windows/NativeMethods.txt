@@ -106,3 +106,15 @@ CoInitializeEx
 CoUninitialize
 IApplicationActivationManager
 ApplicationActivationManager
+CreateDesktop
+OpenDesktop
+OpenInputDesktop
+SwitchDesktop
+CloseDesktop
+GetThreadDesktop
+SetThreadDesktop
+GetUserObjectInformation
+EnumDesktopWindows
+TerminateJobObject
+WaitForSingleObject
+GetExitCodeProcess

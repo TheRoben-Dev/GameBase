@@ -18,6 +18,7 @@ public static class UserSettings
     [
         new(FeatureFlags.SafeMode, OnOff),
         new(FeatureFlags.ExplorerClose, "auto", "hide"),
+        new(FeatureFlags.StrictDesktop, OnOff),
         new(FeatureFlags.GuardEnabled, OnOff),
         new(FeatureFlags.BlockKeys, OnOff),
         new(FeatureFlags.SurfaceWindows, OnOff),

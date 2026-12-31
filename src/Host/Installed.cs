@@ -112,6 +112,30 @@ internal static class Installed
         catch (Exception e) when (e is System.ComponentModel.Win32Exception or IOException or InvalidOperationException) { }
     }
 
+    /// <summary>
+    /// For the copy at the door of a strict session. The Host that downloaded a version ran on the session's desktop
+    /// and could not hand it over itself: the installation has to wait for this copy to end, too.
+    /// </summary>
+    public static bool InstallDownloaded(FeatureFlags flags, ILog log)
+    {
+        if (flags.Get(FeatureFlags.UpdateCheck) != "on") return false;
+        var source = flags.Get(FeatureFlags.UpdateSource) is { Length: > 0 } chosen ? chosen : AppInfo.UpdateSource;
+        if (string.IsNullOrWhiteSpace(source)) return false;
+        try
+        {
+            var manager = Backend.Manager(source);
+            if (!manager.IsInstalled || manager.UpdatePendingRestart is not { } downloaded) return false;
+            manager.WaitExitThenApplyUpdates(downloaded, silent: true, restart: false);
+            log.Info("update.install-on-exit", ("version", downloaded.Version.ToString()));
+            return true;
+        }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            log.Warn("update.install-failed", ("error", e));
+            return false;
+        }
+    }
+
     public static IUpdateBackend Updates(string source, ILog log)
     {
         if (string.IsNullOrWhiteSpace(source)) return new NoUpdates(AppInfo.Version);
@@ -128,12 +152,14 @@ internal static class Installed
         private readonly UpdateManager _manager;
         private UpdateInfo? _found;
 
-        public Backend(string source)
+        public Backend(string source) => _manager = Manager(source);
+
+        public static UpdateManager Manager(string source)
         {
             // A folder is for tests and for people who build their own releases. Everything else is a GitHub repository.
             IUpdateSource from = Directory.Exists(source) ? new SimpleFileSource(new DirectoryInfo(source))
                 : new GithubSource(source, null, prerelease: AppInfo.IsPreview);
-            _manager = new UpdateManager(from, new UpdateOptions { AllowVersionDowngrade = false });
+            return new UpdateManager(from, new UpdateOptions { AllowVersionDowngrade = false });
         }
 
         public bool Installed => _manager.IsInstalled;
