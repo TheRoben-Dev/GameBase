@@ -852,7 +852,7 @@ Assumption:  A normal user may do all three; `shutdown.exe /s /t 0` without `/f`
 If it fails: If the desktop was not normal after the restart, run `GameBase.Host.exe --restore` and export diagnostics (`system.power` says whether the desktop was back first)
 Code:        src/Host/PowerRequests.cs, src/Platform.Windows/SmallServices.cs (PowerController)
 
-### WV-XXX (number to be given by the build thread): The Guide button opens and closes the quick menu
+### WV-106: The Guide button opens and closes the quick menu
 Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL in the simulator with button events; no real controller has pressed it)
 Risk:        Medium
 Steps:       1. On the home screen press the button in the middle of the controller, then again. 2. Start a game, press it, then again. 3. Repeat 2 with Steam running and with Steam closed. 4. Say which controller and how it is connected.

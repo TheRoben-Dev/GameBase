@@ -143,6 +143,29 @@ public class FocusTests
     }
 
     [Fact]
+    public async Task The_timeline_can_be_read_while_the_session_goes_on_writing_it()
+    {
+        // The Windows test of a waiting launcher reads the records while the engine's thread adds to them. Once, on
+        // the test machine, that ended in "Collection was modified".
+        var timeline = new FocusTimeline(capacity: 50);
+        var record = new FocusRecord { At = T0, State = "Home", Window = W("p", "Title"), Class = WindowClass.Noise, Rule = "n", Action = FocusAction.Correct };
+        using var stop = new CancellationTokenSource();
+        var writing = Task.Run(() => { while (!stop.IsCancellationRequested) timeline.Add(record); }, TestContext.Current.CancellationToken);
+        try
+        {
+            // On a busy machine the writer may start late. The reading only counts once it is under way.
+            while (timeline.Records.Count < 50) await Task.Delay(1, TestContext.Current.CancellationToken);
+            for (var i = 0; i < 20_000; i++) Assert.Equal(50, timeline.Records.Count(r => r.State == "Home"));
+        }
+        finally
+        {
+            stop.Cancel();
+            await writing;
+        }
+        Assert.Equal(50, timeline.Records.Count);
+    }
+
+    [Fact]
     public void Exit_is_possible_from_every_state()
     {
         foreach (var state in Enum.GetValues<SessionState>())

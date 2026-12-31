@@ -39,13 +39,24 @@ public sealed class FocusTimeline(TextWriter? writer = null, int capacity = 2000
     };
 
     private readonly Queue<FocusRecord> _records = new();
+    private readonly Lock _gate = new();
 
-    public IReadOnlyCollection<FocusRecord> Records => _records;
+    /// <summary>
+    /// The records as they are at this moment. A copy: the session's thread goes on adding while a test, a replay
+    /// or an export on another thread reads.
+    /// </summary>
+    public IReadOnlyCollection<FocusRecord> Records
+    {
+        get { lock (_gate) return _records.ToArray(); }
+    }
 
     public void Add(FocusRecord record)
     {
-        if (_records.Count == capacity) _records.Dequeue();
-        _records.Enqueue(record);
+        lock (_gate)
+        {
+            if (_records.Count == capacity) _records.Dequeue();
+            _records.Enqueue(record);
+        }
         try { writer?.WriteLine(Serialize(record)); } catch (IOException) { }
     }
 
