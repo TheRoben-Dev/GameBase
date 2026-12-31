@@ -116,7 +116,7 @@ public partial class GamePage : Screen
         var offered = GameActions.For(_game, Context.FeaturesOf(_game.Store), Context.Choices);
         if (_mode == Mode.Options)
         {
-            var options = GameOptions.For(_game, Context.Collections, Context.Matching, _display);
+            var options = GameOptions.For(_game, Context.Collections, Context.Matching, _display, Context.Hiding);
             if (!options.SequenceEqual(_options) || _shownMode != _mode)
             {
                 _options = options;
@@ -346,7 +346,17 @@ public partial class GamePage : Screen
     {
         Context.Play(UiSound.Move);
         void Failed(string _) => Context.Toast("That could not be saved.");
-        if (option.Id == GameOptions.KeepShell) Context.Link.Send(new SetGameOption(game.Id, "keepShell", !game.KeepShell), failed: Failed);
+        if (option.Id == GameOptions.Hide)
+        {
+            var hide = !game.Hidden;
+            Context.Link.Send(new SetGameOption(game.Id, "hidden", hide), _ =>
+            {
+                Context.Toast(hide ? $"{game.Title} is hidden. The menu has it under Hidden games." : $"{game.Title} is back in the library.", 5);
+                // A hidden game leaves the library at once, and its page with it.
+                if (hide) _close();
+            }, Failed);
+        }
+        else if (option.Id == GameOptions.KeepShell) Context.Link.Send(new SetGameOption(game.Id, "keepShell", !game.KeepShell), failed: Failed);
         else if (option.Id == GameOptions.Hdr) SendDisplay(game, GameOptions.WithNextHdr(game.Display));
         else if (option.Id is GameOptions.Resolution or GameOptions.Refresh && _display is { } display)
         {

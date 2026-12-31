@@ -80,6 +80,8 @@ public sealed class FeatureFlags
         "Start the Steam client without its window when a session begins and Steam is installed but not running.", "on", "off");
     public static readonly FlagDefinition SteamHiddenApps = new("steam.hiddenApps", "228980",
         "App ids that are installed through Steam but are not games, such as shared redistributables. Comma-separated.");
+    public static readonly FlagDefinition SteamRespectHidden = new("steam.respectHidden", "on",
+        "on: games hidden in the Steam client are hidden here too, and listed under Hidden games. off: Steam's hidden mark is not read.", "on", "off");
     public static readonly FlagDefinition StoresOff = new("stores.off", "",
         "Stores to leave out entirely, comma-separated: steam, gog, epic, manual, xbox, ea, ubisoft, battlenet.");
     public static readonly FlagDefinition StoreArtDownload = new("stores.artDownload", "on",
@@ -117,7 +119,7 @@ public sealed class FeatureFlags
          TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode, StrictDesktop,
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
          SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, ReportedPads, UpdateCheck, UpdateSource,
-         SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay,
+         SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamRespectHidden, SteamArtDownload, SteamCallsPerDay,
          StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind, PlaytimeCount, QuickBrightness, QuickRadios, FrameRate, PresentMonPath, PresentMonOutput, ProcessorLimit];
 
     private readonly Dictionary<string, string> _values;

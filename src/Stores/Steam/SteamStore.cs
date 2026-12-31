@@ -13,7 +13,7 @@ namespace App.Stores.Steam;
 /// of the Steam client, which keeps doing all the work it always did.
 /// </summary>
 public sealed class SteamStore(ISteamRuntime steam, SteamWebApi api, SteamArt art, FeatureFlags flags, ILog log, SteamKeySignIn? keys = null) :
-    IStoreProvider, IStoreClient, IStoreInstaller, IStoreAchievements, IStoreFriends, IStoreArt, IStoreSignIn
+    IStoreProvider, IStoreClient, IStoreInstaller, IStoreAchievements, IStoreFriends, IStoreArt, IStoreSignIn, IStoreHidden
 {
     public const string StoreId = "steam";
 
@@ -81,11 +81,33 @@ public sealed class SteamStore(ISteamRuntime steam, SteamWebApi api, SteamArt ar
         return [.. files.Apps().Where(app => !hidden.Contains(app.AppId.ToString(CultureInfo.InvariantCulture)) && !IsTool(app.Name))];
     }
 
+    private IReadOnlySet<uint> _hidden = new HashSet<uint>();
+    private int _hiddenVersion;
+
+    public int HiddenVersion => Volatile.Read(ref _hiddenVersion);
+
+    public bool HiddenInStore(Game game) =>
+        game.Store == StoreId && uint.TryParse(game.StoreGameId, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && Volatile.Read(ref _hidden).Contains(id);
+
+    /// <summary>Reads again which games the account hid in Steam. Called with every look at what is installed.</summary>
+    public void ReadHidden()
+    {
+        IReadOnlySet<uint>? read = null;
+        if (flags.IsOn(FeatureFlags.SteamRespectHidden) && Files is { } files && LocalUser is { } user) read = files.HiddenApps(user);
+        var next = read ?? new HashSet<uint>();
+        if (next.SetEquals(Volatile.Read(ref _hidden))) return;
+        Volatile.Write(ref _hidden, next);
+        Interlocked.Increment(ref _hiddenVersion);
+        // How many, and whether a file answered at all. Which games they are is nobody's business but the user's.
+        log.Info("steam.hidden", ("count", next.Count), ("found", read is not null));
+    }
+
     public async IAsyncEnumerable<Game> GetInstalledAsync([EnumeratorCancellation] CancellationToken ct)
     {
         var (apps, play) = await Task.Run(() =>
         {
             var list = ReadApps();
+            ReadHidden();
             var user = LocalUser;
             return (list, user is not null && Files is { } files ? files.LocalPlay(user) : new Dictionary<uint, SteamLocalPlay>());
         }, ct).ConfigureAwait(false);

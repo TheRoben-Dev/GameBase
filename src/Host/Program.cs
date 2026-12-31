@@ -340,7 +340,9 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     strictDesktop: os.SessionDesktop, display: os.Display, quick: os.Quick, plans: sessionPower, frames: os.Frames,
     // The simulator has it on, so that the demo and the scripted runs show the row.
     processorLimit: world is not null || flags.IsOn(FeatureFlags.ProcessorLimit), processes: os.Processes,
-    askSessionInSimulator: args.Contains("--sim-session-choice"));
+    askSessionInSimulator: args.Contains("--sim-session-choice"),
+    // The simulator keeps its PIN in memory, so that every demo begins without one.
+    hiddenPin: new PinLock(world is null ? paths.HiddenPin : null, TimeProvider.System));
 // Asked once now, so that the quick menu has brightness and radios when it is first opened.
 _ = os.Quick?.Read();
 

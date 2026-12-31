@@ -49,6 +49,9 @@ public sealed class AppPaths(string root)
     /// <summary>What the user decided about single games: collections and a game's own settings.</summary>
     public string GameChoices => Path.Combine(Root, "games.json");
 
+    /// <summary>The hash of the PIN that stands before the hidden games. Deleting the file lets a new PIN be chosen.</summary>
+    public string HiddenPin => Path.Combine(Root, "hidden-pin.json");
+
     /// <summary>The games, programs and emulators the user added themselves. Written by hand too.</summary>
     public string ManualGames => Path.Combine(Root, "manual.json");
 
@@ -61,7 +64,7 @@ public sealed class AppPaths(string root)
     public IReadOnlyList<string> Owned =>
     [
         Config, Config + ".new", WindowRules, Snapshot, SimSnapshot, InstanceLock, InstanceLock + ".sim", InstanceLock + ".door", UiSettings, UiSettings + ".new",
-        GameChoices, GameChoices + ".new", ManualGames, ManualGames + ".new",
+        GameChoices, GameChoices + ".new", HiddenPin, HiddenPin + ".new", ManualGames, ManualGames + ".new",
         Path.Combine(Root, "self-test-snapshot.json"), Path.Combine(Root, "self-test.tmp"),
         Logs, Cache, Library, Tools, Path.Combine(Root, "exports"), Path.Combine(Root, "secrets"),
     ];

@@ -9,8 +9,9 @@ namespace App.Core.Config;
 /// <param name="Separate">The user said this entry is not the game its title put it together with.</param>
 /// <param name="Preferred">Of the copies of one game in several stores, this is the one the user wants to see and start.</param>
 /// <param name="Display">Resolution, refresh rate and HDR for this game. Null leaves the display alone.</param>
+/// <param name="Hidden">True: the user hid the game here. False: the user wants it shown although its store hides it. Null leaves it to the store.</param>
 public sealed record GameChoice(IReadOnlyList<string> Collections, bool? KeepShell, string? SameAs = null, bool Separate = false, bool Preferred = false,
-    Platform.GameDisplay? Display = null)
+    Platform.GameDisplay? Display = null, bool? Hidden = null)
 {
     public static GameChoice None { get; } = new([], null);
 }
@@ -32,10 +33,10 @@ public sealed class GameChoices
     {
         public SortedSet<string> Collections { get; } = new(StringComparer.OrdinalIgnoreCase);
         public bool Separate, Preferred;
-        public bool? KeepShell;
+        public bool? KeepShell, Hidden;
         public string? SameAs;
         public Platform.GameDisplay? Display;
-        public bool Empty => Collections.Count == 0 && KeepShell is null && !Separate && !Preferred && SameAs is null && Display is null;
+        public bool Empty => Collections.Count == 0 && KeepShell is null && !Separate && !Preferred && SameAs is null && Display is null && Hidden is null;
     }
 
     public GameChoices(string path)
@@ -54,6 +55,7 @@ public sealed class GameChoices
                     foreach (var name in names)
                         if (name is JsonValue value && value.TryGetValue<string>(out var text) && CleanName(text) is { } clean) entry.Collections.Add(clean);
                 entry.KeepShell = game["keepShell"] is JsonValue keep && keep.TryGetValue<bool>(out var kept) ? kept : null;
+                entry.Hidden = game["hidden"] is JsonValue hide && hide.TryGetValue<bool>(out var hid) ? hid : null;
                 entry.Separate = Flag(game, "separate");
                 entry.Preferred = Flag(game, "preferred");
                 if (game["sameAs"] is JsonValue same && same.TryGetValue<string>(out var other) && other.Length is > 0 and <= MaxGameIdLength && other != id) entry.SameAs = other;
@@ -75,7 +77,7 @@ public sealed class GameChoices
 
     public GameChoice For(string gameId)
     {
-        lock (_gate) return _games.TryGetValue(gameId, out var game) ? new([.. game.Collections], game.KeepShell, game.SameAs, game.Separate, game.Preferred, game.Display) : GameChoice.None;
+        lock (_gate) return _games.TryGetValue(gameId, out var game) ? new([.. game.Collections], game.KeepShell, game.SameAs, game.Separate, game.Preferred, game.Display, game.Hidden) : GameChoice.None;
     }
 
     /// <summary>Every collection that has a game in it. Favorites comes first, the others by name.</summary>
@@ -113,6 +115,9 @@ public sealed class GameChoices
 
     /// <param name="on">Null leaves it to the game's store again.</param>
     public bool SetKeepShell(string gameId, bool? on) => Change(gameId, game => game.KeepShell = on);
+
+    /// <param name="hidden">True hides the game, false shows it whatever its store says, null leaves it to the store again.</param>
+    public bool SetHidden(string gameId, bool? hidden) => Change(gameId, game => game.Hidden = hidden);
 
     /// <param name="display">Null, or a wish with nothing in it, leaves the display alone for this game again.</param>
     public bool SetDisplay(string gameId, Platform.GameDisplay? display)
@@ -213,6 +218,7 @@ public sealed class GameChoices
             var o = new JsonObject();
             if (game.Collections.Count > 0) o["collections"] = new JsonArray([.. game.Collections.Select(c => (JsonNode)c)]);
             if (game.KeepShell is { } keepShell) o["keepShell"] = keepShell;
+            if (game.Hidden is { } hidden) o["hidden"] = hidden;
             if (game.SameAs is not null) o["sameAs"] = game.SameAs;
             if (game.Separate) o["separate"] = true;
             if (game.Preferred) o["preferred"] = true;

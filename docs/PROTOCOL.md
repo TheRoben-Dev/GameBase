@@ -39,7 +39,11 @@
 | `getSettings` (feature `settings`) | | `settings` |
 | `setSetting` (feature `settings`) | `name`, `value` | `settings`, or `failure` `invalid` for a name or value that is not offered |
 | `setGameCollection` (feature `choices`) | `gameId`, `collection`, `member` | `ack`, then `library` |
-| `setGameOption` (feature `choices`) | `gameId`, `option`: `keepShell`, `on` | `ack`, then `library` |
+| `setGameOption` (feature `choices`) | `gameId`, `option`: `keepShell`, or `hidden` (feature `hidden`), `on` | `ack`, then `library` |
+| `getHiddenLock` (feature `hidden`) | | `hiddenLock`: `pinSet`, `unlocked`, `waitSeconds` |
+| `unlockHidden` (feature `hidden`) | `pin` | `hiddenLock`, then `library` with the hidden games; failure `wrong-pin`, `wait` (its message is the seconds) or `no-pin` |
+| `lockHidden` (feature `hidden`) | | `ack`, then `library` without them |
+| `setHiddenPin` (feature `hidden`) | `old` (null while there is no PIN), `new`: 4 or 6 digits | `hiddenLock`; failure `invalid`, `wrong-pin` or `wait` |
 | `getDisplayModes` (feature `gameDisplay`) | none | `displayModes` |
 | `setGameDisplay` (feature `gameDisplay`) | `gameId`, and any of `width` with `height`, `refreshHz`, `hdr`; none of them leaves the display alone | `ack`, then `library` |
 | `chooseCopy` (feature `copies`) | `gameId`: the copy to show and start | `ack`, then `library` |
@@ -73,6 +77,8 @@
 **One game, several stores:** the Host puts the same game from several stores into one entry (D-063). Such an entry carries `copies`, each with `id`, `store`, `installed` and `state`; the entry's own fields describe the copy that is shown, and `playtimeMinutes` and `lastPlayed` cover all copies. Every copy's id is a game id for every request, so `launchGame` with a copy's id starts that copy. `chooseCopy` makes a copy the shown one. `setGameMatch` with `separate` takes a copy out of its entry; with `sameAs` it joins two entries, which is refused when both have a copy from the same store; with neither it lets the titles decide again. A game's `keepShell` is the user's choice, or the store's own default where they made none.
 
 **The user's own games:** `getPrograms` lists the programs in the Start menu as `id`, `name`, `gameId` and `added`. `addProgram` takes only an id from that list as it is now; a path or command line is never sent, and anything else is answered with `not-found`. `removeGame` takes a game off the user's list and removes nothing from the PC. Stores whose list the user keeps name the feature `userList`.
+
+**Hidden games:** a game is hidden when the user hid it here (`setGameOption` with `hidden`) or when its store's own program hides it and the user did not say otherwise (D-086). The Host leaves hidden games out of `library` until `unlockHidden` succeeds, and takes them out again on `lockHidden` and whenever a UI says `hello`. While they are sent, each carries `hiddenBy`: `user`, or the store's id. Every id still works in requests, so a hidden game that runs is a game like any other. The PIN is checked by the Host only and never logged.
 
 **Collections and a game's own settings:** each game in `library` carries `collections` (null when it is in none) and `keepShell`. A collection exists for as long as a game is in it. Names are tidied by the Host (trimmed, single spaces, at most 40 characters, no control characters); the same name in other letters is the same collection.
 

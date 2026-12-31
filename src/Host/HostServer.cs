@@ -20,8 +20,10 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
     Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false, IDisplayController? display = null,
     IQuickSettings? quick = null, SessionPower? plans = null, IFrameMeter? frames = null, bool processorLimit = false,
-    IProcessTracker? processes = null, bool askSessionInSimulator = false)
+    IProcessTracker? processes = null, bool askSessionInSimulator = false, Core.Config.PinLock? hiddenPin = null)
 {
+    // The hidden games are part of the library only between the right PIN and the next lock.
+    private volatile bool _hiddenUnlocked;
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
     private readonly List<Channel<HostMessage>> _clients = [];
@@ -180,6 +182,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 // The simulator maps the UI to a window in its own world, because it can't see real ones.
                 var (window, pid) = mapUi?.Invoke(hello) ?? (new(hello.WindowHandle), hello.ProcessId);
                 if (!window.IsNone) engine.SetUiWindow(window, pid);
+                // A UI that starts, or starts again, begins without the hidden games.
+                _hiddenUnlocked = false;
                 return new Welcome(ProtocolInfo.Version, AppInfo.Name, AppInfo.Version, sessionId, platform,
                     library.Stores.OfType<SimStore>().Any() ? SimScenarios.All : [], Features);
             case GetLibrary:
@@ -350,11 +354,64 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             case SetGameOption option:
                 if (choices is null) return new Failure("unsupported", "No game settings in this host");
                 if (option.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(option.GameId) is null) return new Failure("not-found", "Unknown game");
+                if (option.Option == "hidden")
+                {
+                    // One answer for the whole game: every copy carries it, so that no other copy says otherwise.
+                    var copies = Copies(option.GameId);
+                    var byStore = copies.Any(library.HiddenInStore);
+                    var kept = true;
+                    foreach (var copy in copies) kept &= choices.SetHidden(copy.Id, option.On == byStore ? null : option.On);
+                    if (!kept) return new Failure("failed", "The setting could not be saved");
+                    log.Info("library.hidden-changed", ("hidden", option.On));
+                    Send(ToMessage(library));
+                    return new Ack();
+                }
                 if (option.Option != "keepShell") return new Failure("invalid", "Unknown setting");
                 // What the store wants anyway is not written down as the user's wish, so that it follows the store if that changes.
                 if (!choices.SetKeepShell(option.GameId, option.On == library.Find(option.GameId)!.Game.KeepExplorer ? null : option.On)) return new Failure("failed", "The setting could not be saved");
                 Send(ToMessage(library));
                 return new Ack();
+            case GetHiddenLock:
+                if (hiddenPin is null || choices is null) return new Failure("unsupported", "No hidden games in this host");
+                return HiddenState();
+            case UnlockHidden unlock:
+                if (hiddenPin is null || choices is null) return new Failure("unsupported", "No hidden games in this host");
+                switch (hiddenPin.Check(unlock.Pin.Length <= 16 ? unlock.Pin : ""))
+                {
+                    case Core.Config.PinAnswer.NoPin: return new Failure("no-pin", "No PIN was chosen yet");
+                    case Core.Config.PinAnswer.Wait: return new Failure("wait", hiddenPin.WaitSeconds.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+                    case Core.Config.PinAnswer.Wrong:
+                        log.Info("hidden.wrong-pin");
+                        return hiddenPin.WaitSeconds > 0 ? new Failure("wait", hiddenPin.WaitSeconds.ToString(global::System.Globalization.CultureInfo.InvariantCulture)) : new Failure("wrong-pin", "Not the PIN");
+                }
+                _hiddenUnlocked = true;
+                log.Info("hidden.unlocked");
+                Send(ToMessage(library));
+                return HiddenState();
+            case LockHidden:
+                if (_hiddenUnlocked)
+                {
+                    _hiddenUnlocked = false;
+                    log.Info("hidden.locked");
+                    Send(ToMessage(library));
+                }
+                return new Ack();
+            case SetHiddenPin pin:
+                if (hiddenPin is null || choices is null) return new Failure("unsupported", "No hidden games in this host");
+                if (!Core.Config.PinLock.IsPin(pin.New)) return new Failure("invalid", "A PIN is four or six digits");
+                if (hiddenPin.HasPin)
+                {
+                    switch (hiddenPin.Check(pin.Old is { Length: <= 16 } old ? old : ""))
+                    {
+                        case Core.Config.PinAnswer.Wait: return new Failure("wait", hiddenPin.WaitSeconds.ToString(global::System.Globalization.CultureInfo.InvariantCulture));
+                        case Core.Config.PinAnswer.Wrong:
+                            log.Info("hidden.wrong-pin");
+                            return hiddenPin.WaitSeconds > 0 ? new Failure("wait", hiddenPin.WaitSeconds.ToString(global::System.Globalization.CultureInfo.InvariantCulture)) : new Failure("wrong-pin", "Not the PIN");
+                    }
+                }
+                if (!hiddenPin.Set(pin.New)) return new Failure("failed", "The PIN could not be saved");
+                log.Info("hidden.pin-set");
+                return HiddenState();
             case GetDisplayModes:
                 if (display is null || choices is null) return new Failure("unsupported", "No display settings in this host");
                 if (MainDisplay() is not { } main) return new Failure("failed", "No display was found");
@@ -644,16 +701,19 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         catch (Exception e) { log.Warn("display.read-failed", ("error", e.Message)); return null; }
     }
 
+    private HiddenLock HiddenState() => new(hiddenPin?.HasPin ?? false, _hiddenUnlocked, hiddenPin?.WaitSeconds ?? 0);
+
     private static GameDisplayDto? Dto(GameDisplay? wish) => wish is { Empty: false } ? new(wish.Width, wish.Height, wish.RefreshHz, wish.Hdr) : null;
 
     private LibraryData ToMessage(App.Library.LibraryService library) => new(
-        [.. App.Library.MergedLibrary.Build(library.Games, Choice)
+        [.. App.Library.MergedLibrary.Build(library.Games, Choice, hiddenPin is null || choices is null ? null : library.HiddenInStore)
+            .Where(g => !g.Hidden || _hiddenUnlocked)
             .OrderByDescending(g => g.LastPlayed ?? DateTimeOffset.MinValue).ThenBy(g => g.Shown.Game.Title, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Id, StringComparer.Ordinal)
             .Select(g => new GameDto(g.Id, g.Shown.Game.Store, g.Shown.Game.Title, g.Shown.Game.Installed, g.PlaytimeMinutes, g.LastPlayed,
                 Camel(g.Shown.Game.State), g.Shown.Game.Progress, g.Shown.Owned, g.Shown.Game.SizeBytes, g.Cover, g.Hero,
                 g.Collections.Count > 0 ? g.Collections : null, Choice(g.Id).KeepShell ?? g.Shown.Game.KeepExplorer,
                 g.Copies.Count > 1 ? [.. g.Copies.Select(c => new CopyDto(c.Id, c.Game.Store, c.Game.Installed, Camel(c.Game.State)))] : null,
-                Dto(Choice(g.Id).Display)))],
+                Dto(Choice(g.Id).Display), g.HiddenBy))],
         [.. library.Stores.Select(s => new StoreDto(s.Id,
             [.. Enum.GetValues<StoreFeatures>().Where(f => f != StoreFeatures.None && s.Features.HasFlag(f)).Select(Camel), .. s is IStoreUserList ? ["userList"] : Array.Empty<string>()],
             s is not IStoreClient client || client.ClientInstalled, s is not IStoreSignIn account || account.SignedIn,
@@ -664,7 +724,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores",
         reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null, "system", choices is not null ? "choices" : null, choices is not null ? "copies" : null,
         programs is not null && library.Stores.OfType<IStoreUserList>().Any() ? "programs" : null, strictDesktop ? "strict" : null,
-        display is not null && choices is not null ? "gameDisplay" : null, processes is not null ? "interrupters" : null }.OfType<string>()];
+        display is not null && choices is not null ? "gameDisplay" : null, processes is not null ? "interrupters" : null,
+        hiddenPin is not null && choices is not null ? "hidden" : null }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

@@ -4,27 +4,33 @@ namespace App.Ui.Logic;
 
 public enum LibrarySort { Name, Recent, Playtime }
 
-/// <param name="Id">all, installed, notInstalled.</param>
+/// <param name="Id">all, installed, notInstalled, c:NAME for a collection, hidden.</param>
 public sealed record LibraryFilter(string Id, string Label, int Count);
 
 /// <summary>What the library screen shows: which games, in which order, and where a jump lands.</summary>
 public static class LibraryView
 {
     public const string All = "all", Installed = "installed", NotInstalled = "notInstalled", Favorites = "Favorites";
+    /// <summary>The filter that shows the hidden games, and nothing else does. It is offered only while they are unlocked.</summary>
+    public const string Hidden = "hidden";
     /// <summary>What a collection's filter id starts with. The rest is the collection's name.</summary>
     public const string CollectionPrefix = "c:";
 
     /// <summary>Every collection that has a game in it: Favorites first, the others by name.</summary>
     public static IReadOnlyList<string> Collections(IEnumerable<HomeGame> games) =>
-        [.. games.SelectMany(g => g.InCollections).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n == Favorites ? 0 : 1).ThenBy(Fold, StringComparer.Ordinal)];
+        [.. games.Where(g => !g.Hidden).SelectMany(g => g.InCollections).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n == Favorites ? 0 : 1).ThenBy(Fold, StringComparer.Ordinal)];
 
     /// <summary>The filters worth offering for these games, each with how many games it would show.</summary>
-    public static IReadOnlyList<LibraryFilter> Filters(IReadOnlyCollection<HomeGame> games)
+    public static IReadOnlyList<LibraryFilter> Filters(IReadOnlyCollection<HomeGame> all)
     {
+        // Hidden games count under their own filter only.
+        var hidden = all.Count(g => g.Hidden);
+        IReadOnlyCollection<HomeGame> games = hidden == 0 ? all : [.. all.Where(g => !g.Hidden)];
         var installed = games.Count(g => g.Installed);
         var filters = new List<LibraryFilter> { new(All, "All", games.Count), new(Installed, "Installed", installed) };
         if (installed < games.Count) filters.Add(new(NotInstalled, "Not installed", games.Count - installed));
         foreach (var collection in Collections(games)) filters.Add(new(CollectionPrefix + collection, collection, games.Count(g => g.In(collection))));
+        if (hidden > 0) filters.Add(new(Hidden, "Hidden", hidden));
         return filters;
     }
 
@@ -32,7 +38,7 @@ public static class LibraryView
     public static IReadOnlyList<HomeGame> Pick(IEnumerable<HomeGame> games, string filter, LibrarySort sort, string? search = null)
     {
         var terms = Fold(search ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        var picked = games.Where(g => filter switch
+        var picked = games.Where(g => g.Hidden == (filter == Hidden)).Where(g => filter switch
         {
             Installed => g.Installed,
             NotInstalled => !g.Installed,
@@ -162,12 +168,14 @@ public sealed record GameOption(string Id, string Label, string Value, string Ab
 /// <summary>The rows of a game's "collections and settings".</summary>
 public static class GameOptions
 {
+    public const string Hide = "hidden";
     public const string New = "new", KeepShell = "keepShell", Separate = "separate", SameAs = "sameAs", Resolution = "resolution", Refresh = "refresh", Hdr = "hdr";
     public const string AsItIs = "As it is";
 
     /// <param name="matching">The Host puts the same game from several stores together and takes corrections.</param>
     /// <param name="display">What the main display can do, where the Host sets it per game; null leaves those rows out.</param>
-    public static IReadOnlyList<GameOption> For(HomeGame game, IReadOnlyList<string> collections, bool matching = false, DisplayFacts? display = null)
+    /// <param name="hiding">The Host keeps hidden games behind a PIN.</param>
+    public static IReadOnlyList<GameOption> For(HomeGame game, IReadOnlyList<string> collections, bool matching = false, DisplayFacts? display = null, bool hiding = false)
     {
         var rows = new List<GameOption>();
         // Favorites is always offered, also before any game is in it.
@@ -188,6 +196,14 @@ public static class GameOptions
             if (display.Hdr is not null)
                 rows.Add(new(Hdr, "HDR while it runs", wish.Hdr switch { true => "On", false => "Off", _ => AsItIs },
                     "Turns Windows HDR on or off for this game." + restored));
+        }
+        if (hiding)
+        {
+            const string where = "Hidden games are in the menu under Hidden games, behind your PIN.";
+            rows.Add(!game.Hidden
+                ? new(Hide, "Hide this game", "", "Takes the game out of the library, the home row and the search. " + where)
+                : new(Hide, "Show this game again", game.HiddenBy == "user" ? "Hidden" : $"Hidden in {Texts.StoreName(game.HiddenBy)}",
+                    game.HiddenBy == "user" ? "Puts the game back into the library." : $"Puts the game back into the library here. In {Texts.StoreName(game.HiddenBy)} itself it stays hidden."));
         }
         if (matching)
         {

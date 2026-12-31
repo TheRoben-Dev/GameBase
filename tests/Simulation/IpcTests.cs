@@ -27,6 +27,7 @@ public sealed class IpcTests : IAsyncLifetime
     private readonly ListLog _log = new();
     private readonly List<App.Core.Platform.PowerAction> _powerAsked = [];
     private SimSteam _steam = null!;
+    private readonly ManualTime _pinTime = new();
     private HostLibrary _library = null!;
     private SimWorld _world = null!;
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -50,7 +51,8 @@ public sealed class IpcTests : IAsyncLifetime
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
             () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"),
             platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; },
-            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display, quick: platform.Quick, plans: new(platform.Power, NullLog.Instance), processorLimit: true, processes: platform.Processes, askSessionInSimulator: true);
+            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display, quick: platform.Quick, plans: new(platform.Power, NullLog.Instance), processorLimit: true, processes: platform.Processes, askSessionInSimulator: true,
+            hiddenPin: new(Path.Combine(_home, "hidden-pin.json"), _pinTime));
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -109,6 +111,97 @@ public sealed class IpcTests : IAsyncLifetime
 
         Assert.IsType<Ack>(await client.SendAsync(new SetGameCollection("sim:5001", "co-op NIGHTS", false), Ct));
         Assert.Null(Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct)).Games.Single(g => g.Id == "sim:5001").Collections);
+    }
+
+    [Fact]
+    public async Task Hidden_games_leave_the_library_until_the_pin_is_entered()
+    {
+        var libraries = new List<LibraryData>();
+        await using var client = await Connect(m => { if (m is LibraryData l) lock (libraries) libraries.Add(l); });
+        Assert.Contains("hidden", client.Welcome.Features);
+        var all = (await Library(client)).Games.Count;
+        Assert.Equal(new HiddenLock(false, false) { Seq = 0 }, Assert.IsType<HiddenLock>(await client.SendAsync(new GetHiddenLock(), Ct)) with { Seq = 0 });
+
+        // Hiding needs no PIN. The game is gone from what the UI is sent, for everyone who is connected.
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameOption("sim:5001", "hidden", true), Ct));
+        Assert.DoesNotContain((await Library(client)).Games, g => g.Id == "sim:5001");
+        Assert.Equal(all - 1, (await Library(client)).Games.Count);
+        Assert.True(new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")).For("sim:5001").Hidden);
+        // It can still be asked for by its id, as a game that runs or a link to it would.
+        Assert.StartsWith("no-pin", (await Refused(client, new UnlockHidden("1234"))).Message);
+
+        // A PIN is four or six digits and nothing else.
+        foreach (var bad in new[] { "", "123", "12345", "1234567", "12a4", "١٢٣٤", new string('1', 5000) })
+            Assert.StartsWith("invalid", (await Refused(client, new SetHiddenPin(null, bad))).Message);
+        Assert.True(Assert.IsType<HiddenLock>(await client.SendAsync(new SetHiddenPin(null, "4821"), Ct)).PinSet);
+        var kept = File.ReadAllText(Path.Combine(_home, "hidden-pin.json"));
+        Assert.DoesNotContain("4821", kept);
+        Assert.DoesNotContain(_log.Lines, l => l.Contains("4821"));
+
+        Assert.StartsWith("wrong-pin", (await Refused(client, new UnlockHidden("0000"))).Message);
+        Assert.DoesNotContain((await Library(client)).Games, g => g.Id == "sim:5001");
+        var open = Assert.IsType<HiddenLock>(await client.SendAsync(new UnlockHidden("4821"), Ct));
+        Assert.True(open.Unlocked);
+        var shown = (await Library(client)).Games;
+        Assert.Equal(all, shown.Count);
+        Assert.Equal("user", shown.Single(g => g.Id == "sim:5001").HiddenBy);
+        Assert.All(shown.Where(g => g.Id != "sim:5001"), g => Assert.Null(g.HiddenBy));
+        lock (libraries) Assert.Contains(libraries, l => l.Games.Any(g => g is { Id: "sim:5001", HiddenBy: "user" }));
+
+        Assert.IsType<Ack>(await client.SendAsync(new LockHidden(), Ct));
+        Assert.DoesNotContain((await Library(client)).Games, g => g.Id == "sim:5001");
+        // A UI that connects starts locked, whatever the one before had open.
+        Assert.True(Assert.IsType<HiddenLock>(await client.SendAsync(new UnlockHidden("4821"), Ct)).Unlocked);
+        await using (var second = await Connect())
+            Assert.DoesNotContain((await Library(second)).Games, g => g.Id == "sim:5001");
+
+        // Another PIN needs the one so far.
+        Assert.StartsWith("wrong-pin", (await Refused(client, new SetHiddenPin(null, "111111"))).Message);
+        Assert.StartsWith("wrong-pin", (await Refused(client, new SetHiddenPin("9999", "111111"))).Message);
+        Assert.IsType<HiddenLock>(await client.SendAsync(new SetHiddenPin("4821", "111111"), Ct));
+        Assert.StartsWith("wrong-pin", (await Refused(client, new UnlockHidden("4821"))).Message);
+        // Five wrong ones in a row cost a wait, and during it even the right PIN is not looked at.
+        for (var i = 0; i < 3; i++) Assert.StartsWith("wrong-pin", (await Refused(client, new UnlockHidden("0000"))).Message);
+        Assert.StartsWith("wait", (await Refused(client, new UnlockHidden("0000"))).Message);
+        Assert.StartsWith("wait", (await Refused(client, new UnlockHidden("111111"))).Message);
+        Assert.InRange(Assert.IsType<HiddenLock>(await client.SendAsync(new GetHiddenLock(), Ct)).WaitSeconds, 1, 30);
+        _pinTime.Advance(31_000);
+        Assert.True(Assert.IsType<HiddenLock>(await client.SendAsync(new UnlockHidden("111111"), Ct)).Unlocked);
+
+        // Showing it again takes the mark away and leaves nothing behind in the file.
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameOption("sim:5001", "hidden", false), Ct));
+        Assert.Null((await Library(client)).Games.Single(g => g.Id == "sim:5001").HiddenBy);
+        Assert.Null(new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")).For("sim:5001").Hidden);
+        Assert.StartsWith("not-found", (await Refused(client, new SetGameOption("no:game", "hidden", true))).Message);
+    }
+
+    [Fact]
+    public async Task A_game_hidden_in_steam_is_hidden_here_and_the_user_can_still_decide_otherwise()
+    {
+        await using var client = await Connect();
+        Assert.Contains((await Library(client)).Games, g => g.Id == "steam:620");
+        _steam.SetHidden([620, 99999]);
+        await _library.Library.RefreshInstalledAsync(Ct);
+        Assert.DoesNotContain((await Library(client)).Games, g => g.Id == "steam:620");
+        Assert.Contains(_log.Lines, l => l.Contains("steam.hidden") && l.Contains("count=2"));
+
+        Assert.IsType<HiddenLock>(await client.SendAsync(new SetHiddenPin(null, "123456"), Ct));
+        Assert.IsType<HiddenLock>(await client.SendAsync(new UnlockHidden("123456"), Ct));
+        Assert.Equal("steam", (await Library(client)).Games.Single(g => g.Id == "steam:620").HiddenBy);
+        // "Show this game again" holds here although Steam goes on hiding it, also after the next lock.
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameOption("steam:620", "hidden", false), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new LockHidden(), Ct));
+        Assert.Null((await Library(client)).Games.Single(g => g.Id == "steam:620").HiddenBy);
+        Assert.False(new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")).For("steam:620").Hidden);
+        // Hiding it again here is what Steam says anyway, so nothing of the user's is kept.
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameOption("steam:620", "hidden", true), Ct));
+        Assert.Null(new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")).For("steam:620").Hidden);
+        Assert.DoesNotContain((await Library(client)).Games, g => g.Id == "steam:620");
+
+        // Unhidden in Steam: back here at the next look.
+        _steam.SetHidden([], removed: [620]);
+        await _library.Library.RefreshInstalledAsync(Ct);
+        Assert.Null((await Library(client)).Games.Single(g => g.Id == "steam:620").HiddenBy);
     }
 
     private async Task<LibraryData> Library(HostClient client) => Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
@@ -433,7 +526,7 @@ public sealed class IpcTests : IAsyncLifetime
             lock (seen) seen.Add(u);
             if (u.Ready) ready.TrySetResult();
         });
-        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system", "choices", "copies", "programs", "gameDisplay", "interrupters"], client.Welcome.Features);
+        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system", "choices", "copies", "programs", "gameDisplay", "interrupters", "hidden"], client.Welcome.Features);
         var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
         Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
         // Nothing was asked of anyone yet. Give it time to prove that.

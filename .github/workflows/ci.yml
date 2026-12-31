@@ -173,6 +173,9 @@ jobs:
           # Backgrounds, themes, the user's own pictures and music, and the ambient sound leaving for a game.
           run look look
           grep -q "look: every step did its job" look.txt
+          # Hidden games: hiding one, choosing the PIN from the menu, a wrong PIN, and showing the game again.
+          run hidden hidden
+          grep -q "hidden: every step did its job" hidden.txt
           # The performance pass: the UI's own work per frame in its heaviest moments, on the packaged build.
           run perf perf
           grep "^perf:" perf.txt

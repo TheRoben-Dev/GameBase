@@ -76,7 +76,7 @@ public partial class SettingsScreen : Screen
         var welcome = Context.Link.Welcome;
         _shown = SettingsModel.Build(new(Context.Settings(), _host, [.. Context.Stores.Select(s => new StoreState(s.Id, s.ClientInstalled, s.SignedIn, s.Problem, Context.GamesOf(s.Id), s.Features))],
             updates?.Choice, welcome?.Version ?? "", updates?.Available, updates?.Ready ?? false, CanExport: true, Context.Product, Context.Programs, Context.Interrupters,
-            media.Pictures.Count, media.Music.Count, Context.DataFolder));
+            media.Pictures.Count, media.Music.Count, Context.DataFolder, Context.Hiding));
         _groups.SetRows([.. _shown.Select(g => new ListRow(g.Title))]);
         // The parts of a diagnostics file have two lines each, and need the room.
         _items.RowHeight = _preview is null ? 62 : 84;
@@ -233,6 +233,9 @@ public partial class SettingsScreen : Screen
                         if (reply is SignedIn signedIn) Context.Toast(signedIn.Account.Length > 0 ? $"Connected to Steam as {signedIn.Account}. The library is being fetched." : "Connected to Steam. The library is being fetched.");
                     }, reason => Context.Toast(Texts.SignInFailure(reason.Split(':')[0])));
                 }, true, 32);
+                break;
+            case "hidden.pin":
+                Context.ChangeHiddenPin();
                 break;
             case "steam.signOut":
                 Context.Play(UiSound.Move);
