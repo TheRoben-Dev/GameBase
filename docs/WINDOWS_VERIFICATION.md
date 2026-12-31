@@ -72,6 +72,7 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | A packaged app (the Settings app) is started by its id and Windows answers with its process; an id nobody has is a plain no | VERIFIED-CI | `StoreTests.A_packaged_app_is_started_by_its_id_and_an_unknown_id_is_only_a_no` |
 | A program from the user's own list starts as a job with its arguments, and one started through the shell (the way for programs that ask for administrator rights) is found by its folder | VERIFIED-CI | `StoreTests.A_program_the_user_added_is_started_as_a_job_with_its_arguments`, `StoreTests.A_program_can_be_started_through_the_shell_when_it_cannot_be_started_directly` |
 | Every store reads a PC that has none of its programs without an error and reports that its program is missing (the runner has no store client and no game; with them it is WV-060 to WV-067) | VERIFIED-CI | `StoreTests.Every_store_looks_at_this_real_pc_without_an_error` |
+| The installed UI shows a game that several stores have as one entry, lets the copy be chosen, takes a wrong match apart and joins two entries by hand, lists the stores in the settings, and adds and removes a program (against the simulator's made-up stores) | VERIFIED-CI | `tools/test-installed.ps1` (script `stores`) |
 
 ## Desktop recovery
 
