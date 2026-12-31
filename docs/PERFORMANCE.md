@@ -33,7 +33,7 @@ Measured on the packaged Linux build, in a shared cloud container without a grap
 
 The same run on GitHub's Linux runner, in CI (`VERIFIED-CI`, Linux): averages of 0.16 to 0.49 ms, 99 of 100 frames under 0.7 to 3.2 ms, every part within the limits.
 
-On the Windows runner, the Host's own cost while a game has the screen (its focus poll, process tracking and controller polling) is measured in every run and written into the run's report; the test fails above a quarter of one core.
+On the Windows runner, the Host's own cost while a game has the screen (its focus poll, process tracking and controller polling) is measured in every run and written into the run's report; the test fails above a quarter of one core. In the run of the 1.0.0 commit it was 156 ms of processor time in the first three seconds after a game's start, 5.2 % of one core of the runner (`VERIFIED-CI`). That window includes the start itself, when the Host looks most often; what it costs minutes into a game on a real PC has not been measured, and is the first thing to look at if a real PC shows the Host in Task Manager.
 
 For scale: a frame is 16.7 ms at 60 Hz, 6.9 ms at 144 Hz and 4.2 ms at 240 Hz. The rarer slow frames in the first two rows are the ones in which a picture is handed to the graphics card or a row of cards gets its names; the highest single frames (8 to 10 ms) are the very first frames after the start, when everything is made.
 
