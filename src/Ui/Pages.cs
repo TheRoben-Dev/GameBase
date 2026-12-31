@@ -28,7 +28,7 @@ public partial class Pages : Control
         MouseFilter = MouseFilterEnum.Ignore;
         SetAnchorsPreset(LayoutPreset.FullRect);
         _screens[Section.Library] = _library = new(context, OpenGame, Write);
-        _screens[Section.Friends] = new FriendsScreen(context);
+        _screens[Section.Friends] = new FriendsScreen(context, OpenGame);
         _screens[Section.Downloads] = new DownloadsScreen(context, OpenGame);
         _screens[Section.Settings] = _settings = new(context, Write, () => _setup!.Show(true));
         foreach (var screen in _screens.Values) AddChild(screen);

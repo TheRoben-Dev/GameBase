@@ -166,7 +166,7 @@ public sealed class SteamWebApi(HttpClient http, ISteamSignIn signIn, SteamCallB
             foreach (var player in Array(json.RootElement, "response", "players"))
             {
                 if (Text(player, "steamid") is not { } id) continue;
-                var avatar = Text(player, "avatarmedium");
+                var avatar = Text(player, "avatarfull") ?? Text(player, "avatarmedium");
                 var state = Number(player, "personastate") ?? 0;
                 var status = state is >= 0 and <= 6 ? (FriendStatus)(int)state : FriendStatus.Offline;
                 friends.Add(new("steam", id, Text(player, "personaname") ?? id, status, Blank(Text(player, "gameextrainfo")), Blank(Text(player, "gameid")),

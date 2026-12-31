@@ -169,6 +169,36 @@ public sealed class LibraryService(LibraryDb db, IReadOnlyList<IStoreProvider> s
         return (answer.Value!, StoreProblem.None, true);
     }
 
+    /// <summary>Where friends' pictures are kept once fetched. Null where nothing is kept, as in tests.</summary>
+    public ArtCache? Avatars { get; init; }
+    /// <summary>False keeps to the pictures that are already here.</summary>
+    public bool AvatarDownload { get; init; } = true;
+    private static readonly string[] AvatarHosts = [".steamstatic.com", "steamcdn-a.akamaihd.net"];
+    private int _fetchingAvatars;
+
+    private static (string Id, string Kind)? AvatarName(Friend friend) => friend.AvatarUrl is not { Length: > 0 and <= 400 } address ? null
+        // Named after its address, so that a friend's new picture is fetched and the old one is not shown for it.
+        : ("friend-" + friend.Id, Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(address)))[..16]);
+
+    /// <summary>The friend's picture as a file on this PC, if it was fetched before.</summary>
+    public string? AvatarFile(Friend friend) => Avatars is { } cache && AvatarName(friend) is var (id, kind) ? cache.Find(friend.Store, id, kind) : null;
+
+    /// <summary>Fetches the pictures that are missing, a few at a time. One round at a time; a second call while one runs does nothing.</summary>
+    public async Task FetchAvatarsAsync(IReadOnlyList<Friend> friends, CancellationToken ct)
+    {
+        if (Avatars is not { } cache || !AvatarDownload || Interlocked.Exchange(ref _fetchingAvatars, 1) == 1) return;
+        try
+        {
+            var missing = friends.Where(f => AvatarName(f) is not null && AvatarFile(f) is null).Take(400).ToList();
+            await Parallel.ForEachAsync(missing, new ParallelOptions { MaxDegreeOfParallelism = 4, CancellationToken = ct }, async (friend, stop) =>
+            {
+                var (id, kind) = AvatarName(friend)!.Value;
+                await cache.FetchAsync(friend.Store, id, kind, friend.AvatarUrl, AvatarHosts, stop).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
+        finally { Volatile.Write(ref _fetchingAvatars, 0); }
+    }
+
     /// <summary>Friends from every store that has them, with what they are doing.</summary>
     public async Task<(IReadOnlyList<Friend> List, StoreProblem Problem, bool Fresh)> FriendsAsync(TimeSpan maxAge, CancellationToken ct)
     {

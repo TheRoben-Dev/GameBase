@@ -155,6 +155,88 @@ public class LauncherTests
         Assert.Contains(rig.World.Windows, w => w.Handle == settings.Handle);
     }
 
+    private const string Steam = "^steam(webhelper)?$";
+
+    [Fact]
+    public void Steams_chat_is_pushed_away_unasked_and_stays_in_front_when_it_was_asked_for()
+    {
+        using var rig = new SimRig();
+        var unasked = Open(rig, "steamwebhelper", "Mara", activate: true);
+        rig.Run(200);
+        Assert.Equal("ui", rig.FrontProcess);
+        rig.World.CloseWindow(unasked.Handle);
+
+        rig.Engine.InviteWindow(Steam, "Mara");
+        rig.Run(50);
+        var chat = Open(rig, "steamwebhelper", "Mara", activate: true);
+        rig.Run(5000);
+        Assert.Equal((chat.Handle, true), (rig.World.Foreground, rig.World.PointerMode));
+        Assert.Empty(rig.View.Attention);
+        // Another program gains nothing from it.
+        var other = Open(rig, "discord", "Discord", activate: true);
+        rig.Run(200);
+        Assert.NotEqual(other.Handle, rig.World.Foreground);
+    }
+
+    [Fact]
+    public void A_chat_that_opens_behind_our_screen_is_fetched()
+    {
+        using var rig = new SimRig();
+        // Steam's own window was there before and is not what was asked for.
+        var client = Open(rig, "steamwebhelper", "Steam", activate: false);
+        rig.Run(200);
+        rig.Engine.InviteWindow(Steam, "Mara");
+        rig.Run(50);
+        Assert.Equal("ui", rig.FrontProcess);
+        var chat = Open(rig, "steamwebhelper", "Mara", activate: false);
+        rig.Run(1500);
+        Assert.Equal((chat.Handle, true), (rig.World.Foreground, rig.World.PointerMode));
+        Assert.NotEqual(client.Handle, rig.World.Foreground);
+    }
+
+    [Fact]
+    public void Closing_the_chat_or_pressing_the_menu_button_leads_back_and_asking_again_fetches_the_same_window()
+    {
+        using var rig = new SimRig();
+        Open(rig, "steamwebhelper", "Steam", activate: false);
+        rig.Engine.InviteWindow(Steam, "Mara");
+        rig.Run(50);
+        // Steam may call the window something else than the friend.
+        var chat = Open(rig, "steamwebhelper", "Chat", activate: false);
+        rig.Run(1500);
+        Assert.Equal(chat.Handle, rig.World.Foreground);
+
+        rig.World.Signal(InputSignal.Menu);
+        rig.Run(5000);
+        Assert.Equal((SessionState.Home, "ui", false), (rig.View.State, rig.FrontProcess, rig.World.PointerMode));
+
+        // The window is still open. Steam shows nothing new for the second request, and cannot put it in front.
+        rig.Engine.InviteWindow(Steam, "Mara");
+        rig.Run(3000);
+        Assert.Equal((chat.Handle, true), (rig.World.Foreground, rig.World.PointerMode));
+
+        rig.World.CloseWindow(chat.Handle);
+        rig.Run(2000);
+        Assert.Equal((SessionState.Home, "ui", false), (rig.View.State, rig.FrontProcess, rig.World.PointerMode));
+        Assert.DoesNotContain("ui-alone", rig.View.Notices);
+    }
+
+    [Fact]
+    public void An_invitation_runs_out_and_never_fetches_a_window_that_was_not_asked_for()
+    {
+        using var rig = new SimRig();
+        Open(rig, "steamwebhelper", "Steam", activate: false);
+        Open(rig, "steamwebhelper", "Friends List", activate: false);
+        rig.Run(200);
+        // Two windows were there, neither is named, none is new: nothing can be told apart, so nothing is fetched.
+        rig.Engine.InviteWindow(Steam, "Mara");
+        rig.Run(20_000);
+        Assert.Equal("ui", rig.FrontProcess);
+        Open(rig, "steamwebhelper", "Mara", activate: true);
+        rig.Run(200);
+        Assert.Equal("ui", rig.FrontProcess);
+    }
+
     [Fact]
     public void A_welcome_that_nobody_takes_runs_out()
     {
