@@ -1,6 +1,6 @@
 # Third-party notices
 
-This program is built with the work of others. The full license texts are in the `licenses` folder, in the repository and in every package.
+GameBase itself is under the MIT license (`LICENSE`). It is built with the work of others. Their full license texts are in the `licenses` folder, in the repository and in every package.
 
 | Component | What it is here | License | Shipped |
 |---|---|---|---|

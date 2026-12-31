@@ -172,7 +172,7 @@ Newest last. Each entry says what was chosen and why.
 
 ## Open for the owner
 
-No license has been chosen for this repository yet. The owner was asked on 2026-12-31, before 1.0 (MIT recommended, since everything shipped with the program is MIT or similar). Until there is an answer the public code is all rights reserved: it can be read and the releases can be run, but nobody has the right to reuse it.
+License: MIT, chosen by the owner on 2026-12-31 (`LICENSE` in the repository and, from the version after 1.0.0, in every package). The copyright line names the repository's owner by the GitHub account; the owner can put another name there. Versions up to 1.0.0 were published before the choice and carry no license file.
 
 A code-signing certificate costs money and is needed for three things: the optional focus helper only works from a signed release (D-022), unsigned installers trigger a SmartScreen warning ("Windows protected your PC", then **More info**, **Run anyway**), and signed releases would let the updater check who made an update, not only that it arrived intact (D-036). The app works without all three. Nothing is bought or assumed until you decide.
 

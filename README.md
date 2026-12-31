@@ -45,3 +45,7 @@ The last line opens the UI on a simulated Windows with 240 made-up games. `tools
 ## Getting the desktop back by hand
 
 If Explorer is ever missing: press **Ctrl+Shift+Esc**, choose **Run new task**, type `explorer.exe` and press Enter. [docs/RECOVERY.md](docs/RECOVERY.md) has the exit shortcuts, the restore command, safe mode and what happens automatically. [docs/FOCUS.md](docs/FOCUS.md) explains the focus system, its settings and its limits.
+
+## License
+
+MIT, see [LICENSE](LICENSE). What GameBase is built with, and under which licenses, is in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
