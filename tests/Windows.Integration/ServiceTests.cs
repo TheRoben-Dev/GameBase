@@ -20,6 +20,27 @@ public class ServiceTests
     }
 
     [Fact]
+    public void The_volume_is_read_and_setting_it_to_itself_changes_nothing()
+    {
+        var audio = new AudioControl();
+        var before = audio.Read();
+        if (before is null)
+        {
+            // A machine with no playback device must answer "none" and refuse, not throw.
+            Assert.False(audio.Set(0.5f));
+            Support.Report("Volume: this machine has no default playback device. Reading answered 'none' and setting was refused, both without an error");
+            return;
+        }
+        Assert.InRange(before.Level, 0f, 1f);
+        Assert.True(audio.Set(before.Level));
+        var after = audio.Read();
+        Assert.NotNull(after);
+        Assert.Equal(before.Level, after.Level, 2);
+        Assert.False(audio.Set(float.NaN));
+        Support.Report($"Volume: read {before.Level:P0}{(before.Muted ? " (muted)" : "")} from the default playback device and set it to the same value");
+    }
+
+    [Fact]
     public void Power_plan_can_be_read_and_set_to_itself()
     {
         var power = new PowerController();

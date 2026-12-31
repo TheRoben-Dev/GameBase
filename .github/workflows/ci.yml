@@ -143,6 +143,11 @@ jobs:
           grep -q "pad: all buttons did their job" pad.txt
           run updates updates --sim-update
           test "$(ls ~/shots/tour | wc -l)" = 15
+          # Every screen of the full UI, each step checked by the script itself, and a first start with its setup.
+          run screens screens
+          grep -q "screens: every step did its job" screens.txt
+          run setup setup --sim-update --sim-steam
+          grep -q "setup: every step did its job" setup.txt
       - name: Build a second, higher version to update to
         run: |
           # The same code as the next patch version, packed into a copy of the release folder, so that the update

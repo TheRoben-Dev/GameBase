@@ -346,7 +346,7 @@ public sealed class Script
         Expect("back does not leave the setup", () => pages.SetupOpen);
         for (var i = 0; i < 6; i++)
             Do(() => { if (pages.SetupOpen) { _accept = true; _wait = 0.5; } });
-        Expect("its last step closes it and is remembered", () => !pages.SetupOpen && _main.UiSettingsNow.SetupDone && UiSettings.Load(_main.SettingsFile).SetupDone);
+        Expect("its last step closes it and is remembered", () => !pages.SetupOpen && _main.SetupRemembered && !UiSettings.Load(_main.SettingsFile).SetupDone);
         Tap(() => _cancel = true, 0.4);
         Tap(() => _cancel = true, 1.0);
         Expect("back leads home", () => pages.AtHome);
@@ -458,7 +458,7 @@ public sealed class Script
         Expect("the last step is reached", () => setup.Current?.Id == "done");
         Shot("05-done");
         Tap(() => _accept = true, 1.0);
-        Expect("the setup closes and is remembered", () => !pages.SetupOpen && pages.AtHome && UiSettings.Load(_main.SettingsFile).SetupDone);
+        Expect("the setup closes and is remembered", () => !pages.SetupOpen && pages.AtHome && _main.SetupRemembered);
         Shot("06-home");
         Do(() =>
         {

@@ -338,7 +338,7 @@ public class UiSettingsTests
         var path = Path.Combine(folder, "ui.json");
         try
         {
-            var settings = new UiSettings { ReducedMotion = true, TextScale = 1.3f, UiVolume = 0.25f, Haptics = false, Scale = "1.15", Buttons = "accept:1,cancel:0", SetupDone = true };
+            var settings = new UiSettings { ReducedMotion = true, TextScale = 1.3f, UiVolume = 0.25f, Haptics = false, Scale = "1.15", Buttons = "accept:1,cancel:0", SetupDone = true, DemoSetupDone = true };
             Assert.True(settings.Save(path));
             Assert.Equal(settings, UiSettings.Load(path));
             Assert.False(File.Exists(path + ".new"));
@@ -355,6 +355,8 @@ public class UiSettingsTests
         Assert.Equal("menu:4", UiSettings.Parse("""{ "buttons": { "menu": 4 } }""").Buttons);
         Assert.Equal("", UiSettings.Parse("""{ "buttons": [1, 2] }""").Buttons);
         Assert.True(UiSettings.Parse("""{ "setupDone": true }""").SetupDone);
+        // The demo keeps its own note, which says nothing about the real first start.
+        Assert.True(UiSettings.Parse("""{ "demoSetupDone": true }""") is { DemoSetupDone: true, SetupDone: false });
     }
 
     [Fact]

@@ -4,7 +4,7 @@ A Windows 11 app that turns a PC into a console-like gaming system until you exi
 
 > **Barely tested on real Windows hardware.** Windows code is compiled and tested on GitHub's Windows runners. The owner started trying previews on a real PC on 2026-12-30; [docs/FIXES.md](docs/FIXES.md) holds what that showed, and [docs/WINDOWS_VERIFICATION.md](docs/WINDOWS_VERIFICATION.md) lists what still needs a real PC.
 
-**Status:** in development, milestone 5 of 9 done (see [docs/PLAN.md](docs/PLAN.md)). The safety net, the focus system, the first slice of the UI and Steam support are complete, and preview versions can be installed. The home row shows the installed Steam games and starts them; screens for the rest of the library, achievements, friends and settings come with milestone 6. A built-in demo with made-up games shows the UI on a PC without Steam, and on macOS and Linux.
+**Status:** in development, milestone 6 of 9 done (see [docs/PLAN.md](docs/PLAN.md)). The safety net, the focus system, Steam support and all screens are complete, and preview versions can be installed: home, the whole library with search and collections, a page per game with achievements, friends, downloads, settings, a first-time setup and a quick menu with volume and power. Stores other than Steam come with milestone 7. A built-in demo with made-up games shows the UI on a PC without Steam, and on macOS and Linux.
 
 **Try it:** [docs/TRY-IT.md](docs/TRY-IT.md) has the Windows preview installer and the demo for macOS and Linux. Previews start in safe mode, which never closes Explorer and never changes a system setting.
 

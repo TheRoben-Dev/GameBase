@@ -25,7 +25,10 @@ It opens fullscreen. Add `--ui-arg -- --ui-arg --windowed` to get a window inste
 | Move | Arrow keys | D-pad or left stick |
 | Start a game, say yes | Enter | A |
 | Back, leave, say no | Esc | B |
-| Quick menu while "in a game" | Tab | Start |
+| Menu: on the home screen, and while "in a game" | Tab | Start |
+| Next and previous section | E and Q | RB and LB |
+| A game's page, from the home row | Y | Y |
+| In the library: sort, search, jump by letter | X, Y, Page Up and Down | X, Y, the triggers |
 
 The first games in the row each play out one situation: a launcher that waits for a click, a game that takes long to start, one that closes right away, one that steals focus. The rest simply start.
 
@@ -40,8 +43,11 @@ What to look for: the row should follow the stick without a stumble, also when y
 What a preview does today:
 
 - It starts in **safe mode**: the UI covers the desktop, and Explorer and your system's settings are left alone. "SAFE MODE" stands next to the name. Leave with **Esc** or **B**, then **Enter** or **A**. From anywhere: **Ctrl+Alt+Backspace**, or hold **Back+Start** on the controller for three seconds.
+- The first start shows a short setup: what this is, how to get back to the desktop, whether to look for new versions, and Steam. **B** goes one step back. It comes once; "Show the first-time setup again" in the settings brings it back.
 - The home screen shows your installed Steam games, read from Steam's own files. Without Steam, or without an installed game, it says so, and **Enter** or **A** opens the demo described above.
-- It asks once whether to look for new versions. With a yes, it asks GitHub at each start, downloads a newer version in the background and installs it after you leave. With a no, it asks nobody. The answer is the flag `update.check` in `%LOCALAPPDATA%\GameBase\config.json`.
+- **LB** and **RB** move between Home, Library, Friends, Downloads and Settings. **Start** on the home screen opens the menu with the volume, the way to the desktop and power.
+- With your own Steam Web API key the library also lists what you own but have not installed, with playtime, achievements and friends. Get the key at https://steamcommunity.com/dev/apikey, copy it, and in GameBase choose Settings, Stores and accounts, "Enter your Steam Web API key", then Paste and Done. The key is encrypted for your Windows user and goes to Steam only.
+- With a yes to updates, it asks GitHub at each start, downloads a newer version in the background and installs it after you leave. With a no, it asks nobody. The answer can be changed in the settings; it is the flag `update.check` in `%LOCALAPPDATA%\GameBase\config.json`.
 - To see the full session, the one that closes Explorer and brings it back, read [RECOVERY.md](RECOVERY.md) first and follow the first test in [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md). Then start `"%LOCALAPPDATA%\GameBase.App\current\GameBase.Host.exe" --full`.
 
 Uninstall under **Settings, Apps, Installed apps**. That removes the program, its settings and its logs.

@@ -19,6 +19,8 @@ public sealed record UiSettings
     public string Buttons { get; init; } = "";
     /// <summary>The first-time setup was seen to its end.</summary>
     public bool SetupDone { get; init; }
+    /// <summary>The setup was seen in the demo. Kept apart, so that the demo never answers for the real first start.</summary>
+    public bool DemoSetupDone { get; init; }
 
     /// <summary>A missing or damaged file gives the defaults. Values outside their range are pulled back into it.</summary>
     public static UiSettings Load(string path)
@@ -48,6 +50,7 @@ public sealed record UiSettings
                 Buttons = ButtonMap.Format(ButtonMap.Parse(o["buttons"] is JsonObject buttons
                     ? string.Join(",", buttons.Where(b => b.Value is JsonValue v && v.TryGetValue<int>(out _)).Select(b => $"{b.Key}:{b.Value}")) : "")),
                 SetupDone = Read(o, "setupDone", defaults.SetupDone),
+                DemoSetupDone = Read(o, "demoSetupDone", defaults.DemoSetupDone),
             };
         }
         catch (JsonException) { return new(); }
@@ -60,7 +63,7 @@ public sealed record UiSettings
         var o = new JsonObject
         {
             ["reducedMotion"] = ReducedMotion, ["textScale"] = MathF.Round(TextScale, 2), ["uiVolume"] = MathF.Round(UiVolume, 2), ["haptics"] = Haptics,
-            ["scale"] = Scale, ["buttons"] = buttons, ["setupDone"] = SetupDone,
+            ["scale"] = Scale, ["buttons"] = buttons, ["setupDone"] = SetupDone, ["demoSetupDone"] = DemoSetupDone,
         };
         return o.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
     }

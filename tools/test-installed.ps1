@@ -172,6 +172,17 @@ Write-Host $pad.Text
 Check ($pad.Code -eq 0 -and (Test-Path (Join-Path $Shots 'pad\pad-passed.txt'))) "D-pad, A, B and Start move, start, open the quick menu, close the game and leave (code $($pad.Code))"
 Say "Installed copy: controller buttons sent through the engine's input path did their jobs (D-pad, A, B, Start)"
 
+# ---------------------------------------------------------------- every screen, and a first start
+$screens = RunHost (@('--demo') + (UiArgs 'screens' 'screens')) 420
+Write-Host $screens.Text
+Check ($screens.Code -eq 0 -and (Test-Path (Join-Path $Shots 'screens\screens-passed.txt'))) "the library, a game's page, collections, friends, downloads, settings and the menu from home each did their job (code $($screens.Code))"
+Say "Installed copy: the scripted walk through every screen passed all its checks, with $(@(Pictures 'screens').Count) screenshots"
+
+$setup = RunHost (@('--demo', '--sim-update', '--sim-steam') + (UiArgs 'setup' 'setup')) 300
+Write-Host $setup.Text
+Check ($setup.Code -eq 0 -and (Test-Path (Join-Path $Shots 'setup\setup-passed.txt'))) "a first start shows the setup, takes the answers and does not show it again (code $($setup.Code))"
+Say "Installed copy: the first-time setup ran through welcome, the way out, updates and Steam"
+
 # ---------------------------------------------------------------- an update that was tampered with
 $newer = (Get-ChildItem $Feed -Filter 'releases.*.json' | Select-Object -First 1 | Get-Content -Raw | ConvertFrom-Json).Assets | Sort-Object { [version]$_.Version } | Select-Object -Last 1
 Check ([version]$newer.Version -gt [version]$version) "the test feed offers a newer version ($($newer.Version))"

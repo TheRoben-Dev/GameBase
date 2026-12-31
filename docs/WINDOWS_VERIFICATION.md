@@ -374,22 +374,87 @@ Code:        src/Stores/Steam/SteamArt.cs, src/Ui/Artwork.cs
 ### WV-045: Signing in with your own Steam key
 Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against a stand-in web server; no real key was ever used)
 Risk:        Medium
-Steps:       1. Get a key at https://steamcommunity.com/dev/apikey and copy it. 2. In PowerShell: `Get-Clipboard | & "$env:LOCALAPPDATA\GameBase.App\current\GameBase.Host.exe" --steam-sign-in`. 3. Run it again with `--steam-status`. 4. Export diagnostics and search the zip for the key.
-Expected:    2. "Signed in as <your Steam name>". 3. "A Steam key is kept". 4. The key is nowhere in the zip or the logs. Playtime on the home row now matches Steam's own numbers
+Steps:       1. Get a key at https://steamcommunity.com/dev/apikey and copy it. 2. In GameBase: Settings, Stores and accounts, Enter your Steam Web API key, choose Paste on the keyboard, then Done. (Or in PowerShell: `Get-Clipboard | & "$env:LOCALAPPDATA\GameBase.App\current\GameBase.Host.exe" --steam-sign-in`.) 3. Look at Settings again, then at the library and at Friends. 4. Export diagnostics and search the zip for the key.
+Expected:    2. Only the last four characters of the key are readable while typing. "Connected to Steam as <your Steam name>". 3. "Connected"; the library also lists games that are not installed, Friends lists your friends. 4. The key is nowhere in the zip or the logs. Playtime now matches Steam's own numbers
 Assumption:  The Web API answers as documented at https://partner.steamgames.com/doc/webapi; the installed Host can read piped input (see WV-029 for its output)
 If it fails: Quote the sentence it printed. "Nothing for this account" means the profile's game details are private
 Code:        src/Host/StoreCommand.cs, src/Stores/Steam/SteamWebApi.cs, src/Stores/Steam/SteamKeySignIn.cs
 
+## The screens of milestone 6
+
+### WV-050: The library, a game's page, friends and downloads with a real Steam account
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against the simulator's store with 240 games, by the scripted run `screens`)
+Risk:        Medium
+Steps:       1. With a Steam key entered (WV-045), go through the sections with LB and RB. 2. In the library: scroll fast to the end, press the triggers, X to sort, Y to search for a word, choose the filters above the grid. 3. Open a game that is not installed and choose Install. 4. Open an installed game, look at Achievements, then Store page and Community hub. 5. Look at Friends and Downloads.
+Expected:    1. Sections change without a pause. 2. Scrolling stays smooth with covers appearing as they load; the triggers jump by letter; search and filters narrow the grid at once. 3. Steam opens its install dialog; afterwards the download shows in Downloads and on the cover. 4. Achievements as Steam shows them; Steam opens the pages. 5. Friends with what they play, the ones in a game first
+Assumption:  Steam's install dialog comes to the front like a launcher's window does; the Web API answers within a few seconds
+If it fails: Say which step and what the screen said, and export diagnostics. For stutter, say how many games the library has
+Code:        src/Ui/LibraryScreen.cs, src/Ui/GamePage.cs, src/Ui/ListScreens.cs, src/Ui/Pages.cs
+
+### WV-051: Settings act at once, or from the next start as they say
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL; the Host's part is covered by `IpcTests.Settings_are_read_and_only_offered_values_are_stored`)
+Risk:        Low
+Steps:       1. Settings, Display and sound: change the text size, the size of everything, reduced motion, the volume of the sounds, vibration. 2. Focus and interruptions: switch "Block the Windows key and Alt+Tab" off, leave, start GameBase again and press the Windows key. 3. Open `%LOCALAPPDATA%\GameBase\ui.json` and `config.json`.
+Expected:    1. Each acts in the same moment. 2. In the next session the Windows key opens Start again. 3. Both files hold what was chosen
+Assumption:  The data folder is writable for the user
+If it fails: "The settings could not be written" names the case. Send both files
+Code:        src/Ui/SettingsScreen.cs, src/Ui.Logic/SettingsModel.cs, src/Core/Config/UserSettings.cs
+
+### WV-052: A controller button gets another job
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL with the choice handed to the screen by the scripted run; no real controller pressed it)
+Risk:        Medium
+Steps:       1. Settings, Controller, Confirm: press A on the row, then press B. 2. Use the UI. 3. Try to assign the D-pad or the middle button. 4. Choose "Use the usual buttons again" (with B, which now confirms).
+Expected:    1. Confirm shows B, Back shows A, and the hints at the bottom say so. 2. B confirms and A goes back, everywhere. 3. Refused with a sentence. 4. A confirms again
+Assumption:  The engine numbers the buttons of your controller by position, as it does for the built-in names
+If it fails: Delete `"buttons"` from `ui.json`, or the whole file, to get the usual buttons back. Say which controller
+Code:        src/Ui/Controls.cs, src/Ui.Logic/ButtonMap.cs, src/Ui/SettingsScreen.cs
+
+### WV-053: The first-time setup
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL by the scripted run `setup`)
+Risk:        Low
+Steps:       1. Delete `ui.json` from the data folder, or choose "Show the first-time setup again" in the settings. 2. Go through it with the controller only. 3. Start GameBase again.
+Expected:    2. Welcome, how to leave (with the real hold time), updates only if never answered, Steam only if Steam is installed and no key is kept. B goes one step back and never out. 3. It does not come again
+Assumption:  None beyond the settings file being writable
+If it fails: Say at which step it stopped. Ctrl+Alt+Backspace leaves from anywhere
+Code:        src/Ui/SetupScreen.cs, src/Ui.Logic/SetupModel.cs
+
+### WV-054: The volume in the quick menu is the PC's volume
+Status:      UNVERIFIED-LIVE (the interop is generated from Microsoft's metadata and compiled; whether it ran against a real sound device is in the CI report of `ServiceTests.The_volume_is_read_and_setting_it_to_itself_changes_nothing`)
+Risk:        Medium
+Steps:       1. On the home screen press Start, or in a game hold Back+Start for 0.6 s. 2. On Volume press right and left. 3. Compare with the volume in the taskbar after leaving. 4. Mute the PC with the keyboard, open the menu again, press right. 5. Plug in a headset and repeat step 2.
+Expected:    2. It moves in steps of 5 and the sound changes with it. 3. The same value. 4. "Muted", then the mute is off. 5. It changes the headset's volume, the device that plays now
+Assumption:  The default playback device offers an endpoint volume (some HDMI and USB devices have a fixed volume and may refuse)
+If it fails: Without a row "Volume" the device could not be asked. Say which device plays the sound, and export diagnostics (`system.volume-failed`)
+Code:        src/Platform.Windows/SmallServices.cs (AudioControl), src/Ui.Logic/QuickMenuModel.cs
+
+### WV-055: Windows that wait behind a game can be brought forward from the quick menu
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL in the simulator; the guard and its list are VERIFIED-CI, the menu row is new)
+Risk:        Medium
+Steps:       1. In a full session, start a game. 2. Let another program open a window (for example a chat program's call window). 3. Open the quick menu.
+Expected:    3. The window is listed as "Show: <its title>". Choosing it brings it in front of the game
+Assumption:  The window is one the guard sent behind the game and listed, not one it let through
+If it fails: Say which program, and export diagnostics with the focus timeline
+Code:        src/Ui.Logic/QuickMenuModel.cs, src/Core/Session/SessionEngine.cs (ResolveAttention)
+
+### WV-056: Collections and "keep the Windows shell running"
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL; the Host's part is covered by `IpcTests.Collections_and_a_games_own_setting_are_kept_by_the_host_and_sent_with_the_library`)
+Risk:        Low
+Steps:       1. On a game's page choose Collections and settings, put it into Favorites and into a new collection with a name of your own. 2. Look at the filters in the library. 3. Switch "Keep the Windows shell running" on for a game, start it in a full session, and look at the Task Manager for `explorer.exe`. 4. Start GameBase again.
+Expected:    2. Both collections are filters, with their games. 3. Explorer keeps running for this game, with the taskbar hidden, and is closed again afterwards. 4. Everything is still there (`games.json`)
+Assumption:  As WV-002 for Explorer
+If it fails: Send `games.json` and the diagnostics
+Code:        src/Core/Config/GameChoices.cs, src/Ui/GamePage.cs, src/Core/Session/SessionEngine.cs (KeepExplorer)
+
 ## Everything else
 
 ### WV-005: Sleep, restart and shut down
-Status:      UNVERIFIED-LIVE
-Risk:        Low
-Steps:       1. Use each power action.
-Expected:    The PC sleeps, restarts and shuts down
-Assumption:  A normal user may do all three
-If it fails: Export diagnostics
-Code:        src/Platform.Windows/SmallServices.cs
+Status:      UNVERIFIED-LIVE (the order, session first and the PC afterwards, is VERIFIED-LOCAL; no PC was ever put to sleep or shut down by this program)
+Risk:        Medium
+Steps:       1. In a full session press Start on the home screen, choose Power, then Sleep. Wake the PC. 2. Choose Power, Restart the PC, then "Yes, restart". 3. After the restart look at the desktop. 4. The same with Shut down, once from the home screen and once from the quick menu over a running game with unsaved progress.
+Expected:    1. The PC sleeps and wakes into GameBase as it was. 2. GameBase closes, the desktop comes back, then Windows restarts. 3. The desktop is the normal one: taskbar, power plan, display as before the session. 4. Over a game, Windows shows its own "programs still need to close" screen instead of cutting the game off
+Assumption:  A normal user may do all three; `shutdown.exe /s /t 0` without `/f` lets programs object
+If it fails: If the desktop was not normal after the restart, run `GameBase.Host.exe --restore` and export diagnostics (`system.power` says whether the desktop was back first)
+Code:        src/Host/PowerRequests.cs, src/Platform.Windows/SmallServices.cs (PowerController)
 
 ### WV-018: A diagnostics export from a real PC holds no names and no secrets
 Status:      UNVERIFIED-LIVE (VERIFIED-CI on Windows Server 2025 with a made-up log)

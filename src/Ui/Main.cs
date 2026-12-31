@@ -26,7 +26,10 @@ public partial class Main : Control
     private string _settingsFile = "";
     private string[] _sectionNames = [];
     private SettingsData? _hostSettings;
-    private bool _setupWanted, _setupSkipped, _factsAsked;
+    private bool _setupWanted, _setupSkipped, _setupForced, _simPlatform, _factsAsked;
+    /// <summary>The demo keeps its own note of the setup, so that it never answers for the real first start.</summary>
+    private bool SetupSeen => _settings.SetupDone || (_simPlatform && _settings.DemoSetupDone);
+    public bool SetupRemembered => UiSettings.Load(_settingsFile) is var saved && (_simPlatform ? saved.DemoSetupDone : saved.SetupDone);
     private Artwork _art = null!;
     private IReadOnlyList<HomeGame> _row = [];
     private Backdrop _backdrop = null!;
@@ -140,7 +143,7 @@ public partial class Main : Control
             Tick = () => { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); },
             Bump = () => { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); },
         };
-        AddChild(_pages = new(_context, SetupState, () => ChangeSettings(_settings with { SetupDone = true })) { ZIndex = 1 });
+        AddChild(_pages = new(_context, SetupState, () => ChangeSettings(_simPlatform ? _settings with { DemoSetupDone = true } : _settings with { SetupDone = true })) { ZIndex = 1 });
         _sectionNames = [.. _pages.Bar.Sections.Select(SectionBar.NameOf)];
         _pages.SetHomeCover(() => _shelf.Count > 0 ? (_shelf.FocusCenter, _shelf.FocusSize) : null);
         // The focused card is raised above its neighbours, so everything that covers the row is raised further.
@@ -160,9 +163,8 @@ public partial class Main : Control
         {
             _script = new(this, script, UiEnvironment.Option(_args, "--shots"));
             // A scripted run walks the screens themselves. Only the one that is about the setup sees it.
-            (_setupWanted, _setupSkipped) = (script == "setup", script != "setup");
+            (_setupForced, _setupSkipped) = (script == "setup", script != "setup");
         }
-        else _setupWanted = !_settings.SetupDone;
         GD.Print($"ui ready, protocol {ProtocolInfo.Version}");
     }
 
@@ -170,6 +172,8 @@ public partial class Main : Control
     {
         // --real-idle is for tests: it makes the UI behave on the simulator as it does behind a real game.
         _sim = welcome.Platform == "simulator" && !_args.Contains("--real-idle");
+        _simPlatform = welcome.Platform == "simulator";
+        _setupWanted = _setupForced || (!_setupSkipped && !SetupSeen);
         if (_sim) _hud.SetWordmark($"{_product}  ·  simulator");
         (_canDemo, _canUpdate) = (welcome.Features.Contains("demo"), welcome.Features.Contains("updates"));
         if (welcome.Features.Contains("pads")) _pads = new();
@@ -256,7 +260,7 @@ public partial class Main : Control
         _updates = updates;
         // Asked once, on the home screen, and never again after an answer.
         // On a first start the setup asks. The home screen asks only those who were never asked there.
-        if (updates.Choice == "ask" && !_updatesAsked && (_settings.SetupDone || _setupSkipped)) _askUpdates = true;
+        if (updates.Choice == "ask" && !_updatesAsked && (SetupSeen || _setupSkipped)) _askUpdates = true;
         if (updates.Ready && before?.Ready != true) _updateNote = $"Version {updates.Available} is ready. It installs itself when you leave.";
     }
 

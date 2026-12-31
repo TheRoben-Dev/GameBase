@@ -33,6 +33,13 @@
 | `chooseUpdates` (feature `updates`) | `automatic` | `updates` |
 | `reportPad` | `buttons` (XInput's bit values), `leftX`, `leftY`, `rightX`, `rightY` (-1 to 1, up and right positive) | `ack`, or `failure` `invalid` / `unsupported` |
 | `reportFrames` | `when` (`startup`, `idle`, `leaving`), `frames`, `missed`, `worstFrameMs`, `worstWorkMs`, `averageWorkMs`, `refreshHz` | `ack` |
+| `getSettings` (feature `settings`) | | `settings` |
+| `setSetting` (feature `settings`) | `name`, `value` | `settings`, or `failure` `invalid` for a name or value that is not offered |
+| `setGameCollection` (feature `choices`) | `gameId`, `collection`, `member` | `ack`, then `library` |
+| `setGameOption` (feature `choices`) | `gameId`, `option`: `keepShell`, `on` | `ack`, then `library` |
+| `getSystem` (feature `system`) | | `system` |
+| `setVolume` (feature `system`) | `level` (0 to 1) | `system` |
+| `powerOff` (feature `system`) | `action`: `sleep`, `restart`, `shutDown` | `ack` |
 | `simControl` (simulator only) | `scenario` or null, or `signal`: `menu`, `exit`, `pointer` | `ack` |
 
 `ack` means the request was accepted. Its effect arrives as a `session` event, which always carries the complete state: `state`, `gameId`, `phase`, `launchTimedOut`, `online`, `attention`, `error`, `guarded`, `notices`.
@@ -45,7 +52,13 @@
 | `launcher-window` | A launcher or dialog of the starting game is in front and waits for the user. The UI is behind it and should say so. |
 | `pointer` | The controller currently drives the mouse pointer (see [FOCUS.md](FOCUS.md)). The UI must ignore controller input while this is set, like whenever it isn't focused. |
 
-**Features:** `welcome` carries `features`, the list of things this Host can do beyond the basics. `demo`: the Host can end its session and open the simulator demo (`startDemo`); the UI offers that on an empty home screen and closes when the session reaches `desktop`. `updates`: this is an installed copy that can update itself.
+**Features:** `welcome` carries `features`, the list of things this Host can do beyond the basics. `demo`: the Host can end its session and open the simulator demo (`startDemo`); the UI offers that on an empty home screen and closes when the session reaches `desktop`. `updates`: this is an installed copy that can update itself. `settings`, `choices`, `system`: see below.
+
+**Settings:** `settings` lists the flags a user may change from the UI, each with `name`, `value` and the `allowed` values in the order the screen steps through them. `setSetting` writes one of them to `config.json`; it holds from the Host's next start. Nothing but these names and values is accepted. The UI's own settings are not the Host's business: the UI keeps them in `ui.json` in the data folder it was started with.
+
+**Collections and a game's own settings:** each game in `library` carries `collections` (null when it is in none) and `keepShell`. A collection exists for as long as a game is in it. Names are tidied by the Host (trimmed, single spaces, at most 40 characters, no control characters); the same name in other letters is the same collection.
+
+**System:** `system` carries `volume` (0 to 1, or null when there is no device that plays sound), `muted`, and `power`, the power actions this Host can carry out. `setVolume` also takes the mute off when the level is above zero. `powerOff` with `sleep` happens at once. With `restart` or `shutDown` the Host ends the session first; the UI sees the session go to `desktop` and closes, and the PC goes down when the desktop is back.
 
 **Updates:** the `updates` message is the reply to `getUpdates` and `chooseUpdates`, and an event whenever something changes. It carries `choice` (`ask`, `on`, `off`), `current`, `available` (a newer version, or null), `ready` (downloaded and checked; it installs when the Host ends) and `problem` (`check-failed`, `download-failed`, `not-newer`, or null). While `choice` is `ask` the Host looks nothing up; the UI asks the user once and sends the answer with `chooseUpdates`. The UI never installs anything and can't name a source.
 
