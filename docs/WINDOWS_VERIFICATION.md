@@ -689,6 +689,15 @@ Assumption:  A normal account may copy, change and delete power plans (the test 
 If it fails: `powercfg /setactive SCHEME_BALANCED`, then `powercfg /delete 8dddab0c-5a2c-4794-943a-37b7050e3444`. Switch the setting off again; it is off by default
 Code:        src/Core/Session/SessionPower.cs, src/Platform.Windows/SmallServices.cs (PowerController.ActivateLimited), src/Host/HostServer.cs (SetProcessorLimit)
 
+### WV-091: Writing into a launcher's text box with the controller
+Status:      UNVERIFIED-LIVE (the whole flow is VERIFIED-LOCAL in the simulator and in a scripted run of the UI; no real launcher was ever written into)
+Risk:        Medium
+Steps:       1. Start a game whose launcher asks for a sign-in (EA app, Ubisoft Connect, Battle.net, Rockstar), signed out. 2. When the launcher is in front, move the pointer into the name box with the left stick and click with A. 3. Press the right stick. 4. Write a name with a capital letter, a digit and an @, press Start. 5. Press RB, press the right stick again, write the password, press LB once to hide it, press Start, then Y for Enter.
+Expected:    3. The app's keyboard appears, titled "Write for" and the launcher's window name. 4. The launcher is in front again and the name stands in its box exactly as written. 5. RB moves to the password box; the keyboard shows dots and the last four characters after LB; the launcher signs in. Nothing of the text is in `%LOCALAPPDATA%\GameBase\logs`
+Assumption:  The launcher's sign-in page (usually a web page inside the launcher) takes Unicode key events from SendInput like typed keys; Windows gives the keyboard back to the box that had it when the launcher's window returns to the front; the launcher does not run as administrator
+If it fails: Use a keyboard for that launcher, or sign in once on the desktop and let the launcher remember it. If the text lands in the wrong box, click into the right one first and try again. Tell which launcher it was: `docs/FIXES.md` collects them
+Code:        src/Core/Session/SessionEngine.cs (AskForText, TypeText, CheckTyping), src/Platform.Windows/InputGuard.cs (Type), src/Core/Input/PadPointer.cs (TextButton), src/Ui/Main.cs (AskText)
+
 ## Everything else
 
 ### WV-005: Sleep, restart and shut down

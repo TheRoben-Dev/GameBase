@@ -19,6 +19,8 @@ public enum InputSignal
     Exit,
     /// <summary>Switch the controller-as-mouse mode on or off.</summary>
     Pointer,
+    /// <summary>The user wants to write into the window in front, which is not ours and has no keyboard for a controller.</summary>
+    Type,
 }
 
 [Flags]
@@ -169,4 +171,18 @@ public interface IInputGuard
     /// engine switches it, and only while a window that is not a game needs the user.
     /// </summary>
     bool PointerMode { get; set; }
+    /// <summary>
+    /// Writes text as a keyboard would, into whatever has the keyboard now. The session engine calls it only when
+    /// the window the user chose is in front. The text may be a password: it is never logged.
+    /// </summary>
+    /// <returns>False when Windows did not take all of it.</returns>
+    bool Type(string text);
+}
+
+public static class TypedText
+{
+    public const int MaxLength = 256;
+
+    /// <summary>Text a person could have typed on one line: no line breaks, no control characters, not endless.</summary>
+    public static bool IsValid(string? text) => text is { Length: > 0 and <= MaxLength } && !text.Any(char.IsControl);
 }

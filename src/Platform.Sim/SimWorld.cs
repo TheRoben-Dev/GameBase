@@ -68,6 +68,14 @@ public sealed class SimWorld(TimeProvider time)
     private HoldDetector? _reportedHold;
     private InputGuardOptions? _reportedFor;
     private PadButtons _comboSeen;
+    private readonly TextButton _textButton = new();
+    private bool _textButtonLive;
+    /// <summary>What was typed, and which window was in front when it was.</summary>
+    public List<(WindowHandle Window, string Text)> Typed { get; } = [];
+    /// <summary>A window that Windows will not bring to the front, whatever is tried.</summary>
+    public WindowHandle RefuseFocusFor { get; set; }
+    /// <summary>Windows takes no typed text, as with a window that runs as administrator.</summary>
+    public bool TypingRefused { get; set; }
     /// <summary>The last controller state the UI passed on, for tests to look at.</summary>
     public PadState? ReportedPad { get; private set; }
 
@@ -75,11 +83,15 @@ public sealed class SimWorld(TimeProvider time)
     public void ReportPad(PadState state)
     {
         InputSignal? signal = null;
-        var pointer = false;
+        var (pointer, text) = (false, false);
         lock (_gate)
         {
             ReportedPad = state;
             if (InputGuard is not { } options) return;
+            // As the pointer does on Windows: one press of its button asks for the keyboard.
+            if (PointerMode && !_textButtonLive) _textButton.Begin(state.Buttons);
+            _textButtonLive = PointerMode;
+            text = PointerMode && _textButton.Update(state.Buttons);
             if (!ReferenceEquals(options, _reportedFor)) (_reportedFor, _reportedHold) = (options, new(options.Combo, options.MenuHold, options.ExitHold));
             signal = _reportedHold!.Update(state.Buttons, time.GetUtcNow());
             if (options.PointerCombo != PadButtons.None)
@@ -91,6 +103,7 @@ public sealed class SimWorld(TimeProvider time)
         }
         if (signal is { } s) Signaled?.Invoke(s);
         if (pointer) Signaled?.Invoke(InputSignal.Pointer);
+        if (text) Signaled?.Invoke(InputSignal.Type);
     }
 
     /// <summary>The user holds the controller combination or presses the exit shortcut.</summary>
@@ -189,6 +202,7 @@ public sealed class SimWorld(TimeProvider time)
 
     public bool Activate(WindowHandle handle)
     {
+        if (handle == RefuseFocusFor) return false;
         SimWindow? loser;
         lock (_gate)
         {

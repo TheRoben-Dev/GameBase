@@ -273,7 +273,7 @@ public partial class Hud : Control
         // A line that breathes says "working" without the nervousness of a spinner.
         var breath = Busy ? 0.5f + 0.5f * Mathf.Sin((float)_time * 2.4f) : 0;
         _pulse.Position = new(left, view.Y - 228);
-        _pulse.Size = new(Busy ? 120 + 160 * breath : 0, 3);
+        _pulse.Size = new(Busy && _splashTitle.Text.Length > 0 ? 120 + 160 * breath : 0, 3);
         _pulse.Modulate = new(1, 1, 1, 0.35f + 0.55f * breath);
 
         _toastLeft -= dt;

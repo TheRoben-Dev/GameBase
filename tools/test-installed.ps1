@@ -192,7 +192,7 @@ if ($frames) {
     $said | Select-Object -Last 14 | Write-Host
     $measured = @($said | Where-Object { $_ -match '^frames: [0-9.]+ fps' })
     if ($measured.Count -gt 0) { Say "Installed copy: PresentMon, found in the tools folder, measured the running UI: $($measured[-1]) (in $($measured.Count) of 12 seconds, exit code $($frames.ExitCode))" }
-    else { Say "Installed copy: the frame rate of the UI was NOT measured here: $(if ($said.Count) { $said[-1] } else { 'no output' })" }
+    else { Say "Installed copy: the frame rate of the UI was NOT measured here: $(if ($said.Count) { (@($said | Where-Object { $_ -match 'PresentMon named' }) + $said[-1]) -join ' / ' } else { 'no output' })" }
     Remove-Item (Join-Path $data 'tools') -Recurse -Force -ErrorAction SilentlyContinue
 }
 Write-Host $screens.Text
@@ -203,6 +203,11 @@ $stores = RunHost (@('--demo') + (UiArgs 'stores' 'stores')) 300
 Write-Host $stores.Text
 Check ($stores.Code -eq 0 -and (Test-Path (Join-Path $Shots 'stores\stores-passed.txt'))) "the store picker, match corrections, an added program and the stores' rows in Settings each did their job (code $($stores.Code))"
 Say "Installed copy: the scripted walk through several stores passed all its checks, with $(@(Pictures 'stores').Count) screenshots"
+
+$typing = RunHost (@('--demo') + (UiArgs 'typing' 'typing')) 300
+Write-Host $typing.Text
+Check ($typing.Code -eq 0 -and (Test-Path (Join-Path $Shots 'typing\typing-passed.txt'))) "a simulated launcher that asks for a name got it from the on-screen keyboard and started the game (code $($typing.Code))"
+Say "Installed copy: writing for a simulated launcher with the on-screen keyboard passed all its checks, with $(@(Pictures 'typing').Count) screenshots"
 
 $setup = RunHost (@('--demo', '--sim-update', '--sim-steam') + (UiArgs 'setup' 'setup')) 300
 Write-Host $setup.Text

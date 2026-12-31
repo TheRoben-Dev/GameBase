@@ -25,7 +25,14 @@ public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisp
     private int? _pid;
     private volatile string? _problem = tool is null ? "no-tool" : null;
 
+    private int _lines, _frames;
+    private volatile string? _columns, _said, _ended;
+
     public string? Problem => _problem;
+    /// <summary>How far PresentMon got: whether it named its columns, how many lines it wrote, how many were frames of the process, and what else it said.</summary>
+    public string? Detail => tool is null ? null
+        : $"PresentMon named its columns: {(_columns is null ? "no" : "yes")}; lines: {_lines}; frames of the process: {_frames}; {_ended ?? "still running"}"
+          + (_columns is { } c ? $"; columns: {c}" : "") + (_said is { Length: > 0 } s ? $"; it said: {s}" : "");
     public FrameStats? Read() => _window.Read();
 
     /// <summary>
@@ -89,16 +96,34 @@ public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisp
             info.ArgumentList.Add(argument);
         var csv = new PresentMonCsv();
         var said = new System.Text.StringBuilder();
+        (_lines, _frames, _columns, _said, _ended) = (0, 0, null, null, null);
         var process = new Process { StartInfo = info, EnableRaisingEvents = true };
         process.OutputDataReceived += (_, e) =>
         {
             if (e.Data is not { } line) return;
-            if (csv.Line(line, pid) is { } ms) _window.Add(ms);
-            else if (!csv.HasHeader) lock (said) if (said.Length < 600) said.AppendLine(line);
+            Interlocked.Increment(ref _lines);
+            var had = csv.HasHeader;
+            if (csv.Line(line, pid) is { } ms)
+            {
+                Interlocked.Increment(ref _frames);
+                _window.Add(ms);
+            }
+            else if (!had && csv.HasHeader) _columns = line.Length > 400 ? line[..400] : line;
+            else if (!csv.HasHeader) Note(line);
         };
-        process.ErrorDataReceived += (_, e) => { if (e.Data is { Length: > 0 } line) lock (said) if (said.Length < 600) said.AppendLine(line); };
+        process.ErrorDataReceived += (_, e) => { if (e.Data is { Length: > 0 } line) Note(line); };
+        void Note(string line)
+        {
+            lock (said)
+            {
+                if (said.Length < 600) said.Append(line.Trim()).Append(" | ");
+                _said = said.ToString();
+            }
+        }
         process.Exited += (_, _) =>
         {
+            try { _ended = $"ended with code {process.ExitCode}"; }
+            catch (InvalidOperationException) { _ended = "ended"; }
             // It ends by itself when the game ends. Ending before it ever named its columns means it could not listen.
             if (csv.HasHeader) return;
             string text;

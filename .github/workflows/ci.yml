@@ -167,6 +167,9 @@ jobs:
           # One game in several stores: the store picker, corrections, and a program from the Start menu as a game.
           run stores stores
           grep -q "stores: every step did its job" stores.txt
+          # A launcher that asks for a name: the keyboard button, our keyboard over the launch, the text typed into it.
+          run typing typing
+          grep -q "typing: every step did its job" typing.txt
       - name: Build a second, higher version to update to
         run: |
           # The same code as the next patch version, packed into a copy of the release folder, so that the update

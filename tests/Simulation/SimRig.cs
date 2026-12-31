@@ -36,7 +36,7 @@ public sealed class SimRig : IDisposable
 
     /// <param name="safety">Builds another safety net than the direct one.</param>
     public SimRig(Dictionary<string, string>? flags = null, bool safeMode = false, bool elevated = false,
-        Func<SimRig, ISafetyNet>? safety = null, bool enter = true, bool sessionDesktop = false, bool shellStays = false)
+        Func<SimRig, ISafetyNet>? safety = null, bool enter = true, bool sessionDesktop = false, bool shellStays = false, ILog? log = null)
     {
         World = new(Time);
         Store = new(World);
@@ -44,7 +44,7 @@ public sealed class SimRig : IDisposable
         World.ShellStays = shellStays;
         Os = SimPlatform.Create(World) with { Elevated = elevated, SessionDesktop = sessionDesktop };
         Engine = new(Os, safety?.Invoke(this) ?? new DirectSafetyNet(Snapshot, Os, NullLog.Instance), new("test", safeMode),
-            new(flags), new(WindowClassifier.BuiltInRules()), Time, NullLog.Instance);
+            new(flags), new(WindowClassifier.BuiltInRules()), Time, log ?? NullLog.Instance);
         Engine.Changed += History.Add;
         var ui = World.StartProcess("ui");
         Ui = World.OpenWindow(ui.Pid, "UI").Handle;

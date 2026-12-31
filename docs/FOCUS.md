@@ -56,8 +56,12 @@ A launcher wants a mouse, and the user holds a controller. While a window that i
 | Right stick | Scrolls |
 | D-pad | Arrow keys |
 | **B** / **Y** | Escape / Enter |
+| **LB** / **RB** | Backspace / Tab |
+| Right stick click | The on-screen keyboard, to write into the window |
 
 **Back + right stick click** switches the mode on or off by hand (`input.pointerCombo`). That is how to use it on a launcher that counts as part of the game, where the Host can't know that a mouse is needed. Switching it off on a window keeps it off for that window. `input.pointerAuto` turns the automatic part off.
+
+**Writing with the controller.** A launcher that asks for a name, a password or a code has no keyboard for a controller. Click into its text box with **A**, then press the right stick (alone, not together with Back). The app's own keyboard comes up over whatever is on screen, named after the window it writes for. Write, and press **Start** for done: the launcher's window comes back and the text is typed into it, as if on a keyboard. **B** gives up and brings the window back with nothing written. **LB** hides and shows what is written, for a password on a screen others can see; the last four characters stay readable. The Host types only when the window that was asked for is really in front again, and into no other window: if it closed or does not come forward within two seconds, the text is thrown away and the UI says so. A game's own window is never written into. What is written is never logged, and it is kept only until it is typed. The typing is ordinary system input (`SendInput`, one Unicode key press per character), so the keyboard layout plays no part, and like the pointer's clicks it does not reach a window that runs as administrator.
 
 The mode ends by itself when the game or the UI comes to the front, and always when the session ends. The pointer is moved by setting its position (`input.pointerMove` `cursor`), with sent mouse movement as the other way (`relative`). Clicks and keys are ordinary system input (`SendInput`), which goes to the window under the pointer like a real mouse would. Nothing is sent into a game's process.
 
@@ -180,7 +184,7 @@ What does not work in strict mode, by its nature:
 - **Key blocking depends on a hook that Windows can remove** when the Host answers too slowly. The Host installs it again every 30 seconds, so a gap can exist for that long.
 - **Controllers that are not XInput devices** give the hold combination and drive the pointer only while the UI's program is running, because the UI is what reads them. If the UI has ended and not yet been restarted, the keyboard shortcut still works, and so does every XInput controller.
 - **The controller mouse can't reach a window with higher rights.** Windows drops input that a normal program sends to a window running as administrator. A launcher that runs elevated needs a real mouse or keyboard. The same holds for UAC prompts.
-- **No on-screen keyboard yet.** A launcher that asks for a password still needs a keyboard. It is planned with the full UI.
+- **Writing into a launcher is one line at a time.** The keyboard types text; it does not know which box it lands in. Click into the box first, and move on with Tab (**RB**) or the pointer. A launcher that reads keys in an unusual way (a few read hardware key codes only, as some games do) will not see typed text; that is UNVERIFIED-LIVE per launcher (WV-091).
 - **A launcher that never shows a window** while it waits, or waits inside a window that already counts as the game, can't be told apart from a slow start. The pointer switch and the 45-second choice cover it.
 - **Adoption can be wrong.** A fullscreen window of an unrelated new program would be taken for the game. Give that program a `Noise` rule, or turn `focus.adoptFullscreen` off.
 

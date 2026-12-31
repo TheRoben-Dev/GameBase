@@ -11,22 +11,52 @@ public enum MouseButtons { None = 0, Left = 1, Right = 2 }
 /// <param name="MoveY">Pixels down.</param>
 /// <param name="Wheel">Wheel steps in Windows' unit: 120 is one notch, positive scrolls up.</param>
 /// <param name="Keys">Virtual keys to press and release once.</param>
-public readonly record struct PointerActions(int MoveX, int MoveY, int Wheel, MouseButtons Press, MouseButtons Release, IReadOnlyList<int> Keys)
+/// <param name="AskText">The user pressed the button that asks for the on-screen keyboard. Not input for Windows: the session engine acts on it.</param>
+public readonly record struct PointerActions(int MoveX, int MoveY, int Wheel, MouseButtons Press, MouseButtons Release, IReadOnlyList<int> Keys, bool AskText = false)
 {
+    /// <summary>Nothing to send to Windows.</summary>
     public bool IsNothing => MoveX == 0 && MoveY == 0 && Wheel == 0 && Press == 0 && Release == 0 && Keys.Count == 0;
+}
+
+/// <summary>
+/// One button asks for the on-screen keyboard while the controller is a mouse. It counts when it is pressed and let
+/// go alone: the same button is part of the combination that switches the mouse mode, and that must not ask.
+/// </summary>
+public sealed class TextButton
+{
+    public const PadButtons Button = PadButtons.RightThumb;
+    private bool _down, _alone;
+
+    /// <returns>True once, when the button is let go after a press that no other button joined.</returns>
+    public bool Update(PadButtons held)
+    {
+        var down = held.HasFlag(Button);
+        var others = (held & ~Button) != PadButtons.None;
+        var asked = false;
+        if (down && !_down) _alone = !others;
+        else if (down && others) _alone = false;
+        else if (!down && _down) asked = _alone && !others;
+        _down = down;
+        return asked;
+    }
+
+    /// <summary>What is held now does not count: only a new press does.</summary>
+    public void Begin(PadButtons held) => (_down, _alone) = (held.HasFlag(Button), false);
 }
 
 /// <summary>
 /// Lets a controller drive the mouse pointer, for the launcher or dialog that stands between the user and a game:
 /// left stick moves, A clicks (hold to drag), X is the right button, the right stick scrolls, the D-pad sends arrow
-/// keys, B is Escape and Y is Enter. Pure arithmetic; the platform layer turns the result into input events.
+/// keys, B is Escape, Y is Enter, the left bumper is Backspace and the right bumper is Tab. Pressing the right stick
+/// asks for the on-screen keyboard. Pure arithmetic; the platform layer turns the result into input events.
 /// </summary>
 public sealed class PadPointer
 {
-    private const int Escape = 0x1B, Enter = 0x0D, Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28;
+    private const int Backspace = 0x08, Tab = 0x09, Escape = 0x1B, Enter = 0x0D, Left = 0x25, Up = 0x26, Right = 0x27, Down = 0x28;
+    private readonly TextButton _text = new();
     private static readonly (PadButtons Button, int Key)[] KeyButtons =
     [
-        (PadButtons.B, Escape), (PadButtons.Y, Enter),
+        (PadButtons.B, Escape), (PadButtons.Y, Enter), (PadButtons.LeftShoulder, Backspace), (PadButtons.RightShoulder, Tab),
         (PadButtons.DpadLeft, Left), (PadButtons.DpadUp, Up), (PadButtons.DpadRight, Right), (PadButtons.DpadDown, Down),
     ];
 
@@ -72,8 +102,8 @@ public sealed class PadPointer
             if (pressed.HasFlag(button)) { _keys.Add(key); (_repeatKey, _keyHeld) = (key, 0); }
             if (pad.Buttons.HasFlag(button) && key == _repeatKey) held = key;
         }
-        // Arrow keys repeat while held, as on a keyboard. Escape and Enter never do.
-        if (held is >= Left and <= Down)
+        // Arrow keys and Backspace repeat while held, as on a keyboard. Escape, Enter and Tab never do.
+        if (held is (>= Left and <= Down) or Backspace)
         {
             var before = _keyHeld;
             _keyHeld += dt;
@@ -81,7 +111,7 @@ public sealed class PadPointer
         }
         else if (held == 0) _repeatKey = 0;
 
-        return new(moveX, moveY, wheel, press, release, _keys.Count == 0 ? [] : [.. _keys]);
+        return new(moveX, moveY, wheel, press, release, _keys.Count == 0 ? [] : [.. _keys], _text.Update(pad.Buttons));
     }
 
     private int Ticks(float heldFor) => heldFor < KeyRepeatDelay ? -1 : (int)((heldFor - KeyRepeatDelay) / KeyRepeatInterval);
@@ -98,7 +128,11 @@ public sealed class PadPointer
     /// Buttons that were already down when the mode began must not click. This marks them as seen, so only a new
     /// press counts.
     /// </summary>
-    public void Begin(PadButtons heldNow) => _previous = heldNow;
+    public void Begin(PadButtons heldNow)
+    {
+        _previous = heldNow;
+        _text.Begin(heldNow);
+    }
 
     private (float X, float Y) Shape(float x, float y)
     {

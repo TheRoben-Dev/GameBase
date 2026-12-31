@@ -68,6 +68,15 @@ public sealed class SessionEngine : IDisposable
     private readonly TimeSpan _surfaceAfter;
     private bool _pointerAuto, _pointerManual;
     private WindowHandle _pointerManualFor, _pointerDeclinedFor;
+    /// <summary>The window the user asked to write into, while the on-screen keyboard is up for it.</summary>
+    private WindowHandle _typeFor;
+    private bool _typeFromGame;
+    /// <summary>Text on its way to a window: sent once that window is in front, dropped when it does not get there.</summary>
+    private (WindowHandle Window, string Text, DateTimeOffset NotBefore, DateTimeOffset Until)? _typing;
+    private static readonly TimeSpan TypeSettle = TimeSpan.FromMilliseconds(150), TypeWait = TimeSpan.FromSeconds(2);
+
+    /// <summary>What the window is called that the user is writing for. Null when nobody is.</summary>
+    public string? TypeTitle { get; private set; }
 
     private WindowHandle _uiWindow;
     private SessionState _state = SessionState.Desktop;
@@ -228,6 +237,7 @@ public sealed class SessionEngine : IDisposable
         _attention.Clear();
         _notices.Clear();
         (_pointerAuto, _pointerManual, _pointerDeclinedFor) = (false, false, default);
+        (_typeFor, _typeFromGame, _typing, TypeTitle) = (default, false, null, null);
         try { _os.Input.PointerMode = false; }
         catch (Exception e) { _log.Error("input.pointer-failed", ("error", e)); }
         try { _os.Foreground.Stop(); }
@@ -400,6 +410,7 @@ public sealed class SessionEngine : IDisposable
         Guarded("launch", UpdateLaunch);
         Guarded("focus", CheckFocus);
         Guarded("safety", CheckSafety);
+        Guarded("typing", CheckTyping);
         Guarded("frames", WatchFrames);
         Publish();
     }
@@ -746,6 +757,11 @@ public sealed class SessionEngine : IDisposable
             ExitNow("exit-signal");
             return;
         }
+        if (signal == InputSignal.Type)
+        {
+            AskForText();
+            return;
+        }
         if (signal == InputSignal.Pointer)
         {
             // The user's switch turns off whatever is on, and otherwise turns the mode on for the window in front.
@@ -762,6 +778,63 @@ public sealed class SessionEngine : IDisposable
         else if (_state == SessionState.Overlay && GameWindow() is { } game && Move(SessionTrigger.ReturnToGame)) Take(game.Handle, "menu");
         Signal?.Invoke(signal);
     });
+
+    /// <summary>
+    /// A launcher that asks for a name or a password has no keyboard a controller could use. While the controller is
+    /// its mouse, one button brings our own keyboard to the front; what is written there is then typed into that
+    /// window. Never into a game, and never into our own windows.
+    /// </summary>
+    private void AskForText()
+    {
+        var front = _os.Foreground.Foreground;
+        if (!_os.Input.PointerMode || _os.Foreground.Describe(front) is not { } window || _ownPids.Contains(window.Pid)) return;
+        if (_launch?.Window?.Handle == front || _classifier.Classify(window, new(_launch?.Game.Id, _launch?.Pids ?? [], _ownPids)).Class == WindowClass.Game) return;
+        _typeFromGame = _state == SessionState.InGame;
+        if (_typeFromGame && !Move(SessionTrigger.OpenUi)) return;
+        _notices.Remove("text-not-typed");
+        (_typeFor, _typing, TypeTitle) = (front, null, window.Title.Length > 0 ? window.Title : window.ProcessName);
+        _log.Info("input.text-asked", ("window", front), ("process", window.ProcessName));
+        Take(_uiWindow, "type");
+        Signal?.Invoke(InputSignal.Type);
+    }
+
+    /// <summary>What the user wrote for the window they asked about, or null when they gave up. The window comes back to the front either way.</summary>
+    public void TypeText(string? text) => Post(() =>
+    {
+        var (target, fromGame) = (_typeFor, _typeFromGame);
+        (_typeFor, _typeFromGame, TypeTitle) = (default, false, null);
+        if (target.IsNone || _state is SessionState.Desktop or SessionState.Exiting) return;
+        if (fromGame && _state == SessionState.Overlay) Move(SessionTrigger.ReturnToGame);
+        if (_os.Foreground.Describe(target) is null)
+        {
+            // It closed while the user wrote.
+            if (text is not null) _notices.Add("text-not-typed");
+            Take(FocusTarget(), "type-gone");
+            return;
+        }
+        _policy.Allow(target);
+        Take(target, "type");
+        if (TypedText.IsValid(text)) _typing = (target, text!, Now + TypeSettle, Now + TypeWait);
+    });
+
+    private void CheckTyping()
+    {
+        if (_typing is not { } typing) return;
+        if (Now >= typing.NotBefore && _os.Foreground.Foreground == typing.Window)
+        {
+            _typing = null;
+            // Only how much was written is ever logged: it may be a password.
+            var taken = _os.Input.Type(typing.Text);
+            _log.Write(taken ? LogLevel.Info : LogLevel.Warn, "input.text-typed", ("characters", typing.Text.Length), ("taken", taken));
+            if (!taken) _notices.Add("text-not-typed");
+        }
+        else if (Now >= typing.Until)
+        {
+            _typing = null;
+            _log.Warn("input.text-dropped", ("characters", typing.Text.Length));
+            _notices.Add("text-not-typed");
+        }
+    }
 
     private WindowHandle FocusTarget() =>
         _state == SessionState.InGame && _launch?.Window is { } window && _os.Foreground.Describe(window.Handle) is not null

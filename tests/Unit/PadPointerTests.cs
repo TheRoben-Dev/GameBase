@@ -118,6 +118,35 @@ public class PadPointerTests
     }
 
     [Fact]
+    public void The_bumpers_are_backspace_and_tab_and_only_backspace_repeats()
+    {
+        var pointer = new PadPointer();
+        var keys = new List<int>();
+        for (var i = 0; i < 120; i++) keys.AddRange(pointer.Update(Buttons(PadButtons.LeftShoulder), Frame).Keys);
+        Assert.All(keys, k => Assert.Equal(0x08, k));
+        Assert.InRange(keys.Count, 7, 9);
+        pointer.Update(Buttons(PadButtons.None), Frame);
+        keys.Clear();
+        for (var i = 0; i < 120; i++) keys.AddRange(pointer.Update(Buttons(PadButtons.RightShoulder), Frame).Keys);
+        Assert.Equal([0x09], keys);
+    }
+
+    [Fact]
+    public void Pressing_the_right_stick_alone_asks_for_the_keyboard_once_and_sends_nothing_to_windows()
+    {
+        var pointer = new PadPointer();
+        var down = pointer.Update(Buttons(PadButtons.RightThumb), Frame);
+        Assert.True(down is { IsNothing: true, AskText: false });
+        var up = pointer.Update(Buttons(PadButtons.None), Frame);
+        Assert.True(up is { IsNothing: true, AskText: true });
+        Assert.False(pointer.Update(Buttons(PadButtons.None), Frame).AskText);
+        // Held when the mode began, as after the combination that switched it on: that press is not a question.
+        pointer.Begin(PadButtons.RightThumb | PadButtons.Back);
+        Assert.False(pointer.Update(Buttons(PadButtons.RightThumb), Frame).AskText);
+        Assert.False(pointer.Update(Buttons(PadButtons.None), Frame).AskText);
+    }
+
+    [Fact]
     public void The_right_stick_scrolls_and_up_scrolls_up()
     {
         var pointer = new PadPointer();

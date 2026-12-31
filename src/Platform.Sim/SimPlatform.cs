@@ -187,5 +187,11 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     void IInputGuard.Report(PadState state) => world.ReportPad(state);
     void IInputGuard.Stop() => (world.InputGuard, world.PointerMode) = (null, false);
     public bool PointerMode { get => world.PointerMode; set => world.PointerMode = value; }
+    public bool Type(string text)
+    {
+        if (world.TypingRefused) return false;
+        world.Typed.Add((world.Foreground, text));
+        return true;
+    }
     public IReadOnlyList<string> Active => world.InputGuard is { } o ? o.BlockSystemKeys ? ["hotkey", "key-block", "controller"] : ["hotkey", "controller"] : [];
 }

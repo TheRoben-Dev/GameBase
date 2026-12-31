@@ -18,6 +18,8 @@ public interface IFrameMeter
     FrameStats? Read();
     /// <summary>Why nothing can be measured (no-tool, no-access, failed), or null while all is well.</summary>
     string? Problem { get; }
+    /// <summary>What the measuring has seen so far, in words, for someone who wants to know why there is no reading. Null when there is nothing to say.</summary>
+    string? Detail => null;
 }
 
 /// <summary>The frame times of the last seconds, and what they say.</summary>

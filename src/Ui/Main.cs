@@ -38,6 +38,7 @@ public partial class Main : Control
     private Hud _hud = null!;
     private QuickMenu _menu = null!;
     private Pages _pages = null!;
+    private Keyboard _ask = null!;
     private Context _context = null!;
     private string _typed = "";
     private int _erase;
@@ -87,6 +88,7 @@ public partial class Main : Control
     public SystemData? SystemNow => _system;
     public string SettingsFile => _settingsFile;
     public string Toasted => _hud.ToastText;
+    public SessionChanged? Session => _session;
     public Context Context => _context;
     public bool AskingUpdates => _askUpdates;
 
@@ -151,6 +153,8 @@ public partial class Main : Control
         AddChild(_splash = new(_art) { ZIndex = 2 });
         AddChild(_hud = new() { ZIndex = 3 });
         AddChild(_menu = new() { ZIndex = 4 });
+        // The keyboard for another program's window covers whatever is up: the splash, the menu, a page.
+        AddChild(_ask = new(_context) { ZIndex = 5 });
         AddChild(_sounds = new() { Volume = _settings.UiVolume });
         _hud.SetWordmark(_product);
 
@@ -274,12 +278,32 @@ public partial class Main : Control
     private void OnMessage(HostMessage message)
     {
         if (message is SessionChanged session) OnSession(session);
+        else if (message is InputSignaled { Signal: "type" } type) AskText(type.Detail);
+        // The menu button while that keyboard is up gives the writing up; the window it was for comes back.
+        else if (message is InputSignaled { Signal: "menu" } && _ask.Showing) _ask.GiveUp();
         else if (message is UpdatesChanged updates) OnUpdates(updates);
         else if (message is LibraryData library) ApplyLibrary(library);
     }
 
+    /// <summary>
+    /// The Host put this window in front because the user asked, on a launcher or a dialog, for a keyboard. What is
+    /// written goes back to the Host, which types it into that window. It is not kept here.
+    /// </summary>
+    private void AskText(string? window)
+    {
+        if (_ask.Showing) return;
+        Play(UiSound.MenuOpen);
+        var name = string.IsNullOrWhiteSpace(window) ? "the window in front" : window.Length > 40 ? window[..40].TrimEnd() + "…" : window;
+        _ask.Begin($"Write for {name}", "", text => _link.Send(new TypeText(text)), maxLength: 256, canHide: true);
+    }
+
+    public bool AskingText => _ask.Showing;
+    public Keyboard AskKeys => _ask;
+
     private void OnSession(SessionChanged session)
     {
+        // A session that ends takes the question with it; there is no window left to write for.
+        if (session.State is "desktop" or "exiting" && _ask.Showing) _ask.Show(false);
         var before = _session;
         _session = session;
         _menuDirty = true;
@@ -322,6 +346,8 @@ public partial class Main : Control
         if (before?.Notices.Contains("launcher-window") != true && session.Notices.Contains("launcher-window")) Play(UiSound.MenuOpen);
         if (before?.Notices.Contains("display-not-set") != true && session.Notices.Contains("display-not-set"))
             _context.Toast("The display could not be set the way this game asks. It stays as it is.");
+        if (before?.Notices.Contains("text-not-typed") != true && session.Notices.Contains("text-not-typed"))
+            _context.Toast("The text could not be written into that window. Windows keeps a program's input away from windows that run as administrator.", 7);
     }
 
     private string TitleOf(string gameId) => _library.TryGetValue(gameId, out var game) ? game.Title : _context.Game(gameId)?.Title ?? "";
@@ -355,7 +381,7 @@ public partial class Main : Control
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (!_pages.Typing || e is not InputEventKey { Pressed: true } key) return;
+        if (!(_pages.Typing || _ask.Showing) || e is not InputEventKey { Pressed: true } key) return;
         if (key.Keycode == Key.Backspace) _erase++;
         else if (key.Keycode == Key.V && (key.CtrlPressed || key.MetaPressed)) _typed += DisplayServer.ClipboardGet();
         else if (key.Unicode >= 32 && key.Unicode != 127 && !key.CtrlPressed && !key.MetaPressed) _typed += char.ConvertFromUtf32((int)key.Unicode);
@@ -478,6 +504,10 @@ public partial class Main : Control
         _shelf.Step(dt, view, reduced);
         Mark("shelf");
         _pages.Step(dt, view, reduced, shown: !covered || !_splash.Settled);
+        _ask.StepShown(dt, reduced);
+        if (_ask.Visible) _ask.Step(dt, view, reduced);
+        // Its hints must stay readable above its shade.
+        _hud.ZIndex = _ask.Visible ? 6 : 3;
         Mark("pages");
         if (fromPage) _splash.Step(dt, view, _pages.Game.CoverCenter, _pages.Game.CoverSize, reduced);
         else _splash.Step(dt, view, _shelf.FocusCenter, _shelf.FocusSize, reduced);
@@ -570,6 +600,15 @@ public partial class Main : Control
                 _hud.SetSplashHints();
             }
         }
+        if (_ask.Showing)
+        {
+            // The keyboard for another window covers whatever is up. Only its own hints are said.
+            var keys = _ask.Hints(names);
+            _hud.SetFocus("", "");
+            _hud.SetSplash("", "");
+            _hud.SetHints(keys);
+            _hud.SetSplashHints(keys);
+        }
     }
 
     // ----- input -----
@@ -587,7 +626,7 @@ public partial class Main : Control
         // the Host uses the controller as a mouse on another window.
         var mine = (_script is not null || DisplayServer.WindowIsFocused()) && _session?.Notices.Contains("pointer") != true;
         // While text is being written, letters are letters: only controllers and a few keys that write nothing give commands.
-        var typing = _pages.Typing;
+        var typing = _pages.Typing || _ask.Showing;
         bool Down(StringName action) => mine && Controls.Down(typing ? Controls.PadOnly(action) : action);
         bool Key(Key key) => mine && typing && Godot.Input.IsKeyPressed(key);
         var horizontal = mine ? (Controls.Down(Controls.Right) ? 1 : 0) - (Controls.Down(Controls.Left) ? 1 : 0) : 0;
@@ -623,6 +662,13 @@ public partial class Main : Control
     /// <summary>One frame of input, already reduced to what was asked. The scripted run enters here as well.</summary>
     public void Act(float dt, Stage stage, in Pressed pressed)
     {
+        if (_ask.Showing)
+        {
+            // Whatever else is up waits: the launch goes on behind the keyboard.
+            _nav.Reset();
+            _ask.Act(pressed, dt);
+            return;
+        }
         var busy = _pendingLaunch is not null || _splash.Active;
         if (stage == Stage.Home && !busy && !_pages.AtHome)
         {

@@ -27,6 +27,7 @@
 | `openUi`, `returnToGame` | | `ack` |
 | `closeGame` | `force` | `ack` |
 | `resolveAttention` | `id`, `show` | `ack` |
+| `typeText` (the answer to the `type` signal) | `text`: one line of at most 256 characters, or null for "gave up" | `ack` |
 | `exportDiagnostics` | `preview` | `diagnostics` |
 | `startDemo` (feature `demo`) | | `ack` |
 | `getUpdates` (feature `updates`) | | `updates` |
@@ -51,7 +52,7 @@
 | `setPowerPlan` (where `system` carries `plans`) | `id` from `plans` | `system` |
 | `setProcessorLimit` (where `system` carries `processorLimit`) | `percent`: 100, 90, 80, 70, 60 or 50 | `system` |
 | `powerOff` (feature `system`) | `action`: `sleep`, `restart`, `shutDown` | `ack` |
-| `simControl` (simulator only) | `scenario` or null, or `signal`: `menu`, `exit`, `pointer` | `ack` |
+| `simControl` (simulator only) | `scenario` or null, or `signal`: `menu`, `exit`, `pointer`, `type` | `ack` |
 
 `ack` means the request was accepted. Its effect arrives as a `session` event, which always carries the complete state: `state`, `gameId`, `phase`, `launchTimedOut`, `online`, `attention`, `error`, `guarded`, `notices`.
 
@@ -85,7 +86,7 @@
 
 **Frame reports:** with `reportFrames` the UI tells the Host how smoothly it ran since its last report: after its first frames, each time a game takes the screen, and when the user leaves. The Host only writes the numbers into its log (`ui.frames`), where a diagnostics export finds them.
 
-**Reserved input:** the Host handles the exit shortcut, the controller combination and the Windows key itself (see [FOCUS.md](FOCUS.md)). After the session state has reacted, the Host sends an `input` event with `signal` `menu`, `exit` or `pointer`, so the UI can play the matching motion. The UI never has to act on it for the session to be correct. While the UI is not in front it must ignore controller input, because XInput also reaches background programs.
+**Reserved input:** the Host handles the exit shortcut, the controller combination and the Windows key itself (see [FOCUS.md](FOCUS.md)). After the session state has reacted, the Host sends an `input` event with `signal` `menu`, `exit` or `pointer`, so the UI can play the matching motion. The UI never has to act on those for the session to be correct. The fourth signal, `type`, is a question: the user pressed the keyboard button on a launcher or dialog, the Host has put the UI in front, and `detail` names the window. The UI shows its keyboard and answers with `typeText`: the text, or null when the user gave up. Either answer brings that window back; text is typed into it once it is in front, and thrown away if it is not there within two seconds (the session then carries the notice `text-not-typed`). `typeText` without a question before it does nothing. The text may be a password: the Host does not log it, and the UI keeps no copy. While the UI is not in front it must ignore controller input, because XInput also reaches background programs.
 
 **Diagnostics:** `exportDiagnostics` with `preview` true answers with the list of files an export would contain (`name`, `bytes`, `contains`) and writes nothing. With `preview` false the Host writes the zip file into the data folder's `exports` folder and answers with the same list and the file's `path`. The UI can't choose the path.
 

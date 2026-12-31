@@ -49,7 +49,7 @@ public class FrameMeterTests
             var name = Path.GetFileNameWithoutExtension(tool!);
             var started = Support.WaitUntil(() => Process.GetProcessesByName(name).Length > 0, 15);
             var seen = Support.WaitFor(() => meter.Read(), 12);
-            Support.Report($"PresentMon as a program: started: {started}; frames of a plain window seen: {(seen is null ? "no" : $"{seen.Fps:0} fps")}; problem: {meter.Problem ?? "none"}");
+            Support.Report($"PresentMon as a program: started: {started}; frames of a plain window seen: {(seen is null ? "no" : $"{seen.Fps:0} fps")}; problem: {meter.Problem ?? "none"}; {meter.Detail}");
             Assert.True(started, "PresentMon did not start");
             meter.Watch(null);
             Assert.True(Support.WaitUntil(() => Process.GetProcessesByName(name).Length == 0, 20), "PresentMon was still running after the meter let go");

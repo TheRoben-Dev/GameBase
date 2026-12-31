@@ -19,7 +19,7 @@ public partial class Keyboard : Screen
     private readonly List<(Panel Cap, Label Face)> _keys = [];
     private Action<string?>? _done;
     private Spring _barX, _barY, _barWidth;
-    private bool _secret, _placed;
+    private bool _secret, _placed, _canHide;
     private double _time;
 
     public Keyboard(Context context) : base(context)
@@ -58,11 +58,13 @@ public partial class Keyboard : Screen
     }
 
     public string Written => _model.Text;
+    public string Title => _title.Text;
 
     /// <param name="done">Gets what was written, or null when the user gave up.</param>
-    public void Begin(string title, string start, Action<string?> done, bool secret = false, int maxLength = 64)
+    /// <param name="canHide">The user may hide and show what is written, with the buttons that change sections elsewhere. For text that may be a password.</param>
+    public void Begin(string title, string start, Action<string?> done, bool secret = false, int maxLength = 64, bool canHide = false)
     {
-        (_title.Text, _done, _secret, _placed) = (title, done, secret, false);
+        (_title.Text, _done, _secret, _placed, _canHide) = (title, done, secret, false, canHide);
         _model.Begin(start, maxLength);
         Show(true);
     }
@@ -84,6 +86,11 @@ public partial class Keyboard : Screen
         var down = _down.Update(pressed.Vertical, dt);
         for (var i = 0; i < across; i++) if (_model.Move(Math.Sign(pressed.Horizontal), 0)) Context.Tick(); else { Context.Bump(); break; }
         for (var i = 0; i < down; i++) if (_model.Move(0, Math.Sign(pressed.Vertical))) Context.Tick(); else { Context.Bump(); break; }
+        if (_canHide && pressed.Section != 0)
+        {
+            _secret = !_secret;
+            Context.Play(UiSound.Move);
+        }
         if (pressed.Cancel)
         {
             Context.Play(UiSound.Back);
@@ -107,6 +114,15 @@ public partial class Keyboard : Screen
         return true;
     }
 
+    /// <summary>Gives the writing up, as the back button does, without a sound.</summary>
+    public void GiveUp()
+    {
+        if (Showing) End(null);
+    }
+
+    /// <summary>Whether what is written is shown as dots now.</summary>
+    public bool TextHidden => _secret;
+
     private void Finish()
     {
         Context.Play(UiSound.MenuClose);
@@ -114,7 +130,8 @@ public partial class Keyboard : Screen
     }
 
     public override (string Button, string Does)[] Hints(Controls.Names names) =>
-        [(names.Pad ? "A" : "Keys", names.Pad ? "Type" : "Write"), (names.Pad ? "X" : "Backspace", "Erase"), .. names.Pad ? new[] { ("Y", "Space") } : [], (names.Pad ? "Start" : "Enter", "Done"), (names.B, "Cancel")];
+        [(names.Pad ? "A" : "Keys", names.Pad ? "Type" : "Write"), (names.Pad ? "X" : "Backspace", "Erase"), .. names.Pad ? new[] { ("Y", "Space") } : [], (names.Pad ? "Start" : "Enter", "Done"),
+            .. _canHide && names.Pad ? new[] { (names.Previous, _secret ? "Show the text" : "Hide the text") } : [], (names.B, "Cancel")];
 
     public override void Step(float dt, Vector2 view, bool reducedMotion)
     {

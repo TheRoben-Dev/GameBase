@@ -138,6 +138,7 @@ if (Option("--frames") is { } measured)
         if (meter.Read() is { } rate) { readings++; Console.WriteLine($"frames: {rate.Fps:0.0} fps, lows {rate.LowFps:0.0}"); }
         else Console.WriteLine($"frames: none seen{(meter.Problem is { } problem ? $" ({problem})" : "")}");
     }
+    if (readings == 0 && meter.Detail is { } detail) Console.WriteLine($"frames: {detail}");
     meter.Watch(null);
     (meter as IDisposable)?.Dispose();
     Console.WriteLine(readings > 0 ? $"frames: measured in {readings} of {seconds} seconds" : meter.Problem == "no-access"

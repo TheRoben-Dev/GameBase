@@ -113,6 +113,36 @@ public sealed class LauncherTests : IDisposable
         Assert.NotNull(StartedGame());
     }
 
+    /// <summary>
+    /// What the user writes on the on-screen keyboard reaches another program's text box as it was written,
+    /// whatever the keyboard layout: letters, signs that need Shift or AltGr, and letters no key carries.
+    /// </summary>
+    [Fact]
+    public void Typed_text_arrives_in_a_launchers_text_box_as_it_was_written()
+    {
+        Support.RequireInteractiveDesktop(_windows);
+        var file = Path.Combine(Path.GetTempPath(), $"gm-typed-{Guid.NewGuid():N}.txt");
+        const string text = "Player.One@example.com Pa$$w0rd! {~|\\} äöü ñ €";
+        try
+        {
+            var launcher = WindowOf(Start("FakeLauncher", "--ask-name", file, Support.DummyApp("FakeGame"), "--lifetime", "20000"));
+            Assert.SkipUnless(_windows.TakeFocus(launcher.Handle, _methods).Success, "Windows did not let the launcher come to the front");
+            Thread.Sleep(300);
+            var taken = _input.Type(text);
+            Thread.Sleep(300);
+            _input.Send(new(0, 0, 0, MouseButtons.None, MouseButtons.None, [Enter]));
+            var arrived = Support.WaitFor(() => File.Exists(file) ? File.ReadAllText(file) : null, 10);
+            Support.Report($"Typing into another program's text box: Windows took all {text.Length} characters: {taken}; arrived {(arrived == text ? "exactly as written" : $"as '{arrived}'")}");
+            Assert.True(taken);
+            Assert.Equal(text, arrived);
+            Assert.NotNull(StartedGame());
+        }
+        finally
+        {
+            File.Delete(file);
+        }
+    }
+
     [Fact]
     public void Pointer_mode_without_a_controller_runs_and_moves_nothing()
     {

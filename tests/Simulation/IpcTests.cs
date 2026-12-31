@@ -647,6 +647,37 @@ public sealed class IpcTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Text_for_a_launcher_goes_from_the_keyboard_button_to_that_window_and_only_one_clean_line_is_taken()
+    {
+        var asked = new TaskCompletionSource<string?>();
+        var inGame = new TaskCompletionSource();
+        await using var client = await Connect(m =>
+        {
+            if (m is InputSignaled { Signal: "type" } signal) asked.TrySetResult(signal.Detail);
+            if (m is SessionChanged { State: "inGame" }) inGame.TrySetResult();
+        });
+        var library = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
+        await client.SendAsync(new EnterSession(), Ct);
+        await client.SendAsync(new SimControl(SimScenarios.LauncherSignIn), Ct);
+        await client.SendAsync(new LaunchGame(library.Games.First(g => g.Store == "sim").Id), Ct);
+        for (var i = 0; i < 600 && !_world!.PointerMode; i++) await Task.Delay(25, Ct);
+        Assert.True(_world!.PointerMode);
+
+        foreach (var bad in new[] { "", "two\nlines", "tab\there", new string('x', 257) })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new TypeText(bad), Ct))).Message);
+        // Text nobody asked for is taken and goes nowhere.
+        Assert.IsType<Ack>(await client.SendAsync(new TypeText("unasked"), Ct));
+
+        await client.SendAsync(new SimControl(null, "type"), Ct);
+        Assert.Equal("Sign in", await asked.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new TypeText("Pa$$w0rd ñ€"), Ct));
+        // The simulated launcher starts the game once it was written into.
+        await inGame.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
+        Assert.Equal("Pa$$w0rd ñ€", Assert.Single(_world.Typed).Text);
+        await client.SendAsync(new ExitSession(), Ct);
+    }
+
+    [Fact]
     public async Task Invalid_requests_are_refused_and_the_connection_survives()
     {
         await using var client = await Connect();

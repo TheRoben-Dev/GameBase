@@ -187,6 +187,10 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             case ReturnToGame: engine.ReturnToGame(); return new Ack();
             case CloseGame close: engine.CloseGame(close.Force); return new Ack();
             case ResolveAttention resolve: engine.ResolveAttention(resolve.Id, resolve.Show); return new Ack();
+            case TypeText typed:
+                if (typed.Text is not null && !Core.Input.TypedText.IsValid(typed.Text)) return new Failure("invalid", "One line of at most 256 characters");
+                engine.TypeText(typed.Text);
+                return new Ack();
             case ExportDiagnostics export:
                 if (diagnostics is null) return new Failure("unsupported", "No diagnostics export in this host");
                 try
@@ -375,12 +379,13 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             case SimControl sim:
                 if (library.Stores.OfType<SimStore>().FirstOrDefault() is not { } store) return new Failure("unsupported", "Not a simulator host");
                 if (sim.Scenario is not null && !SimScenarios.All.Contains(sim.Scenario)) return new Failure("invalid", "Unknown scenario");
-                if (sim.Signal is not (null or "menu" or "exit" or "pointer")) return new Failure("invalid", "Unknown signal");
+                if (sim.Signal is not (null or "menu" or "exit" or "pointer" or "type")) return new Failure("invalid", "Unknown signal");
                 if (sim.Signal is null) store.ForcedScenario = sim.Scenario;
                 else simulateSignal?.Invoke(sim.Signal switch
                 {
                     "menu" => Core.Input.InputSignal.Menu,
                     "pointer" => Core.Input.InputSignal.Pointer,
+                    "type" => Core.Input.InputSignal.Type,
                     _ => Core.Input.InputSignal.Exit,
                 });
                 return new Ack();
@@ -585,7 +590,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
 
     private static UpdatesChanged ToMessage(Core.Updates.UpdateStatus s) => new(Camel(s.Choice), s.Current, s.Available, s.Ready, s.Problem);
 
-    private void BroadcastSignal(Core.Input.InputSignal signal) => Send(new InputSignaled(Camel(signal)));
+    private void BroadcastSignal(Core.Input.InputSignal signal) =>
+        Send(new InputSignaled(Camel(signal), signal == Core.Input.InputSignal.Type ? engine.TypeTitle : null));
 
     private void Broadcast(SessionView view) => Send(ToMessage(view));
 

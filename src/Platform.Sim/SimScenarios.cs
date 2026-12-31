@@ -8,10 +8,10 @@ public static class SimScenarios
 {
     public const string Normal = "normal", Slow = "slow", Handoff = "handoff", Restart = "restart",
         FocusSteal = "focus-steal", RequiredDialog = "required-dialog", Crash = "crash", NetworkLoss = "network-loss",
-        Detached = "detached", LauncherClick = "launcher-click";
+        Detached = "detached", LauncherClick = "launcher-click", LauncherSignIn = "launcher-sign-in";
 
     public static IReadOnlyList<string> All { get; } =
-        [Normal, Slow, Handoff, Restart, FocusSteal, RequiredDialog, Crash, NetworkLoss, Detached, LauncherClick];
+        [Normal, Slow, Handoff, Restart, FocusSteal, RequiredDialog, Crash, NetworkLoss, Detached, LauncherClick, LauncherSignIn];
 
     public static LaunchSession Start(SimWorld world, Game game, string scenario)
     {
@@ -100,6 +100,20 @@ public static class SimScenarios
                     var window = world.OpenWindow(launcher.Pid, "Launcher", "LauncherWindow", activate: false, width: 1280, height: 720);
                     // "The user" presses Play two seconds after the window reached the front.
                     world.When(() => world.Foreground == window.Handle, () => world.After(2000, () =>
+                    {
+                        world.CloseWindow(window.Handle);
+                        var p = Run();
+                        world.After(1200, () => Window(p));
+                    }));
+                });
+                break;
+            case LauncherSignIn:
+                // A launcher that wants a name before it starts the game, and waits for it as long as it takes.
+                world.After(600, () =>
+                {
+                    var launcher = world.StartProcess("eadesktop", @"C:\Program Files\Electronic Arts\EA Desktop\EADesktop.exe");
+                    var window = world.OpenWindow(launcher.Pid, "Sign in", "LauncherWindow", activate: false, width: 1280, height: 720);
+                    world.When(() => world.Typed.Any(t => t.Window == window.Handle), () => world.After(1000, () =>
                     {
                         world.CloseWindow(window.Handle);
                         var p = Run();

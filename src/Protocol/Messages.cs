@@ -57,6 +57,7 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(SetRadio), "setRadio")]
 [JsonDerivedType(typeof(SetPowerPlan), "setPowerPlan")]
 [JsonDerivedType(typeof(SetProcessorLimit), "setProcessorLimit")]
+[JsonDerivedType(typeof(TypeText), "typeText")]
 [JsonDerivedType(typeof(PowerOff), "powerOff")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
@@ -77,6 +78,12 @@ public sealed record OpenUi : Request;
 public sealed record ReturnToGame : Request;
 public sealed record CloseGame(bool Force) : Request;
 public sealed record ResolveAttention(string Id, bool Show) : Request;
+/// <summary>
+/// The answer to the signal "type": what the user wrote on the UI's keyboard for the window that was in front. The
+/// Host brings that window back and types the text into it. It may be a password; the Host never logs it.
+/// </summary>
+/// <param name="Text">One line, at most 256 characters, no control characters. Null when the user gave up: the window still comes back.</param>
+public sealed record TypeText(string? Text) : Request;
 /// <summary>Lists what a diagnostics export contains (preview), or writes the zip file into the data folder.</summary>
 public sealed record ExportDiagnostics(bool Preview) : Request;
 /// <summary>Ends the session and opens the demo: the simulator with its fake library. Only where welcome lists the feature "demo".</summary>
@@ -161,7 +168,7 @@ public sealed record SetProcessorLimit(int Percent) : Request;
 /// <summary>Puts the PC to sleep, or ends the session, puts the desktop back and then restarts or shuts down.</summary>
 /// <param name="Action">sleep, restart or shutDown.</param>
 public sealed record PowerOff(string Action) : Request;
-/// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu or exit.</summary>
+/// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu, exit, pointer or type.</summary>
 public sealed record SimControl(string? Scenario, string? Signal = null) : Request;
 
 /// <summary>Sent by the host, either as a reply (Seq set) or on its own (Seq zero).</summary>
@@ -257,8 +264,9 @@ public sealed record PowerPlanDto(string Id, string Name);
 public sealed record SessionChanged(string State, string? GameId, string? Phase, bool LaunchTimedOut, bool Online,
     IReadOnlyList<AttentionDto> Attention, string? Error, bool Guarded, IReadOnlyList<string> Notices) : HostMessage;
 /// <summary>The user gave one of the Host's reserved inputs. Sent after the session state reacted to it.</summary>
-/// <param name="Signal">menu or exit.</param>
-public sealed record InputSignaled(string Signal) : HostMessage;
+/// <param name="Signal">menu, exit, pointer or type.</param>
+/// <param name="Detail">With type: what the window is called that the text is for.</param>
+public sealed record InputSignaled(string Signal, string? Detail = null) : HostMessage;
 /// <param name="Path">The written zip file. Null for a preview.</param>
 public sealed record DiagnosticsData(string? Path, IReadOnlyList<DiagnosticsEntryDto> Entries) : HostMessage;
 /// <param name="Bytes">Size after names and secrets were removed.</param>

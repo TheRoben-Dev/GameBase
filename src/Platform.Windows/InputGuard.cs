@@ -267,7 +267,9 @@ public sealed class InputGuard : IInputGuard, IDisposable
                 // What is held while the mode begins, such as the buttons that switched it on, must not click.
                 if (fresh) pointer.Begin(pad.Buttons);
                 fresh = false;
-                Send(pointer.Update(pad, dt));
+                var actions = pointer.Update(pad, dt);
+                Send(actions);
+                if (actions.AskText) Signaled?.Invoke(InputSignal.Type);
             }
         }
         catch (Exception e) when (e is DllNotFoundException or EntryPointNotFoundException) { }
@@ -304,6 +306,30 @@ public sealed class InputGuard : IInputGuard, IDisposable
         return all;
 
         static float Axis(short value) => Math.Max(value / 32767f, -1);
+    }
+
+    /// <summary>
+    /// SendInput with KEYEVENTF_UNICODE: each UTF-16 unit goes out as a key press and release that carries the
+    /// character itself, so the keyboard layout plays no part. Windows hands them to whatever has the keyboard. A
+    /// window that runs with higher rights does not get them, and Windows does not say so.
+    /// </summary>
+    public bool Type(string text)
+    {
+        if (text.Length == 0) return true;
+        var all = true;
+        // In pieces, so that one call never holds more than a line's worth of events.
+        foreach (var piece in text.Chunk(32))
+        {
+            var inputs = new INPUT[piece.Length * 2];
+            for (var i = 0; i < piece.Length; i++)
+            {
+                inputs[i * 2].type = inputs[i * 2 + 1].type = INPUT_TYPE.INPUT_KEYBOARD;
+                inputs[i * 2].Anonymous.ki = new() { wScan = piece[i], dwFlags = KEYBD_EVENT_FLAGS.KEYEVENTF_UNICODE };
+                inputs[i * 2 + 1].Anonymous.ki = new() { wScan = piece[i], dwFlags = KEYBD_EVENT_FLAGS.KEYEVENTF_UNICODE | KEYBD_EVENT_FLAGS.KEYEVENTF_KEYUP };
+            }
+            all &= PInvoke.SendInput(inputs, Marshal.SizeOf<INPUT>()) == inputs.Length;
+        }
+        return all;
     }
 
     /// <summary>Turns pointer actions into system input. Public so that a test can check the real output path without a controller.</summary>

@@ -31,7 +31,6 @@ The **session engine** in `src/Core` owns all decisions and runs on one thread. 
 
 ## Carried forward
 
-- Milestone 8: typing into a launcher that asks for text, with a controller. The UI's own keyboard exists; what is missing is handing its text to another program's window.
 - Later: more settings for a single game. There are two kinds so far: keep the Windows shell running, and the display while it runs (resolution, refresh rate, HDR).
 - Later: friends' pictures. The Host knows their addresses; fetching and caching them is not built.
 - Milestone 8: emulators and game folders are set up in a file ([OWN-GAMES.md](OWN-GAMES.md)); programs from the Start menu are added on screen. An on-screen editor for emulators and for programs outside the Start menu is not built.

@@ -43,7 +43,8 @@ public sealed class Script
             case "screens": Screens(); break;
             case "setup": Setup(); break;
             case "stores": Stores(); break;
-            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens, setup."); break;
+            case "typing": Typing(); break;
+            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens, setup, stores, typing."); break;
         }
     }
 
@@ -783,6 +784,57 @@ public sealed class Script
         When(() => _main.Stage == Stage.InGame, () => { });
         Pause(1.0);
         Shot("03-in-game");
+        Do(() => _menu = true);
+        When(() => _main.Stage == Stage.QuickMenu, () => { });
+        Do(() => _vertical = 1);
+        Pause(0.05);
+        Do(() => _vertical = 0);
+        Pause(0.3);
+        Do(() => _accept = true);
+        When(() => _main.Stage == Stage.Home, () => { });
+        Pause(1.2);
+        Do(() => _cancel = true);
+        Pause(0.3);
+        Do(() => _accept = true);
+    }
+
+    /// <summary>
+    /// A launcher asks for a name before the game starts. The controller's keyboard button brings our keyboard up
+    /// over the launch, two letters are written, the text is hidden and shown, and the launcher gets it and goes on.
+    /// </summary>
+    private void Typing()
+    {
+        var keys = _main.AskKeys;
+        bool Pointer() => _main.Session?.Notices.Contains("pointer") == true;
+        When(HomeReady, () => _main.Link.Send(new SimControl("launcher-sign-in")));
+        Pause(0.8);
+        Do(() => _accept = true);
+        Expect("the launcher's window comes forward and the controller becomes its mouse", () => _main.Stage == Stage.Launching && Pointer(), realSeconds: 30);
+        Shot("01-launcher-waits-for-a-name");
+        Do(() => _main.Link.Send(new SimControl(null, "type")));
+        Expect("the keyboard button brings our keyboard up, named after the window", () => _main.AskingText && keys.Title.Contains("Sign in") && !Pointer(), realSeconds: 10);
+        Pause(0.6);
+        Tap(() => _accept = true);
+        Tap(() => _direction = 1, 0.05);
+        Tap(() => _direction = 0, 0.25);
+        Tap(() => _accept = true);
+        Expect("two letters are written with the controller", () => keys.Written == "qw");
+        Shot("02-keyboard-over-the-launch");
+        Tap(() => _section = -1, 0.4);
+        Expect("the bumper hides what is written", () => keys.TextHidden);
+        Tap(() => _section = -1, 0.4);
+        Expect("and shows it again", () => !keys.TextHidden);
+        Tap(() => _menu = true, 0.5);
+        Expect("done closes the keyboard", () => !_main.AskingText, realSeconds: 10);
+        Expect("the launcher got its name and starts the game", () => _main.Stage == Stage.InGame, realSeconds: 30);
+        Expect("nothing was said about text that did not arrive", () => !_main.Toasted.Contains("could not be written"));
+        Pause(1.0);
+        Do(() =>
+        {
+            GD.Print("typing: every step did its job");
+            if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "typing-passed.txt"), "every step did its job\n");
+        });
+        // Out the way the launcher script goes: close the game from the menu, then leave.
         Do(() => _menu = true);
         When(() => _main.Stage == Stage.QuickMenu, () => { });
         Do(() => _vertical = 1);
