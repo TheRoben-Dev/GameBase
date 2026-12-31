@@ -591,14 +591,14 @@ Risk:        Medium
 Steps:       1. On the home screen press Start, or in a game hold Back+Start for 0.6 s. 2. On Volume press right and left. 3. Compare with the volume in the taskbar after leaving. 4. Mute the PC with the keyboard, open the menu again, press right. 5. Plug in a headset and repeat step 2.
 Expected:    2. It moves in steps of 5 and the sound changes with it. 3. The same value. 4. "Muted", then the mute is off. 5. It changes the headset's volume, the device that plays now
 Assumption:  The default playback device offers an endpoint volume (some HDMI and USB devices have a fixed volume and may refuse)
-If it fails: Without a row "Volume" the device could not be asked. Say which device plays the sound, and export diagnostics (`system.volume-failed`)
+If it fails: Without a tile "Sound" the device could not be asked. Say which device plays the sound, and export diagnostics (`system.volume-failed`)
 Code:        src/Platform.Windows/SmallServices.cs (AudioControl), src/Ui.Logic/QuickMenuModel.cs
 
 ### WV-055: Windows that wait behind a game can be brought forward from the quick menu
 Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL in the simulator; the guard and its list are VERIFIED-CI, the menu row is new)
 Risk:        Medium
 Steps:       1. In a full session, start a game. 2. Let another program open a window (for example a chat program's call window). 3. Open the quick menu.
-Expected:    3. The window is listed as "Show: <its title>". Choosing it brings it in front of the game
+Expected:    3. The bar starts on a tile "Waiting windows" with an amber dot; its panel lists the window by its title. Choosing it brings it in front of the game
 Assumption:  The window is one the guard sent behind the game and listed, not one it let through
 If it fails: Say which program, and export diagnostics with the focus timeline
 Code:        src/Ui.Logic/QuickMenuModel.cs, src/Core/Session/SessionEngine.cs (ResolveAttention)

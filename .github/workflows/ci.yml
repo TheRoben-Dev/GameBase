@@ -158,7 +158,7 @@ jobs:
           run pad pad
           grep -q "pad: all buttons did their job" pad.txt
           run updates updates --sim-update
-          test "$(ls ~/shots/tour | wc -l)" = 15
+          test "$(ls ~/shots/tour | wc -l)" = 16
           # Every screen of the full UI, each step checked by the script itself, and a first start with its setup.
           run screens screens
           grep -q "screens: every step did its job" screens.txt

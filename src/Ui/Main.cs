@@ -966,10 +966,22 @@ public partial class Main : Control
         var steps = _menuNav.Update(pressed.Vertical, dt);
         for (var i = 0; i < steps; i++)
         {
-            if (model.Move(pressed.Vertical)) { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); }
+            // On the bar, up opens the tile's panel; down has nowhere to go.
+            var opened = model.OnBar;
+            if (model.Move(pressed.Vertical)) { Play(opened ? UiSound.MenuOpen : UiSound.Move); Rumble(0.12f, 0, 0.02f); }
             else { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); break; }
+            if (opened) break;
         }
-        var turns = _volumeNav.Update(pressed.Horizontal, dt);
+        if (model.OnBar)
+        {
+            var along = _volumeNav.Update(pressed.Horizontal, dt);
+            for (var i = 0; i < along; i++)
+            {
+                if (model.MoveTile(pressed.Horizontal)) { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); }
+                else { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); break; }
+            }
+        }
+        var turns = model.OnBar ? 0 : _volumeNav.Update(pressed.Horizontal, dt);
         for (var i = 0; i < turns; i++)
         {
             var kind = model.Focused?.Kind;
@@ -1003,6 +1015,10 @@ public partial class Main : Control
         {
             case null: Play(UiSound.Move); break;
             case "back": CloseMenu(inGame); break;
+            case "hidden":
+                CloseMenu(inGame);
+                OpenHiddenGames();
+                break;
             case "close": Play(UiSound.Back); _link.Send(new CloseGame(false)); break;
             case "leave":
                 Play(UiSound.Back);
@@ -1036,6 +1052,14 @@ public partial class Main : Control
                 _link.Send(new ResolveAttention(show["show:".Length..], true));
                 break;
         }
+    }
+
+    /// <summary>
+    /// The quick menu's "Hidden games" tile was pressed and the menu has closed. The tile is only on the bar while
+    /// <see cref="MenuState"/> says there are hidden games to look at; the view behind it starts here.
+    /// </summary>
+    private static void OpenHiddenGames()
+    {
     }
 
     private void CloseMenu(bool inGame)
