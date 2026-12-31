@@ -74,6 +74,12 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | Every store reads a PC that has none of its programs without an error and reports that its program is missing (the runner has no store client and no game; with them it is WV-060 to WV-067) | VERIFIED-CI | `StoreTests.Every_store_looks_at_this_real_pc_without_an_error` |
 | The installed UI shows a game that several stores have as one entry, lets the copy be chosen, takes a wrong match apart and joins two entries by hand, lists the stores in the settings, and adds and removes a program (against the simulator's made-up stores) | VERIFIED-CI | `tools/test-installed.ps1` (script `stores`) |
 | The real Host, run as a program in safe mode, starts a program from the user's own list as a game, stays in the session while it runs and after it ends, and ends only when the session is left | VERIFIED-CI | `HostSessionTests.A_session_goes_on_while_a_game_starts_runs_and_ends` |
+| Strict mode: Windows makes a second desktop, shows it, and shows the user's again; a program started on it has its window there and none on the user's desktop, and closes when its window is asked to | VERIFIED-CI | `SafetyProcessTests.A_program_started_on_a_session_desktop_has_its_windows_there_and_nowhere_else` |
+| Strict mode: the real Host, with the flag on, runs its session on a desktop of its own with Explorer untouched, a dummy game runs there, and leaving shows the user's desktop again | VERIFIED-CI | `SafetyProcessTests.A_strict_session_is_shown_on_a_desktop_of_its_own_and_leaving_it_shows_the_users_again` |
+| Strict mode: with the Host of the session killed during a game, the Watchdog shows the user's desktop again and the copy at the door closes the game that was left on the session desktop | VERIFIED-CI | `SafetyProcessTests.Killing_the_host_of_a_strict_session_shows_the_users_desktop_again_and_closes_what_was_left_there` |
+| The self-test makes a second desktop, shows it and comes back (`--self-test --with-explorer`) | VERIFIED-CI | `SelfTest` ("Strict mode's own desktop") |
+| The main display is found, lists its modes (13 on the runner) and the one that is set is among them | VERIFIED-CI | `ServiceTests.The_main_display_lists_its_modes_and_the_one_that_is_set_is_among_them` |
+| Another listed mode is set temporarily and the one from before comes back (1024x768 to 1152x864 and back on the runner's virtual display) | VERIFIED-CI | `ServiceTests.Another_listed_mode_can_be_set_and_the_one_before_comes_back` |
 
 ## Desktop recovery
 
@@ -582,7 +588,7 @@ Code:        src/Core/Stores/ArtCache.cs
 ## Strict mode and optional features
 
 ### WV-080: A strict session runs on its own desktop and leaving it brings yours back
-Status:      UNVERIFIED-LIVE (the session engine's part is VERIFIED-LOCAL in the simulator)
+Status:      UNVERIFIED-LIVE (VERIFIED-CI with a dummy game on the Windows runner: the real Host ran its session on a desktop of its own and leaving showed the user's again. Never with Steam, a real game, an overlay or anti-cheat)
 Risk:        High
 Steps:       1. Read [RECOVERY.md](RECOVERY.md), "Limits", first. 2. Close Epic, GOG Galaxy and other launchers; leave Steam running, with a few windows open on the desktop. 3. In Settings, Safety and recovery, switch Safe mode off and "Strict mode (experimental)" on, leave, and start GameBase again. 4. Look at the top left: "strict mode". 5. Start a Steam game, play a minute, open the quick menu, go back, end the game. 6. Leave to the desktop.
 Expected:    3. Your desktop stays on screen for a few seconds, then GameBase appears without a flash. 5. The game starts and has focus; nothing from your desktop appears over it; GameBase is back when the game ends. 6. Your desktop is as it was, with the same windows open, the taskbar there, and Steam running again in the tray
@@ -591,7 +597,7 @@ If it fails: If the screen is empty and nothing reacts: Ctrl+Alt+Backspace, then
 Code:        src/Platform.Windows/SessionDesktop.cs, src/Platform.Windows/StrictSession.cs, src/Host/Program.cs
 
 ### WV-081: Your desktop comes back when the Host of a strict session dies or freezes
-Status:      UNVERIFIED-LIVE
+Status:      UNVERIFIED-LIVE (VERIFIED-CI for a killed Host with a dummy game: the Watchdog showed the user's desktop and the game left behind was closed. A frozen Host, and a real game, were never tried)
 Risk:        High
 Steps:       1. In a strict session, start a game. 2. From another PC or a script that was started before, end the newer of the two `GameBase.Host.exe` processes (`taskkill /f /pid`). 3. Repeat without a game.
 Expected:    Your desktop is on screen within a few seconds. With a game: after up to 15 seconds a message names the game as closed. Nothing of GameBase or the game is left in Task Manager. The next start is normal
@@ -618,7 +624,7 @@ If it fails: If you end up on your normal desktop with the session still running
 Code:        src/Core/Session/SessionEngine.cs (CheckSafety), src/Platform.Windows/SessionDesktop.cs (SessionDesktopShell.State)
 
 ### WV-084: A game's own resolution, refresh rate and HDR
-Status:      UNVERIFIED-LIVE (that the engine sets a wish at the start of a game and puts the display back at its end, at the end of the session and from the snapshot is VERIFIED-LOCAL in the simulator; no real game was ever started with one)
+Status:      UNVERIFIED-LIVE (that the engine sets a wish at the start of a game and puts the display back at its end, at the end of the session and from the snapshot is VERIFIED-LOCAL in the simulator; setting another listed mode and putting the old one back is VERIFIED-CI on the runner's virtual display; no real game was ever started with one, no real monitor changed its mode, and HDR was never switched)
 Risk:        Medium
 Steps:       1. In a full session, open an installed game's page, "Collections and settings", and set "Resolution while it runs" to a size other than the desktop's, and "Refresh rate while it runs" to another rate. 2. Start the game. 3. Quit the game. 4. Start it again and leave the session with Ctrl+Alt+Backspace while it runs. 5. On an HDR screen, set "HDR while it runs" to the opposite of what Windows has, and repeat 2 and 3.
 Expected:    2. The screen goes black once, briefly, and the game opens at the chosen size and rate. 3. One more black moment, and Home is back at the desktop's own size and rate. 4. The desktop is back at its own size and rate. 5. HDR is switched for the game and back afterwards. Windows' own display settings show the old values at the end in every case
@@ -634,6 +640,33 @@ Expected:    The same sizes, and for the size that is set the same rates, rounde
 Assumption:  EnumDisplaySettings lists only what both the adapter and the monitor support, as its documentation says
 If it fails: Nothing is harmed: a mode Windows refuses leaves the display as it is and the game starts. Note which entry was wrong
 Code:        src/Platform.Windows/DisplayController.cs (Modes)
+
+### WV-086: Brightness in the quick menu
+Status:      UNVERIFIED-LIVE (no test machine has a screen whose brightness a program can set)
+Risk:        Low
+Steps:       1. On a laptop or handheld: open the quick menu, go to Brightness, press left and right. 2. On a desktop PC with a monitor: look whether the row is there, and if so do the same. 3. Look at `quick.brightness` in the newest `host-*.jsonl` under `%LOCALAPPDATA%\GameBase\logs`.
+Expected:    1. The screen gets darker and brighter in steps of ten percent, and Windows' own slider shows the same value. 2. The row is there only if the monitor answers DDC/CI, and then it changes the monitor's own brightness, a little slower. Without an answer there is no row. 3. The log names the route: `wmi` for a built-in panel, `ddc` for a monitor, `none`
+Assumption:  A built-in panel answers WmiMonitorBrightness in root\wmi; a monitor that supports DDC/CI answers GetMonitorBrightness
+If it fails: Set `quick.brightness` in config.json to `wmi`, `ddc` or `off` and note which screen it was
+Code:        src/Platform.Windows/QuickSettings.cs
+
+### WV-087: Wi-Fi and Bluetooth in the quick menu
+Status:      UNVERIFIED-LIVE (the test machines have no radios; asking for them there did no harm)
+Risk:        Medium
+Steps:       1. Open the quick menu, Network. 2. Switch Wi-Fi off and on. 3. Choose Bluetooth, read the question, answer No; then again with Yes while a Bluetooth controller is connected and a keyboard is at hand; switch it on again with the keyboard.
+Expected:    1. A row for each radio this PC has, with its state as Windows shows it. 2. Windows' own quick settings show the same change, and the Network row says "No connection" while it is off. 3. No changes nothing. Yes turns Bluetooth off, the controller disconnects, and On brings it back
+Assumption:  A desktop program is allowed to switch radios through Windows.Devices.Radios without a question to the user, as Radio.RequestAccessAsync answers
+If it fails: Use Windows' own quick settings (Win+A) from the desktop, and set `quick.radios` to `off` in config.json to hide the rows. Note what the log says under `quick.radio-set`
+Code:        src/Platform.Windows/QuickSettings.cs (SetRadio), src/Ui.Logic/QuickMenuModel.cs
+
+### WV-088: Choosing a power plan for the session
+Status:      UNVERIFIED-LIVE (choosing a plan in the menu and getting the old one back at the end is VERIFIED-LOCAL in the simulator)
+Risk:        Low
+Steps:       1. In a full session on a PC with more than one power plan (`powercfg /list`), open the quick menu, Power plan, and choose another one. 2. Run `powercfg /getactivescheme` from a remote shell, or look after step 3. 3. Leave to the desktop and run it again.
+Expected:    1. The list names the plans as Windows does, with "In use" on the active one. 2. The chosen plan is active. 3. The plan from before the session is active again. On a PC with one plan, and in safe mode, there is no such row
+Assumption:  PowerEnumerate lists the same plans as powercfg, and the session's snapshot holds the plan from before
+If it fails: `powercfg /setactive SCHEME_BALANCED` puts the usual plan back
+Code:        src/Platform.Windows/SmallServices.cs (PowerController.Plans), src/Host/HostServer.cs (SetPowerPlan)
 
 ## Everything else
 
