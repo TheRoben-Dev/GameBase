@@ -99,4 +99,47 @@ public class FrameMeterTests
             if (!game.HasExited) game.Kill();
         }
     }
+
+    /// <summary>
+    /// Letting go and leaving at once, as the Host does when it ends: PresentMon and its trace session in Windows are
+    /// both gone when Dispose returns. (Found on the runner: the session of a first measurement was still there when a
+    /// second one started.)
+    /// </summary>
+    [Fact]
+    public void Leaving_right_after_letting_go_leaves_no_trace_session_behind()
+    {
+        var tool = Environment.GetEnvironmentVariable("PRESENTMON_EXE");
+        Assert.SkipWhen(string.IsNullOrEmpty(tool) || !File.Exists(tool), "PresentMon was not fetched on this runner");
+        using var game = Process.Start(new ProcessStartInfo(Support.DummyApp("FakeGame"), "--lifetime 30000") { UseShellExecute = false })!;
+        try
+        {
+            var name = Path.GetFileNameWithoutExtension(tool!);
+            var meter = new PresentMonMeter(tool, NullLog.Instance);
+            meter.Watch(game.Id);
+            Assert.True(Support.WaitUntil(() => Process.GetProcessesByName(name).Length > 0, 15), "PresentMon did not start");
+            Assert.True(Support.WaitUntil(() => TraceSession(PresentMonMeter.SessionName), 15), "PresentMon's trace session never showed in Windows' list");
+            meter.Watch(null);
+            meter.Dispose();
+            var left = TraceSession(PresentMonMeter.SessionName);
+            var running = Process.GetProcessesByName(name).Length;
+            Support.Report($"PresentMon after letting go and leaving at once: programs still running: {running}; its trace session still listed: {left}");
+            Assert.Equal((0, false), (running, left));
+        }
+        finally
+        {
+            if (!game.HasExited) game.Kill();
+        }
+    }
+
+    /// <summary>Whether Windows lists a running trace session of this name (`logman query NAME -ets`).</summary>
+    private static bool TraceSession(string name)
+    {
+        var info = new ProcessStartInfo("logman.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var argument in new[] { "query", name, "-ets" }) info.ArgumentList.Add(argument);
+        using var logman = Process.Start(info)!;
+        logman.StandardOutput.ReadToEnd();
+        logman.StandardError.ReadToEnd();
+        logman.WaitForExit();
+        return logman.ExitCode == 0;
+    }
 }

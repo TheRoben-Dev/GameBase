@@ -81,7 +81,11 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | The main display is found, lists its modes (13 on the runner) and the one that is set is among them | VERIFIED-CI | `ServiceTests.The_main_display_lists_its_modes_and_the_one_that_is_set_is_among_them` |
 | The PC's power plans are listed by name, the active one among them (3 on the runner: Balanced, High performance, Power saver) | VERIFIED-CI | `ServiceTests.The_power_plans_of_this_pc_are_listed_by_name_and_the_active_one_is_among_them` |
 | Asking for brightness, Wi-Fi and Bluetooth does no harm on a PC that has none of them, and none is offered (the runner has no panel, no monitor that answers and no radio; with them it is WV-086 and WV-087) | VERIFIED-CI | `ServiceTests.Brightness_and_radios_are_asked_without_harm_and_only_what_is_there_is_offered` |
-| PresentMon 2.6.1 (fetched from its releases, Intel's signature valid) is started for a process and ended again when the meter lets go, with no access problem on the runner's administrator account. It reported no frames for the plain test window, so a reading is not proven by this | VERIFIED-CI | `FrameMeterTests.The_real_PresentMon_is_started_read_and_ended_again` |
+| PresentMon 2.6.1 (fetched from its releases, Intel's signature valid) is started for a process and ended again when the meter lets go, read from its output and from its file, with no access problem on the runner's administrator account and nothing left on disk | VERIFIED-CI | `FrameMeterTests.The_real_PresentMon_is_started_read_and_ended_again` |
+| What PresentMon sees on the runner at all: listening to the whole machine for six seconds it said "Started recording", ended with code 0 and wrote no line for any program, Windows' own compositor included. The runner's virtual display gives it nothing to count, so **no frame rate reading was ever obtained on a test machine**, for the plain test window or for the installed UI (WV-089) | VERIFIED-CI (as a finding, not as a feature) | `FrameMeterTests.What_PresentMon_sees_on_this_machine_is_written_down`, `tools/test-installed.ps1` |
+| A copy of the power plan in use is made under our own id, limited to 70 % "maximum processor state", made active and listed as "GameBase: processor limited to 70 %"; afterwards the plan from before is active, unchanged at 100 %, and the copy is gone | VERIFIED-CI | `ServiceTests.A_limited_copy_of_the_plan_in_use_is_made_used_and_removed_again` |
+| Text typed with `SendInput` arrives in another program's text box exactly as written: 46 characters with capitals, digits, signs and letters outside ASCII, into a dummy launcher's Win32 edit box | VERIFIED-CI | `LauncherTests.Typed_text_arrives_in_a_launchers_text_box_as_it_was_written` |
+| The installed app's scripted run of writing for a simulated launcher: keyboard asked for with the right stick, text handed over, keyboard closed | VERIFIED-CI | `tools/test-installed.ps1` (UI script `typing`) |
 | Another listed mode is set temporarily and the one from before comes back (1024x768 to 1152x864 and back on the runner's virtual display) | VERIFIED-CI | `ServiceTests.Another_listed_mode_can_be_set_and_the_one_before_comes_back` |
 
 ## Desktop recovery
@@ -91,7 +95,7 @@ Status:      UNVERIFIED-LIVE (VERIFIED-CI on Windows Server 2025 for both method
 Risk:        High
 Steps:       1. Open two folder windows. 2. Run `GameBase.Host.exe --self-test --with-explorer`.
 Expected:    The taskbar disappears and returns within about 10 seconds; the folder windows reopen
-Assumption:  Windows 11 Home and Pro treat Explorer like Server 2025 does: no automatic restart after a Restart Manager shutdown
+Assumption:  Windows 11 Home and Pro treat Explorer like Server 2025 does: no automatic restart after a Restart Manager shutdown. Seen once on the runner (2026-12-31): Explorer was running again four seconds after a Restart Manager close that came less than a second after another restart of it. The session closes a returned Explorer again (`CloseShell("returned")`), and the test now does the same and writes down whether it came back; in the run after that it stayed closed for both methods
 If it fails: Try flag `explorer.closeMethod=taskkill`, then `hide`, then export diagnostics
 Code:        src/Platform.Windows/ShellController.cs
 
@@ -672,16 +676,16 @@ If it fails: `powercfg /setactive SCHEME_BALANCED` puts the usual plan back
 Code:        src/Platform.Windows/SmallServices.cs (PowerController.Plans), src/Host/HostServer.cs (SetPowerPlan)
 
 ### WV-089: The frame rate of a running game in the quick menu
-Status:      UNVERIFIED-LIVE (reading PresentMon's lines and following the game's process are VERIFIED-LOCAL; no real game was ever measured)
+Status:      UNVERIFIED-LIVE (reading PresentMon's lines and following the game's process are VERIFIED-LOCAL; starting and ending the real PresentMon is VERIFIED-CI. **No reading was ever obtained anywhere real:** on the Windows runner PresentMon sees no frames of any program. No real game was ever measured)
 Risk:        Low
-Steps:       1. Download PresentMon's console program (`PresentMon-2.x-x64.exe`) from its releases page and put it into `%LOCALAPPDATA%\GameBase\tools` (make the folder). 2. Start a game from GameBase and open the quick menu. 3. If there is no "Frame rate" row, run `GameBase.Host.exe --frames NAME-OF-THE-GAME.exe` from a terminal while the game runs. 4. Leave the game and look in Task Manager for PresentMon.
+Steps:       1. Download PresentMon's console program (`PresentMon-2.x-x64.exe`) from its releases page and put it into `%LOCALAPPDATA%\GameBase\tools` (make the folder). 2. Start a game from GameBase and open the quick menu. 3. If there is no "Frame rate" row, run `GameBase.Host.exe --frames NAME-OF-THE-GAME.exe` from a terminal while the game runs; if that starts but reads nothing, once more with `--read file` at the end. 4. Leave the game and look in Task Manager for PresentMon.
 Expected:    2. A row "Frame rate" with a number close to what the game's own counter shows, and "lows" under it or beside it. 3. Either readings every second, or the reason: PresentMon not found, or Windows did not let it listen (then add your account to the group "Performance Log Users" and sign out and in). 4. PresentMon is gone a few seconds after the game
 Assumption:  PresentMon sees the game's frames without administrator rights when the account is in "Performance Log Users"; games protected by anti-cheat do not mind a program that only listens to Windows' own events
-If it fails: Set `perf.frameRate` to `off` in config.json. If PresentMon keeps running, end it in Task Manager; `logman stop GameBase.Frames -ets` ends its trace session
+If it fails: If only `--read file` gives readings, set `perf.presentMonOutput` to `file` in config.json. Otherwise set `perf.frameRate` to `off`. If PresentMon keeps running, end it in Task Manager; `logman stop GameBase.Frames -ets` ends its trace session
 Code:        src/Platform.Windows/PresentMonMeter.cs, src/Core/Platform/Frames.cs, src/Core/Session/SessionEngine.cs (WatchFrames)
 
 ### WV-090: The processor limit for handhelds and laptops
-Status:      UNVERIFIED-LIVE (the limit, a plan change under it, taking it off and the cleanup are VERIFIED-LOCAL in the simulator; nothing was ever measured on a handheld)
+Status:      UNVERIFIED-LIVE (the limit, a plan change under it, taking it off and the cleanup are VERIFIED-LOCAL in the simulator; making, using and removing the limited copy of a plan is VERIFIED-CI on an administrator account. Never from a normal account, and nothing was ever measured on a handheld)
 Risk:        Medium
 Steps:       1. Settings, Performance, switch "Processor limit in the quick menu" on, and start the app again in a full session (not safe mode), from a normal account without administrator rights. 2. Open the quick menu, go to "Processor limit" and press left until it says 70 %. 3. From a remote shell run `powercfg /list` and `powercfg /query 8dddab0c-5a2c-4794-943a-37b7050e3444 SUB_PROCESSOR PROCTHROTTLEMAX`; in a game, watch the processor's clock speed or the device's power draw. 4. Leave to the desktop and run `powercfg /list` again.
 Expected:    2. The row shows 70 %, the "Power plan" row still names your own plan. 3. A plan "GameBase: processor limited to 70 %" is the active one and its value is 70 on mains and battery; the processor stays clearly below its usual speed and the device draws less. 4. Your plan from before is active and the limited one is no longer listed
@@ -690,7 +694,7 @@ If it fails: `powercfg /setactive SCHEME_BALANCED`, then `powercfg /delete 8ddda
 Code:        src/Core/Session/SessionPower.cs, src/Platform.Windows/SmallServices.cs (PowerController.ActivateLimited), src/Host/HostServer.cs (SetProcessorLimit)
 
 ### WV-091: Writing into a launcher's text box with the controller
-Status:      UNVERIFIED-LIVE (the whole flow is VERIFIED-LOCAL in the simulator and in a scripted run of the UI; no real launcher was ever written into)
+Status:      UNVERIFIED-LIVE (the whole flow is VERIFIED-LOCAL in the simulator and in a scripted run of the UI; typed text arriving in another program's plain text box is VERIFIED-CI. No real launcher, and no web page inside one, was ever written into)
 Risk:        Medium
 Steps:       1. Start a game whose launcher asks for a sign-in (EA app, Ubisoft Connect, Battle.net, Rockstar), signed out. 2. When the launcher is in front, move the pointer into the name box with the left stick and click with A. 3. Press the right stick. 4. Write a name with a capital letter, a digit and an @, press Start. 5. Press RB, press the right stick again, write the password, press LB once to hide it, press Start, then Y for Enter.
 Expected:    3. The app's keyboard appears, titled "Write for" and the launcher's window name. 4. The launcher is in front again and the name stands in its box exactly as written. 5. RB moves to the password box; the keyboard shows dots and the last four characters after LB; the launcher signs in. Nothing of the text is in `%LOCALAPPDATA%\GameBase\logs`

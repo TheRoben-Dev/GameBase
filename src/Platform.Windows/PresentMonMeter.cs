@@ -29,6 +29,7 @@ public sealed class PresentMonMeter(string? tool, ILog log, string output = "std
 
     private readonly Lock _gate = new();
     private readonly Lock _work = new();
+    private Task? _last;
     private readonly FrameWindow _window = new(TimeProvider.System);
     private Process? _running;
     private int? _pid;
@@ -72,7 +73,7 @@ public sealed class PresentMonMeter(string? tool, ILog log, string output = "std
         }
         if (tool is null) return;
         // Starting and stopping a program takes a moment, and the caller is the session's own thread.
-        _ = Task.Run(() => Switch(old, pid));
+        lock (_gate) _last = (_last ?? Task.CompletedTask).ContinueWith(_ => Switch(old, pid), TaskScheduler.Default);
     }
 
     private void Switch(Process? old, int? pid)
@@ -240,7 +241,12 @@ public sealed class PresentMonMeter(string? tool, ILog log, string output = "std
     public void Dispose()
     {
         Process? old;
-        lock (_gate) (_pid, old, _running) = (null, _running, null);
+        Task? last;
+        lock (_gate) (_pid, old, _running, last) = (null, _running, null, _last);
+        // What was asked for last may still be ending PresentMon in the background. Leaving before it is done would
+        // leave PresentMon's trace session running in Windows after us.
+        try { last?.Wait(TimeSpan.FromSeconds(20)); }
+        catch (AggregateException) { }
         if (old is not null && tool is not null) lock (_work) Stop(old);
     }
 }
