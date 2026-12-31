@@ -39,6 +39,8 @@ public partial class LibraryScreen : Screen
     private string _filter = LibraryView.All, _search = "";
     private LibrarySort _sort = LibrarySort.Name;
     private Spring _scroll, _chipX, _chipWidth, _letterAlpha;
+    private float _time, _rested;
+    private int _lastFocus = -2;
     private int _seen = -1, _columns, _chip;
     private bool _onFilters, _placed;
     private double _letterFor;
@@ -226,6 +228,10 @@ public partial class LibraryScreen : Screen
             _grid.Resize(_shown.Count, columns);
             _placed = false;
         }
+        _time += dt;
+        _rested += dt;
+        var at = _onFilters ? -1 : _grid.Focus;
+        if (at != _lastFocus) (_lastFocus, _rested) = (at, 0);
         const float pitch = CardHeight + RowGap;
         var visibleRows = Math.Max(1, Mathf.FloorToInt((view.Y - GridTop - Bottom + RowGap) / pitch));
         var top = _grid.Follow(visibleRows) * pitch;
@@ -278,6 +284,7 @@ public partial class LibraryScreen : Screen
             // A row on its way out at the top fades before it reaches the edge, so nothing is cut in half at full strength.
             var leaving = Mathf.Clamp(1 - (GridTop - (center.Y - CardHeight / 2)) / (CardHeight * 0.55f), 0, 1);
             card.Look(focus, shade, loaded, heroMix: 0, Card.Radius, hidden ? 0 : Alpha * leaving, shadow: 1, titleAlpha: 1);
+            card.Life(focused && !reducedMotion ? Organic.Breath(_time, _rested) : 0, focused && !reducedMotion ? Organic.Sheen(_rested) : -1, 0);
             card.Visible = !hidden;
             card.ZIndex = focused ? 1 : 0;
         }

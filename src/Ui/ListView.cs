@@ -108,8 +108,10 @@ public partial class ListView : Control
         var scroll = _scroll.Step(top, dt, SpringTuning.Snappy);
         var barAt = _barY.Step(Model.Focus, dt, SpringTuning.Snappy);
         var barAlpha = Mathf.Clamp(_barAlpha.Step(_rows.Count == 0 ? 0 : Active ? 1 : 0.4f, dt, new(5f, 1f)), 0, 1);
-        _bar.Position = new(0, (barAt - scroll) * rowHeight + 3);
-        _bar.Size = new(area.Size.X, rowHeight - 6);
+        // The highlight stretches a little in the direction it travels and is itself again when it arrives.
+        var stretch = reducedMotion ? 0 : Mathf.Clamp(Mathf.Abs(_barY.Velocity) * 0.012f, 0, 0.22f) * rowHeight;
+        _bar.Position = new(0, (barAt - scroll) * rowHeight + 3 - stretch / 2);
+        _bar.Size = new(area.Size.X, rowHeight - 6 + stretch);
         _bar.Modulate = new(1, 1, 1, barAlpha);
 
         Slots(visible + 3);
@@ -145,9 +147,11 @@ public partial class ListView : Control
             var textWidth = area.Size.X - pad * 2 - valueWidth - (valueWidth > 0 ? 16 : 0);
             var twoLines = !string.IsNullOrEmpty(row.Detail);
             var barRoom = row.Progress is null ? 0 : 10;
-            slot.Title.Position = new(pad, y + (twoLines ? (6 - barRoom * 0.5f) * scale : 0));
+            // The row under the highlight is drawn a little toward the middle, and the rows it passes give way and come back.
+            var pull = Active && !reducedMotion ? Organic.Pull(index - barAt) * 7 : 0;
+            slot.Title.Position = new(pad + pull, y + (twoLines ? (6 - barRoom * 0.5f) * scale : 0));
             slot.Title.Size = new(textWidth, twoLines ? rowHeight * 0.5f : rowHeight - barRoom);
-            slot.Detail.Position = new(pad, y + rowHeight * 0.5f - barRoom * 0.9f * scale);
+            slot.Detail.Position = new(pad + pull, y + rowHeight * 0.5f - barRoom * 0.9f * scale);
             slot.Detail.Size = new(textWidth, rowHeight * 0.40f);
             slot.Value.Position = new(area.Size.X - pad - valueWidth, y);
             slot.Value.Size = new(valueWidth, rowHeight - barRoom);

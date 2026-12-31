@@ -20,6 +20,10 @@ uniform float focus = 0.0;
 uniform float shade = 0.0;
 uniform float shadow = 1.0;
 uniform float opacity = 1.0;
+// The focused card breathes: -1 to 1, and 0 for every other card.
+uniform float breath = 0.0;
+// A light passes over a card once when it takes the focus: 0 to 1 across the card, below 0 when it is not there.
+uniform float sheen = -1.0;
 
 float sd_round_box(vec2 p, vec2 b, float r) {
 	vec2 q = abs(p) - b + r;
@@ -51,13 +55,18 @@ void fragment() {
 	// A hairline of light along the top edge gives the card a physical edge.
 	// It belongs to the card as an object, so it goes when the card becomes the whole screen.
 	card += vec3(0.10) * shadow * smoothstep(-2.5, -0.5, d) * smoothstep(0.55, 0.0, uv.y);
+	if (sheen >= 0.0) {
+		float across = uv.x * 0.62 + uv.y * 0.38;
+		float at = (across - mix(-0.25, 1.25, sheen)) / 0.13;
+		card += vec3(0.20) * exp(-at * at) * sin(3.14159 * sheen);
+	}
 	card *= 1.0 - shade;
 
 	float outside = max(d, 0.0);
 	float reach = 1.0 - smoothstep(margin * 0.55, margin, outside);
 	float sd = max(sd_round_box(p - vec2(0.0, margin * 0.18), half, r), 0.0);
 	float shadow_a = shadow * 0.60 * exp(-sd / (margin * 0.22)) * reach;
-	float glow_a = focus * 0.50 * exp(-outside / (margin * 0.30)) * reach;
+	float glow_a = focus * (0.50 + 0.12 * breath) * exp(-outside / (margin * (0.30 + 0.04 * breath))) * reach;
 	float around_a = clamp(shadow_a + glow_a, 0.0, 1.0);
 	vec3 around = c_accent * (glow_a / max(shadow_a + glow_a, 0.0001));
 	float ring = focus * (1.0 - smoothstep(0.0, aa, abs(d - 4.0) - 1.4));

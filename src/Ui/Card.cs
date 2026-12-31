@@ -98,6 +98,7 @@ public partial class Card : Node2D
         GameId = gameId;
         RealArt = false;
         SetProgress(null, false);
+        Life(0, -1, 0);
         var palette = CoverDesign.For(gameId).Palette;
         _material.SetShaderParameter("c_deep", Styles.Vec(palette.Deep));
         _material.SetShaderParameter("c_primary", Styles.Vec(palette.Primary));
@@ -160,6 +161,17 @@ public partial class Card : Node2D
         var alpha = RealArt ? 0 : Mathf.Clamp(titleAlpha * opacity, 0, 1);
         if (!Mathf.IsEqualApprox(_title.Modulate.A, alpha)) _title.Modulate = new(1, 1, 1, alpha);
         _title.Visible = alpha > 0.01f;
+    }
+
+    /// <summary>What makes a card alive beyond where it is and how it looks. A card at rest and out of focus has none of it.</summary>
+    /// <param name="breath">-1 to 1 for the focused card's glow, 0 otherwise.</param>
+    /// <param name="sheen">0 to 1 while the light passes over it, below 0 otherwise.</param>
+    /// <param name="lean">Radians, into the direction it moves.</param>
+    public void Life(float breath, float sheen, float lean)
+    {
+        Send("breath", breath);
+        Send("sheen", sheen < 0 ? -1 : sheen);
+        if (!Mathf.IsEqualApprox(Rotation, lean)) Rotation = lean;
     }
 
     /// <summary>Uniforms are only sent when they change. Most cards rest most of the time.</summary>

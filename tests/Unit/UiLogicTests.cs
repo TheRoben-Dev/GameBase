@@ -973,3 +973,81 @@ public class AtmosphereTests
         Assert.Equal("drift", SettingsModel.Apply(off, Item(State(off), "ui.ambienceVolume"))!.Ambience);
     }
 }
+
+public class OrganicTests
+{
+    [Fact]
+    public void The_focused_card_breathes_only_once_the_focus_has_rested_and_never_beyond_its_range()
+    {
+        for (var t = 0f; t < 20; t += 0.05f)
+        {
+            Assert.Equal(0, Organic.Breath(t, rested: 0.5f));
+            Assert.InRange(Organic.Breath(t, rested: 10), -1f, 1f);
+            Assert.True(Math.Abs(Organic.Breath(t, rested: 1.5f)) <= Math.Abs(Organic.Breath(t, rested: 10)) + 1e-5f);
+        }
+        // A whole breath comes back to where it began, and in between it goes both ways.
+        Assert.Equal(Organic.Breath(1.3f, 10), Organic.Breath(1.3f + Organic.BreathSeconds, 10), 3);
+        var breaths = Enumerable.Range(0, 100).Select(i => Organic.Breath(i * Organic.BreathSeconds / 100, 10)).ToList();
+        Assert.True(breaths.Max() > 0.95f && breaths.Min() < -0.95f);
+    }
+
+    [Fact]
+    public void A_card_leans_into_its_movement_a_little_and_stands_straight_at_rest()
+    {
+        Assert.Equal(0, Organic.Lean(0));
+        Assert.True(Organic.Lean(800) > 0 && Organic.Lean(-800) < 0);
+        Assert.Equal(Organic.Lean(800), -Organic.Lean(-800), 5);
+        Assert.True(Organic.Lean(800) < Organic.Lean(3000));
+        // However fast: under two degrees.
+        Assert.InRange(Organic.Lean(1e6f), 0.02f, 0.035f);
+    }
+
+    [Fact]
+    public void Cards_further_from_the_focus_follow_later_but_all_arrive_without_swinging_on()
+    {
+        var focus = SpringTuning.Snappy;
+        Assert.Equal(focus, Organic.Follow(focus, 0));
+        Assert.Equal(Organic.Follow(focus, 3), Organic.Follow(focus, -3));
+        for (var distance = 1; distance <= 6; distance++) Assert.True(Organic.Follow(focus, distance).Frequency < Organic.Follow(focus, distance - 1).Frequency);
+        Assert.Equal(Organic.Follow(focus, 6), Organic.Follow(focus, 40));
+        // The slowest of them is settled within a second, with less than a twentieth of the way as overshoot.
+        var spring = new Spring(0);
+        var peak = 0f;
+        for (var t = 0f; t < 1; t += 1 / 120f) peak = MathF.Max(peak, spring.Step(100, 1 / 120f, Organic.Follow(focus, 6)));
+        Assert.InRange(peak, 99f, 105f);
+        Assert.True(spring.IsSettled(100, 0.5f));
+    }
+
+    [Fact]
+    public void Resting_cards_float_by_a_hair_each_in_its_own_time()
+    {
+        Assert.Equal(0, Organic.Float(3, 2, rested: 1));
+        for (var t = 0f; t < 30; t += 0.1f) Assert.InRange(Organic.Float(t, 4, rested: 60), -2.3f, 2.3f);
+        Assert.NotEqual(Organic.Float(3, 2, 60), Organic.Float(3, 3, 60));
+    }
+
+    [Fact]
+    public void The_light_passes_over_a_card_once_and_is_gone()
+    {
+        Assert.Equal(-1, Organic.Sheen(0));
+        Assert.Equal(-1, Organic.Sheen(5));
+        var last = -0.001f;
+        for (var t = 0.13f; t < 0.86f; t += 0.01f)
+        {
+            var at = Organic.Sheen(t);
+            Assert.InRange(at, 0f, 1f);
+            Assert.True(at > last);
+            last = at;
+        }
+    }
+
+    [Fact]
+    public void A_list_s_text_is_pulled_only_by_a_highlight_that_is_on_it_or_passing()
+    {
+        Assert.Equal(1, Organic.Pull(0));
+        Assert.Equal(0, Organic.Pull(1));
+        Assert.Equal(0, Organic.Pull(-3.2f));
+        Assert.Equal(Organic.Pull(0.3f), Organic.Pull(-0.3f));
+        Assert.True(Organic.Pull(0.2f) > Organic.Pull(0.6f));
+    }
+}

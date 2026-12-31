@@ -26,6 +26,17 @@ Two folders in the data folder (`%LOCALAPPDATA%\GameBase`, or `data` beside a po
 
 The folders are looked into at the start and each time the settings open, so files can be added while the program runs. At most 200 files of each are considered. Nothing is copied or changed, and nothing leaves the PC. The two rows "Your own pictures" and "Your own music" say how many files were found and name the folders.
 
+## Motion that feels alive
+
+None of this has a setting of its own. It is small on purpose, and all of it is left out with reduced motion (`src/Ui.Logic/Organic.cs`).
+
+- **The focused card breathes.** Once the focus has rested for a second, its glow and, by a little over half a percent, its size rise and fall every 4.6 seconds, in a little quicker than out. The text under it and the launch transition follow the card's place, not its breath.
+- **A light passes over a card once** when it takes the focus, on the home row and in the library.
+- **A move runs through the home row.** Cards further from the focus follow on slightly slower springs, so the row moves like beads on a string and not like a ruler.
+- **Cards lean into their movement**, by under two degrees, and stand straight when they arrive.
+- **Resting cards float** by about two units, each in its own time.
+- **Lists**: the highlight stretches in the direction it travels, and the text of the row it is on, or passing, is drawn a few units toward the middle.
+
 ## How it is built
 
 - **One shader** (`src/Ui/shaders/backdrop.gdshader`) draws every background. The fields of color that were there before are the base of all of them; the chosen style is added on top, and the brightest parts are held back so that white text stays readable on every combination. With reduced motion the background stands still, as before.
@@ -40,6 +51,7 @@ The folders are looked into at the start and each time the settings open, so fil
 - `VERIFIED-LOCAL`: the scripted run `--script look` shows every background, two themes, two pictures put into the folder taking the background, a WAV file put into the music folder playing and being followed by the next piece, and the ambient sound leaving for a game and the quick menu and returning at home. `--script screens` steps through the three rows in the settings with real input. Unit tests cover the settings file, every row, the loops' seams and levels, all three sound styles, the order of pictures and music, and the folders.
 - The machines these ran on have no sound device (the engine falls back to a silent driver) and no graphics card. So:
 - `UNVERIFIED-LIVE`: how any of the four loops and the two new sound styles actually sound, on TV speakers and on headphones, and whether 40 % is a good first volume.
+- `UNVERIFIED-LIVE`: how the motion above feels at 60, 120 and 144 Hz on a TV, which is the only test of it that counts.
 - `UNVERIFIED-LIVE`: how each background looks and whether it holds the refresh rate on a real graphics card, integrated ones included. The shader's heaviest style loops 14 times a pixel.
 - `UNVERIFIED-LIVE`: MP3 and OGG files as the user's music (the scripted run uses a WAV file), and large photos as backgrounds.
 - `UNVERIFIED-LIVE`: that Windows shows the ambient sound in its volume mixer under this program's name and that the quick menu's PC volume moves it along with everything else.
