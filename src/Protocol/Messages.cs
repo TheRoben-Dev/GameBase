@@ -61,6 +61,10 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(GetInterrupters), "getInterrupters")]
 [JsonDerivedType(typeof(OpenInterrupterSettings), "openInterrupterSettings")]
 [JsonDerivedType(typeof(PowerOff), "powerOff")]
+[JsonDerivedType(typeof(GetHiddenLock), "getHiddenLock")]
+[JsonDerivedType(typeof(UnlockHidden), "unlockHidden")]
+[JsonDerivedType(typeof(LockHidden), "lockHidden")]
+[JsonDerivedType(typeof(SetHiddenPin), "setHiddenPin")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
 {
@@ -131,7 +135,7 @@ public sealed record SetSetting(string Name, string Value) : Request;
 /// <param name="Collection">Its name, at most 40 characters.</param>
 public sealed record SetGameCollection(string GameId, string Collection, bool Member) : Request;
 /// <summary>Changes one of a game's own settings.</summary>
-/// <param name="Option">keepShell: keep the Windows shell running while this game runs.</param>
+/// <param name="Option">keepShell: keep the Windows shell running while this game runs. hidden: keep the game out of the library until the PIN is entered.</param>
 public sealed record SetGameOption(string GameId, string Option, bool On) : Request;
 /// <summary>Asks what the main display can do and how it is set now. Only where welcome lists the feature "gameDisplay".</summary>
 public sealed record GetDisplayModes : Request;
@@ -174,6 +178,19 @@ public sealed record SetProcessorLimit(int Percent) : Request;
 /// <summary>Puts the PC to sleep, or ends the session, puts the desktop back and then restarts or shuts down.</summary>
 /// <param name="Action">sleep, restart or shutDown.</param>
 public sealed record PowerOff(string Action) : Request;
+/// <summary>Asks how the hidden games are locked. Only where welcome lists the feature "hidden". The answer is hiddenLock.</summary>
+public sealed record GetHiddenLock : Request;
+/// <summary>
+/// Asks for the hidden games with the PIN. With the right one the answer is hiddenLock, and the library follows
+/// with the hidden games in it, each marked. A wrong one is a failure "wrong-pin"; after too many, "wait".
+/// The PIN is never logged.
+/// </summary>
+public sealed record UnlockHidden(string Pin) : Request;
+/// <summary>Takes the hidden games out of the library again. Also happens by itself when a UI connects.</summary>
+public sealed record LockHidden : Request;
+/// <summary>Chooses the PIN, or another one. A PIN is four or six digits.</summary>
+/// <param name="Old">The PIN so far. Null only while there is none.</param>
+public sealed record SetHiddenPin(string? Old, string New) : Request;
 /// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu, exit, pointer or type.</summary>
 public sealed record SimControl(string? Scenario, string? Signal = null) : Request;
 
@@ -196,6 +213,7 @@ public sealed record SimControl(string? Scenario, string? Signal = null) : Reque
 [JsonDerivedType(typeof(DisplayModes), "displayModes")]
 [JsonDerivedType(typeof(ProgramsData), "programs")]
 [JsonDerivedType(typeof(GameAdded), "gameAdded")]
+[JsonDerivedType(typeof(HiddenLock), "hiddenLock")]
 public abstract record HostMessage
 {
     public int Seq { get; init; }
@@ -207,6 +225,10 @@ public sealed record Welcome(int Protocol, string Product, string Version, strin
 public sealed record Ack : HostMessage;
 /// <param name="Code">Stable identifier the UI can act on: protocol, invalid, not-found, unsupported or failed.</param>
 public sealed record Failure(string Code, string Message) : HostMessage;
+/// <param name="PinSet">A PIN was chosen. Without one, the first thing to do is to choose it.</param>
+/// <param name="Unlocked">The library carries the hidden games right now.</param>
+/// <param name="WaitSeconds">After too many wrong PINs: how long until the next try is taken. Zero otherwise.</param>
+public sealed record HiddenLock(bool PinSet, bool Unlocked, int WaitSeconds = 0) : HostMessage;
 /// <summary>A reply to getLibrary, and an event whenever the library changed.</summary>
 public sealed record LibraryData(IReadOnlyList<GameDto> Games, IReadOnlyList<StoreDto>? Stores = null) : HostMessage;
 /// <param name="State">notInstalled, ready, updateWaiting, working, paused, needsRepair or uninstalling.</param>
@@ -215,10 +237,12 @@ public sealed record LibraryData(IReadOnlyList<GameDto> Games, IReadOnlyList<Sto
 /// <param name="Cover">A picture file on this PC, upright (2:3); null when there is none yet.</param>
 /// <param name="Hero">A wide background picture file on this PC; null when there is none yet.</param>
 /// <param name="PlaytimeMinutes">Played in all copies together.</param>
+/// <param name="HiddenBy">Null for a game that is shown. "user" for one the user hid here, otherwise the store whose own program hides it. Hidden games are only sent while they are unlocked.</param>
 /// <param name="Copies">Every store's copy of this game, when more than one store has it; null otherwise. The entry itself describes the copy that is shown.</param>
 public sealed record GameDto(string Id, string Store, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
     string State = "ready", double? Progress = null, bool Owned = false, long SizeBytes = 0, string? Cover = null, string? Hero = null,
-    IReadOnlyList<string>? Collections = null, bool KeepShell = false, IReadOnlyList<CopyDto>? Copies = null, GameDisplayDto? Display = null);
+    IReadOnlyList<string>? Collections = null, bool KeepShell = false, IReadOnlyList<CopyDto>? Copies = null, GameDisplayDto? Display = null,
+    string? HiddenBy = null);
 /// <summary>What a game asks of the display while it runs. Null parts are left as they are.</summary>
 public sealed record GameDisplayDto(int? Width = null, int? Height = null, int? RefreshHz = null, bool? Hdr = null);
 public sealed record DisplayModeDto(int Width, int Height, int RefreshHz);

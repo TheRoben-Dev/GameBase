@@ -120,6 +120,29 @@ public sealed class SimSteam
             + apps + "\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}\n}\n");
     }
 
+    /// <summary>Writes the account's collections the way the Steam client mirrors them on disk, with these apps in the hidden one.</summary>
+    /// <param name="removed">Apps the collection lists as taken out again.</param>
+    public string SetHidden(IEnumerable<uint> added, IEnumerable<uint>? removed = null)
+    {
+        var folder = Path.Combine(Root, "userdata", (UserId & 0xFFFFFFFF).ToString(CultureInfo.InvariantCulture), "config", "cloudstorage");
+        Directory.CreateDirectory(folder);
+        // The collection itself is JSON inside a JSON string, as the client writes it.
+        static string Entry(string id, string name, IEnumerable<uint> apps, IEnumerable<uint> gone)
+        {
+            var value = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["id"] = id, ["name"] = name, ["added"] = apps.ToArray(), ["removed"] = gone.ToArray() });
+            var entry = new Dictionary<string, object>
+            {
+                ["key"] = "user-collections." + id, ["timestamp"] = 1780000000, ["value"] = value, ["version"] = "7",
+                ["conflictResolutionMethod"] = "custom", ["strMethodId"] = "union-collections",
+            };
+            return "[" + System.Text.Json.JsonSerializer.Serialize("user-collections." + id) + "," + System.Text.Json.JsonSerializer.Serialize(entry) + "]";
+        }
+        const string deleted = "[\"user-collections.uc-AbC123\",{\"key\":\"user-collections.uc-AbC123\",\"timestamp\":1780000001,\"is_deleted\":true,\"version\":\"8\"}]";
+        var file = Path.Combine(folder, "cloud-storage-namespace-1.json");
+        File.WriteAllText(file, "[" + Entry("favorite", "Favorites", [440], []) + "," + Entry("hidden", "Hidden", added, removed ?? []) + "," + deleted + "]");
+        return file;
+    }
+
     /// <summary>Puts a picture where the Steam client keeps its library pictures, in the newer or the older layout.</summary>
     public string AddArt(uint id, string name, byte[] content, bool olderLayout = false)
     {

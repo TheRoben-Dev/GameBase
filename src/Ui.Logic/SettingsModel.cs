@@ -29,7 +29,7 @@ public sealed record StoreState(string Id, bool ClientInstalled, bool SignedIn, 
 /// <param name="DataFolder">Where the folders for both are, to say so.</param>
 public sealed record SettingsState(UiSettings Ui, IReadOnlyDictionary<string, (string Value, IReadOnlyList<string> Allowed)>? Host, IReadOnlyList<StoreState> Stores,
     string? UpdateChoice, string Version, string? UpdateAvailable, bool UpdateReady, bool CanExport, string Product, bool Programs = false, bool Interrupters = false,
-    int Pictures = 0, int Music = 0, string DataFolder = "");
+    int Pictures = 0, int Music = 0, string DataFolder = "", bool HiddenGames = false);
 
 /// <summary>The settings screen's content. Pure, so every row and every step through its values is tested.</summary>
 public static class SettingsModel
@@ -116,6 +116,12 @@ public static class SettingsModel
         {
             stores.Add(new("programs.add", "Add a program from this PC", own.Games == 0 ? "" : Texts.Games(own.Games) + " added",
                 $"Lists the programs in the Start menu. The one you choose becomes a game in the library and starts like any other. Emulators and the folders of their games are set up in the file manual.json in {state.Product}'s data folder.",
+                SettingKind.Action));
+        }
+        if (state.HiddenGames)
+        {
+            stores.Add(new("hidden.pin", "PIN for hidden games", "",
+                $"Chooses the PIN of 4 or 6 digits that the menu asks for under Hidden games, or another one. A game is hidden on its page, under Collections and settings; games hidden in Steam are hidden here too. A forgotten PIN is reset by deleting the file hidden-pin.json in {state.Product}'s data folder.",
                 SettingKind.Action));
         }
         if (stores.Count > 0) groups.Add(new("stores", "Stores and accounts", stores));

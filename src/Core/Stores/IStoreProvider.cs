@@ -119,6 +119,15 @@ public interface IStoreSignIn
     void SignOut();
 }
 
+/// <summary>For stores whose own program lets the user hide games, where that mark can be read.</summary>
+public interface IStoreHidden
+{
+    /// <summary>True for a game the user hid in the store's own program, as last read.</summary>
+    bool HiddenInStore(Game game);
+    /// <summary>Counts up whenever the set of hidden games was read and differed from the one before.</summary>
+    int HiddenVersion { get; }
+}
+
 public interface IStoreArt
 {
     /// <summary>Pictures for a game, from the store client's files if they are there, otherwise downloaded once and kept.</summary>

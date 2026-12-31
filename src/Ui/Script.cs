@@ -46,7 +46,8 @@ public sealed class Script
             case "stores": Stores(); break;
             case "typing": Typing(); break;
             case "look": Look(); break;
-            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens, setup, stores, typing, perf."); break;
+            case "hidden": HiddenGames(); break;
+            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens, setup, stores, typing, look, hidden, perf."); break;
         }
     }
 
@@ -1151,6 +1152,93 @@ public sealed class Script
         Do(() => _accept = true);
         When(() => _main.Stage == Stage.Home, () => { });
         Pause(1.2);
+        Do(() => _cancel = true);
+        Pause(0.3);
+        Do(() => _accept = true);
+    }
+
+    /// <summary>Hides a game on its page, chooses the PIN from the menu, finds the game behind it, is refused with a wrong PIN, and shows the game again.</summary>
+    private void HiddenGames()
+    {
+        var pages = _main.Pages;
+        var id = "";
+        bool Known() => _main.Context.Games.Any(g => g.Id == id);
+        void ToOptionsRow()
+        {
+            Do(() => _vertical = 1);
+            When(() => pages.Game.Offered.ElementAtOrDefault(pages.Game.Focus)?.Id == GameActions.Options, () => _vertical = 0);
+            Pause(0.3);
+            Tap(() => _accept = true, 0.5);
+            Expect("collections and settings open", () => pages.Game.InOptions);
+            Do(() => _vertical = 1);
+            When(() => pages.Game.FocusedOption?.Id == GameOptions.Hide, () => _vertical = 0);
+            Pause(0.3);
+        }
+        void MenuRow()
+        {
+            Tap(() => _menu = true, 0.6);
+            Expect("the menu offers the hidden games", () => _main.HomeMenuOpen && _main.Quick.Items.Any(i => i.Id == "hidden"));
+            Do(() => _vertical = 1);
+            When(() => _main.Quick.Focused?.Id == "hidden", () => _vertical = 0);
+            Pause(0.3);
+        }
+        void Write(string pin, string title)
+        {
+            Expect($"the keyboard asks: {title}", () => pages.Typing && pages.Keys.Title.Contains(title, StringComparison.OrdinalIgnoreCase), realSeconds: 6);
+            Tap(() => _typed = pin, 0.3);
+            Tap(() => _menu = true, 0.7);
+        }
+        bool InHiddenView() => pages.Section == Section.Library && pages.Library.Filter == LibraryView.Hidden && pages.Library.Count == 1 && pages.Library.Focused?.Id == id;
+
+        When(HomeReady, () => id = _main.Shelf.Focused?.Id ?? "");
+        Pause(0.5);
+        Tap(() => _y = true, 0.8);
+        Expect("Y opens the focused game's page", () => pages.GameOpen && pages.Game.GameId == id && id.Length > 0);
+        ToOptionsRow();
+        Expect("the page offers to hide the game", () => pages.Game.FocusedOption is { Label: "Hide this game" });
+        Shot("01-hide-this-game");
+        Tap(() => _accept = true, 0.6);
+        Expect("the game leaves the library and the home row, and its page closes", () => !pages.GameOpen && !Known() && _main.Shelf.Focused?.Id != id && _main.Toasted.Contains("is hidden"), realSeconds: 6);
+        Pause(0.6);
+        Shot("02-gone-from-home");
+
+        MenuRow();
+        Shot("03-menu-row");
+        Tap(() => _accept = true, 0.6);
+        Write("4821", "choose a PIN");
+        Write("4821", "once more");
+        Expect("the right PIN opens the library on the hidden games", InHiddenView, realSeconds: 8);
+        Pause(0.6);
+        Shot("04-hidden-games");
+        Tap(() => _cancel = true, 0.8);
+        Expect("leaving the library locks them again", () => pages.AtHome && !Known() && !_main.HiddenGames.Unlocked, realSeconds: 6);
+
+        MenuRow();
+        Tap(() => _accept = true, 0.6);
+        Write("0000", "PIN for hidden games");
+        Expect("a wrong PIN is refused in words and shows nothing", () => !pages.Typing && pages.AtHome && !Known() && _main.Toasted.Contains("not the PIN"), realSeconds: 6);
+        MenuRow();
+        Tap(() => _accept = true, 0.6);
+        Write("4821", "PIN for hidden games");
+        Expect("the right one opens them again", InHiddenView, realSeconds: 8);
+        Tap(() => _accept = true, 0.9);
+        Expect("the hidden game's page opens from there", () => pages.GameOpen && pages.Game.GameId == id);
+        ToOptionsRow();
+        Expect("the page says it is hidden and offers to show it again", () => pages.Game.FocusedOption is { Label: "Show this game again", Value: "Hidden" });
+        Shot("05-show-again");
+        Tap(() => _accept = true, 0.6);
+        Expect("the game is back in the library", () => _main.Context.Game(id) is { Hidden: false } && _main.Toasted.Contains("back in the library"), realSeconds: 6);
+        Do(() =>
+        {
+            GD.Print("hidden: every step did its job");
+            if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "hidden-passed.txt"), "every step did its job\n");
+        });
+        for (var i = 0; i < 5; i++)
+        {
+            Do(() => { if (!pages.AtHome) _cancel = true; });
+            Pause(0.6);
+        }
+        Expect("back leads home", () => pages.AtHome);
         Do(() => _cancel = true);
         Pause(0.3);
         Do(() => _accept = true);

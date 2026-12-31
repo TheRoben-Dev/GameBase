@@ -4,10 +4,14 @@ namespace App.Ui.Logic;
 /// <param name="State">ready, updateWaiting, working, paused, needsRepair, uninstalling or notInstalled, as the Host says it.</param>
 /// <param name="Progress">0 to 1 while the store downloads or installs, when it is known.</param>
 /// <param name="Copies">Every store's copy of the game when several stores have it, a line each: store, id, 1 or 0 for installed, state. Empty otherwise.</param>
+/// <param name="HiddenBy">Empty for a game that is shown. "user" for one the user hid here, otherwise the store whose own program hides it.</param>
 public sealed record HomeGame(string Id, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
     string State = "ready", double? Progress = null, string Store = "", bool Owned = false, long SizeBytes = 0, string Collections = "", bool KeepShell = false,
-    string Copies = "", GameWish? Display = null)
+    string Copies = "", GameWish? Display = null, string HiddenBy = "")
 {
+    /// <summary>Hidden games are only known here between the right PIN and the next lock, and are shown only under their own filter.</summary>
+    public bool Hidden => HiddenBy.Length > 0;
+
     /// <summary>The copies as text, for <see cref="Copies"/>.</summary>
     public static string CopiesText(IEnumerable<GameCopy> copies) => string.Join('\n', copies.Select(c => $"{c.Store}\t{c.Id}\t{(c.Installed ? 1 : 0)}\t{c.State}"));
 

@@ -88,12 +88,22 @@ public partial class LibraryScreen : Screen
     }
 
 
+    /// <summary>Goes to the hidden games as soon as the library carries them.</summary>
+    public void ShowHidden()
+    {
+        (_wantHidden, _search) = (true, "");
+        Refresh();
+    }
+
+    private bool _wantHidden;
+
     private void Refresh()
     {
         _seen = Context.LibraryVersion;
         var keep = Focused?.Id;
         // With a search, the filters count what the search left.
         _filters = LibraryView.Filters(_search.Length > 0 ? LibraryView.Pick(Context.Games, LibraryView.All, _sort, _search) : [.. Context.Games]);
+        if (_wantHidden && _filters.Any(f => f.Id == LibraryView.Hidden)) (_wantHidden, _filter, _onFilters) = (false, LibraryView.Hidden, false);
         if (_filters.All(f => f.Id != _filter)) _filter = LibraryView.All;
         _chip = Math.Max(0, _filters.ToList().FindIndex(f => f.Id == _filter));
         var shown = LibraryView.Pick(Context.Games, _filter, _sort, _search);

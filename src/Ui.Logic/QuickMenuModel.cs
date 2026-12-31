@@ -5,7 +5,7 @@ namespace App.Ui.Logic;
 /// <summary>Volume, Brightness and Limit are rows that left and right adjust.</summary>
 public enum QuickKind { Action, Volume, Info, Brightness, Limit }
 
-/// <param name="Id">back, close, frames, volume, brightness, limit, show:ID, network, wifi, bluetooth, plans, plan:ID, leave, power, sleep, restart, shutDown, yes, no.</param>
+/// <param name="Id">back, close, frames, volume, brightness, limit, show:ID, network, wifi, bluetooth, plans, plan:ID, hidden, leave, power, sleep, restart, shutDown, yes, no.</param>
 public sealed record QuickItem(string Id, string Label, string Value = "", QuickKind Kind = QuickKind.Action);
 
 public sealed record QuickAttention(string Id, string Title, string Process);
@@ -15,10 +15,11 @@ public sealed record QuickAttention(string Id, string Title, string Process);
 /// <param name="Power">What the Host can do: sleep, restart, shutDown.</param>
 /// <param name="Brightness">0 to 1, or null where no screen lets it be set.</param>
 /// <param name="Wifi">On or off, or null where there is none to switch.</param>
+/// <param name="HiddenGames">The Host keeps hidden games behind a PIN. The row for them is offered from the home screen only.</param>
 /// <param name="Plans">The PC's power plans as id and name, one line each; empty where there is nothing to choose.</param>
 public sealed record QuickState(bool InGame, double? Volume, bool Muted, bool Online, IReadOnlyList<QuickAttention> Attention, IReadOnlyList<string> Power,
     double? Brightness = null, bool? Wifi = null, bool? Bluetooth = null, IReadOnlyList<(string Id, string Name)>? Plans = null, string? Plan = null,
-    double? Fps = null, double? LowFps = null, int? ProcessorLimit = null);
+    double? Fps = null, double? LowFps = null, int? ProcessorLimit = null, bool HiddenGames = false);
 
 /// <summary>
 /// The quick menu's rows and what pressing them means. It shows only what this PC and this moment offer: no
@@ -132,6 +133,7 @@ public sealed class QuickMenuModel
                 items.Add(new("limit", "Processor limit", limit >= 100 ? "Off" : string.Create(CultureInfo.InvariantCulture, $"{limit} %"), QuickKind.Limit));
             if (_state.Plans is { Count: > 1 } plans)
                 items.Add(new("plans", "Power plan", plans.FirstOrDefault(p => string.Equals(p.Id, _state.Plan, StringComparison.OrdinalIgnoreCase)).Name ?? ""));
+            if (_state is { InGame: false, HiddenGames: true }) items.Add(new("hidden", "Hidden games"));
             items.Add(new("leave", "Leave to the desktop", _state.InGame ? "The game keeps running" : ""));
             if (_state.Power.Count > 0) items.Add(new("power", "Power"));
         }
@@ -170,7 +172,7 @@ public sealed class QuickMenuModel
     }
 
     /// <summary>The focused row was chosen.</summary>
-    /// <returns>What the caller has to carry out (back, close, show:ID, leave, sleep, restart, shutDown, wifi:on, wifi:off, bluetooth:on, bluetooth:off, plan:ID), or null when the menu dealt with it or the row does nothing.</returns>
+    /// <returns>What the caller has to carry out (back, close, show:ID, hidden, leave, sleep, restart, shutDown, wifi:on, wifi:off, bluetooth:on, bluetooth:off, plan:ID), or null when the menu dealt with it or the row does nothing.</returns>
     public string? Press(out bool handled)
     {
         handled = true;

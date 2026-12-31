@@ -307,6 +307,24 @@ Assumption:  `HKCU\Software\Valve\Steam\SteamPath` names the folder; `libraryfol
 If it fails: Export diagnostics (they hold the log lines `steam.*` and `library.*`, no key). Say which games are missing or extra. Hide a tool with `steam.hiddenApps`
 Code:        src/Stores/Steam/SteamFiles.cs, src/Stores/Steam/Vdf.cs, src/Platform.Windows/SmallServices.cs (SteamRuntime)
 
+### WV-NEW-1: Games hidden in Steam are hidden in GameBase (number to be given by the build thread)
+Status:      UNVERIFIED-LIVE (the reader is VERIFIED-LOCAL against a file written to the layout that tools for this file describe, never against one a real client wrote)
+Risk:        High
+Steps:       1. In Steam, right-click a game, Manage, Hide this game. 2. Wait a minute, look at GameBase's library and home row. 3. If the game is still there, close Steam completely, start it again, wait a minute, look again. 4. Menu, Hidden games, choose a PIN, look at the list. 5. In Steam, View, Hidden games, unhide it; repeat 2 and 3.
+Expected:    2. The game is gone from the home row, the library and the search. 4. It is listed under Hidden, and its page says "Hidden in Steam". 5. It is back. The log says `steam.hidden` with a count and `found=True`
+Assumption:  The client mirrors its collections in `userdata/<id>/config/cloudstorage/cloud-storage-namespace-1.json` with the entry `user-collections.hidden`, and writes a change there while it runs or at the latest when it exits
+If it fails: Say whether step 3 was needed (then the client writes late), and whether the log says `found=False` (then the file is elsewhere or looks different; a diagnostics export does not hold it, so say whether the file exists and how its first 200 characters look, without the list of numbers). Until fixed: "Hide this game" on the game's page in GameBase does the same. `steam.respectHidden` = `off` stops the reading
+Code:        src/Stores/Steam/SteamFiles.cs (HiddenApps), src/Stores/Steam/SteamStore.cs (ReadHidden), src/Library/MergedLibrary.cs (HiddenBy)
+
+### WV-NEW-2: Hiding a game here, and the PIN before the hidden games (number to be given by the build thread)
+Status:      VERIFIED-CI for the logic (pipe tests and the scripted run `hidden` on the packaged demo); UNVERIFIED-LIVE on a real PC with a controller
+Risk:        Medium
+Steps:       1. Open a game's page, Collections and settings, Hide this game. 2. Open the menu from the home screen, Hidden games, choose a PIN of 4 digits, enter it twice. 3. Go back to Home, open Hidden games again, enter a wrong PIN, then the right one. 4. On the hidden game's page: Show this game again. 5. Settings, Stores and accounts, PIN for hidden games: change it to 6 digits. 6. Enter a wrong PIN five times.
+Expected:    1. The game leaves the home row, library and search at once. 2. The library opens on the filter Hidden with that game. 3. Leaving the library locked it; the wrong PIN says "That is not the PIN." and shows nothing. 4. It is back in the library. 5. The old PIN is asked first; afterwards only the new one opens. 6. The fifth costs 30 seconds, and says so. `hidden-pin.json` in the data folder holds no PIN, and deleting it lets a new one be chosen
+Assumption:  The on-screen keyboard's number row is comfortable enough for a PIN with a controller
+If it fails: Say which step, and what the screen said. A forgotten PIN: delete `hidden-pin.json` in the data folder
+Code:        src/Core/Config/PinLock.cs, src/Host/HostServer.cs, src/Ui/HiddenGames.cs, src/Ui.Logic/LibraryView.cs
+
 ### WV-041: A Steam game starts from GameBase, and the session follows it
 Status:      UNVERIFIED-LIVE (the launch through a stand-in client is VERIFIED-LOCAL)
 Risk:        High

@@ -8,9 +8,11 @@ namespace App.Library;
 /// <param name="Copies">All copies, the best store first. One entry for a game that only one store has.</param>
 /// <param name="PlaytimeMinutes">Played in all copies together.</param>
 /// <param name="Collections">The collections any copy is in.</param>
+/// <param name="HiddenBy">Null for a game that is shown. "user" when the user hid it here, otherwise the store whose own program hides it.</param>
 public sealed record MergedGame(LibraryGame Shown, IReadOnlyList<LibraryGame> Copies, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
-    string? Cover, string? Hero, IReadOnlyList<string> Collections)
+    string? Cover, string? Hero, IReadOnlyList<string> Collections, string? HiddenBy = null)
 {
+    public bool Hidden => HiddenBy is not null;
     public string Id => Shown.Id;
 }
 
@@ -20,7 +22,21 @@ public sealed record MergedGame(LibraryGame Shown, IReadOnlyList<LibraryGame> Co
 /// </summary>
 public static class MergedLibrary
 {
-    public static IReadOnlyList<MergedGame> Build(IReadOnlyCollection<LibraryGame> games, Func<string, GameChoice> choice)
+    public const string HiddenByUser = "user";
+
+    /// <summary>
+    /// Whether a game is hidden, and by whom. What the user said here about any copy decides, and hiding wins
+    /// over showing. Without a word from the user, a game is hidden when a store's own program hides a copy of it.
+    /// </summary>
+    public static string? HiddenBy(IReadOnlyList<LibraryGame> copies, Func<string, GameChoice> choice, Func<LibraryGame, bool>? hiddenInStore)
+    {
+        var said = copies.Select(c => choice(c.Id).Hidden).Where(h => h is not null).ToList();
+        if (said.Count > 0) return said.Contains(true) ? HiddenByUser : null;
+        return hiddenInStore is null ? null : copies.FirstOrDefault(hiddenInStore)?.Game.Store;
+    }
+
+    /// <param name="hiddenInStore">True for a copy that its store's own program hides. Null where no store can tell.</param>
+    public static IReadOnlyList<MergedGame> Build(IReadOnlyCollection<LibraryGame> games, Func<string, GameChoice> choice, Func<LibraryGame, bool>? hiddenInStore = null)
     {
         var groups = Groups(games, choice);
         var merged = new List<MergedGame>();
@@ -36,7 +52,8 @@ public static class MergedLibrary
             merged.Add(new(shown, copies, (int)Math.Min(int.MaxValue, copies.Sum(c => (long)c.Game.PlaytimeMinutes)), last,
                 pictured.Select(c => c.Art.Cover ?? c.Art.Header).FirstOrDefault(p => p is not null), pictured.Select(c => c.Art.Hero).FirstOrDefault(p => p is not null),
                 [.. copies.SelectMany(c => choice(c.Id).Collections).Distinct(StringComparer.OrdinalIgnoreCase)
-                    .OrderBy(n => n == GameChoices.Favorites ? 0 : 1).ThenBy(n => n, StringComparer.OrdinalIgnoreCase)]));
+                    .OrderBy(n => n == GameChoices.Favorites ? 0 : 1).ThenBy(n => n, StringComparer.OrdinalIgnoreCase)],
+                HiddenBy(copies, choice, hiddenInStore)));
         }
         return merged;
     }

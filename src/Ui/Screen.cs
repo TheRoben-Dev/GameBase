@@ -55,6 +55,10 @@ public sealed class Context
     /// <summary>The Host can list the Start menu's programs, to add one as a game.</summary>
     public bool Programs { get; set; }
     public bool Interrupters { get; set; }
+    /// <summary>The Host keeps hidden games behind a PIN.</summary>
+    public bool Hiding { get; set; }
+    /// <summary>Asks for the PIN so far and then for a new one.</summary>
+    public Action ChangeHiddenPin { get; set; } = () => { };
 
     /// <summary>The entry with this id, or the one that holds the copy with this id.</summary>
     public HomeGame? Game(string id) => Games.FirstOrDefault(g => g.Id == id) ?? Games.FirstOrDefault(g => g.Copies.Length > 0 && g.Is(id));

@@ -167,6 +167,74 @@ public sealed class SteamFiles(string root)
         return result;
     }
 
+    /// <summary>
+    /// The apps this account hid in the Steam client's library, or null when no file says anything about it.
+    /// Valve documents none of this. Since the library of 2019 the client keeps collections, the hidden one among
+    /// them, in a key-value store that it syncs between PCs, and mirrors it in plain text in
+    /// userdata/ID/config/cloudstorage/cloud-storage-namespace-1.json: an array of [key, entry] pairs, where the
+    /// entry of "user-collections.hidden" carries a "value" that is itself JSON with the lists "added" and
+    /// "removed". Before that, an app's block in userdata/ID/7/remote/sharedconfig.vdf carried "hidden" "1"; that
+    /// file is only asked when the newer one is not there, because the client stopped updating it.
+    /// </summary>
+    public IReadOnlySet<uint>? HiddenApps(SteamUser user)
+    {
+        var folder = Path.Combine(Root, "userdata", user.AccountId.ToString(CultureInfo.InvariantCulture));
+        if (ReadFile(Path.Combine(folder, "config", "cloudstorage", "cloud-storage-namespace-1.json")) is { } json && HiddenFromCloudStorage(json) is { } hidden) return hidden;
+        if (Vdf.ParseFile(Path.Combine(folder, "7", "remote", "sharedconfig.vdf"))?.Find("UserRoamingConfigStore", "Software", "Valve", "Steam", "apps") is not { } apps) return null;
+        var old = new HashSet<uint>();
+        foreach (var (key, node) in apps.Children)
+            if (uint.TryParse(key, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0 && node.Text("hidden") == "1") old.Add(id);
+        return old;
+    }
+
+    /// <summary>The hidden collection out of the text of cloud-storage-namespace-1.json. Null for text that is not that file.</summary>
+    public static IReadOnlySet<uint>? HiddenFromCloudStorage(string json)
+    {
+        try
+        {
+            using var document = System.Text.Json.JsonDocument.Parse(json, new() { MaxDepth = 16, AllowTrailingCommas = true });
+            if (document.RootElement.ValueKind != System.Text.Json.JsonValueKind.Array) return null;
+            var hidden = new HashSet<uint>();
+            foreach (var pair in document.RootElement.EnumerateArray())
+            {
+                if (pair.ValueKind != System.Text.Json.JsonValueKind.Array || pair.GetArrayLength() != 2) continue;
+                var (key, entry) = (pair[0], pair[1]);
+                if (key.ValueKind != System.Text.Json.JsonValueKind.String || key.GetString() != "user-collections.hidden" || entry.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                // A collection that was deleted leaves an entry without a value behind.
+                if (entry.TryGetProperty("is_deleted", out var deleted) && deleted.ValueKind == System.Text.Json.JsonValueKind.True) continue;
+                if (!entry.TryGetProperty("value", out var value) || value.ValueKind != System.Text.Json.JsonValueKind.String) continue;
+                using var collection = System.Text.Json.JsonDocument.Parse(value.GetString()!, new() { MaxDepth = 8 });
+                if (collection.RootElement.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                var removed = Ids(collection.RootElement, "removed").ToHashSet();
+                foreach (var id in Ids(collection.RootElement, "added")) if (!removed.Contains(id)) hidden.Add(id);
+            }
+            // The file is there and readable: no entry means that nothing is hidden.
+            return hidden;
+        }
+        catch (Exception e) when (e is System.Text.Json.JsonException or InvalidOperationException) { return null; }
+
+        static IEnumerable<uint> Ids(System.Text.Json.JsonElement collection, string name)
+        {
+            if (!collection.TryGetProperty(name, out var list) || list.ValueKind != System.Text.Json.JsonValueKind.Array) yield break;
+            foreach (var item in list.EnumerateArray())
+                if (item.ValueKind == System.Text.Json.JsonValueKind.Number && item.TryGetUInt32(out var id) && id > 0) yield return id;
+        }
+    }
+
+    // Steam may be writing the file at this moment, so it is opened without asking for it alone.
+    private static string? ReadFile(string path)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (stream.Length > Vdf.MaxLength) return null;
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
+    }
+
     /// <summary>SteamIDs of individual accounts in the public universe start at this value. https://developer.valvesoftware.com/wiki/SteamID</summary>
     public const ulong FirstPersonId = 76561197960265728;
 

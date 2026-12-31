@@ -44,6 +44,7 @@ public partial class Main : Control
     private string _typed = "";
     private int _erase;
     private bool _wasTyping;
+    private HiddenGames _hidden = null!;
     private Sounds _sounds = null!;
     private Ambience _ambience = null!;
     private MediaFiles _media = MediaFiles.None;
@@ -185,6 +186,12 @@ public partial class Main : Control
             _onlyOpen = false;
             ChangeSettings(_simPlatform ? _settings with { DemoSetupDone = true } : _settings with { SetupDone = true });
         }) { ZIndex = 1 });
+        _hidden = new(_context, (title, start, done, secret, length) => _pages.Write(title, start, done, secret, length), () =>
+        {
+            _pages.OpenSection(Section.Library);
+            _pages.Library.ShowHidden();
+        });
+        _context.ChangeHiddenPin = _hidden.ChangePin;
         _sectionNames = [.. _pages.Bar.Sections.Select(SectionBar.NameOf)];
         _pages.SetHomeCover(() => _shelf.Count > 0 ? (_shelf.FocusCenter, _shelf.FocusSize) : null);
         // The focused card is raised above its neighbours, so everything that covers the row is raised further.
@@ -231,6 +238,7 @@ public partial class Main : Control
         _context.GameDisplay = welcome.Features.Contains("gameDisplay");
         _context.Programs = welcome.Features.Contains("programs");
         _context.Interrupters = welcome.Features.Contains("interrupters");
+        _context.Hiding = welcome.Features.Contains("hidden");
         _strict = welcome.Features.Contains("strict");
         if (_context.HostSettings) _link.Send(new GetSettings(), reply =>
         {
@@ -309,7 +317,7 @@ public partial class Main : Control
             _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed, g.State, g.Progress, g.Store, g.Owned, g.SizeBytes,
                 g.Collections is { Count: > 0 } collections ? string.Join('\n', collections) : "", g.KeepShell,
                 g.Copies is { Count: > 1 } copies ? HomeGame.CopiesText(copies.Select(c => new GameCopy(c.Id, c.Store, c.Installed, c.State))) : "",
-                g.Display is { } d ? new GameWish(d.Width, d.Height, d.RefreshHz, d.Hdr) : null);
+                g.Display is { } d ? new GameWish(d.Width, d.Height, d.RefreshHz, d.Hdr) : null, g.HiddenBy ?? "");
             _art.SetFile(Artwork.CoverKey(g.Id), g.Cover);
             _art.SetFile(Artwork.HeroKey(g.Id), g.Hero);
         }
@@ -319,7 +327,8 @@ public partial class Main : Control
         _context.LibraryVersion++;
         _pages.Bar.Offer(friends: _context.Stores.Any(s => s.Features.Contains("friends")), downloads: _context.Stores.Any(s => s.Features.Contains("install")));
         _sectionNames = [.. _pages.Bar.Sections.Select(SectionBar.NameOf)];
-        var row = HomeRow.Pick(_library.Values, HomeGames);
+        // Hidden games never stand in the home row, also while they are unlocked.
+        var row = HomeRow.Pick(_library.Values.Where(g => !g.Hidden), HomeGames);
         // The row is only rebuilt when it really differs. A picture that arrived changes nothing about it.
         if (!_libraryLoaded || !HomeRow.SameGames(row, _row)) _shelf.SetGames(row);
         // The same games with other numbers, such as a download that moved on: nothing on screen starts over.
@@ -539,6 +548,8 @@ public partial class Main : Control
         var pixelsPerUnit = view.Y > 0 ? GetWindow().Size.Y / view.Y : 1;
         _shelf.PixelsPerUnit = _splash.PixelsPerUnit = pixelsPerUnit;
         Mark("input");
+        // The hidden games are in sight only in the library. Going anywhere else locks them again.
+        if (_hidden.Unlocked && _pages.Section != Section.Library) _hidden.Lock();
         var homeSection = _pages.Section == Section.Home && !_pages.GameOpen;
         // What the open screen shows comes first. The home row's images wait their turn while it is not in front.
         _art.Pump(key => _splash.Wants(key) ? 0 : _pages.Priority(key) ?? (_shelf.Priority(key) is { } p ? homeSection ? p : p + 100 : null),
@@ -951,7 +962,7 @@ public partial class Main : Control
     private QuickState MenuState(bool inGame) => new(inGame, _system?.Volume, _system?.Muted ?? false, _session?.Online ?? true,
         [.. (_session?.Attention ?? []).Select(a => new QuickAttention(a.Id, a.Title, a.Process))], _system?.Power ?? [],
         _system?.Brightness, _system?.Wifi, _system?.Bluetooth, _system?.Plans is { } plans ? [.. plans.Select(p => (p.Id, p.Name))] : null, _system?.Plan,
-        _system?.Fps, _system?.LowFps, _system?.ProcessorLimit);
+        _system?.Fps, _system?.LowFps, _system?.ProcessorLimit, HiddenGames: !inGame && _context.Hiding);
 
     private void AskSystem()
     {
@@ -1009,6 +1020,10 @@ public partial class Main : Control
                 _homeMenu = false;
                 AskToLeave();
                 break;
+            case "hidden":
+                CloseMenu(inGame);
+                OpenHiddenGames();
+                break;
             case "sleep" or "restart" or "shutDown":
                 Play(UiSound.Back);
                 if (action == "sleep") CloseMenu(inGame);
@@ -1037,6 +1052,11 @@ public partial class Main : Control
                 break;
         }
     }
+
+    /// <summary>The menu's "Hidden games": asks for the PIN, then shows them in the library under their own filter.</summary>
+    private void OpenHiddenGames() => _hidden.Open();
+
+    public HiddenGames HiddenGames => _hidden;
 
     private void CloseMenu(bool inGame)
     {

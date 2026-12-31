@@ -16,6 +16,7 @@ public sealed class LibraryService(LibraryDb db, IReadOnlyList<IStoreProvider> s
     public TimeSpan StoreTimeout { get; init; } = TimeSpan.FromSeconds(60);
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _refreshing = new(1, 1);
+    private int _hiddenSeen;
     private ImmutableDictionary<string, LibraryGame> _games = ImmutableDictionary.Create<string, LibraryGame>(StringComparer.Ordinal);
     private ImmutableDictionary<string, StoreProblem> _problems = ImmutableDictionary<string, StoreProblem>.Empty;
 
@@ -28,6 +29,8 @@ public sealed class LibraryService(LibraryDb db, IReadOnlyList<IStoreProvider> s
     public IReadOnlyList<IStoreProvider> Stores => stores;
 
     public LibraryGame? Find(string id) => _games.GetValueOrDefault(id);
+    /// <summary>True for a game its store's own program hides, where the store can tell.</summary>
+    public bool HiddenInStore(LibraryGame game) => StoreOf(game) is IStoreHidden store && store.HiddenInStore(game.Game);
     public IStoreProvider? StoreOf(LibraryGame game) => stores.FirstOrDefault(s => s.Id == game.Game.Store);
 
     /// <summary>What was known when the program last ran. Fast, local, and enough to show the home screen.</summary>
@@ -112,6 +115,9 @@ public sealed class LibraryService(LibraryDb db, IReadOnlyList<IStoreProvider> s
                     }
                 }
             })).ConfigureAwait(false);
+            // What a store's own program hides is read along with its games, and changes what the library shows.
+            var hidden = stores.OfType<IStoreHidden>().Sum(s => s.HiddenVersion);
+            if (hidden != _hiddenSeen) (_hiddenSeen, changed) = (hidden, true);
             if (changed) Changed?.Invoke();
         }
         finally
