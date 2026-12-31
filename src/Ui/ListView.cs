@@ -6,7 +6,10 @@ namespace App.Ui;
 /// <param name="Value">Stands at the right end of the row, such as a setting's current value.</param>
 /// <param name="Progress">0 to 1 draws a bar along the row's lower edge.</param>
 /// <param name="Faint">For rows that are there but matter less, such as friends who are offline.</param>
-public sealed record ListRow(string Title, string? Detail = null, string? Value = null, double? Progress = null, bool Faint = false, bool Paused = false);
+/// <param name="Picture">The name of a small square picture at the row's start, as <see cref="Artwork"/> knows it. Painted from the name until a real one is there.</param>
+/// <param name="Dot">A dot of this color on the picture's corner, such as a friend's state.</param>
+public sealed record ListRow(string Title, string? Detail = null, string? Value = null, double? Progress = null, bool Faint = false, bool Paused = false,
+    string? Picture = null, Color? Dot = null);
 
 /// <summary>
 /// A list from top to bottom: friends, downloads, achievements, settings, a page's actions. Only the rows on
@@ -19,6 +22,10 @@ public partial class ListView : Control
         public readonly Label Title = New(Styles.Row), Detail = New(Styles.RowDetail), Value = New(Styles.RowDetail);
         public readonly ColorRect Track = new() { Color = new(0, 0, 0, 0.5f), MouseFilter = MouseFilterEnum.Ignore };
         public readonly ColorRect Fill = new() { MouseFilter = MouseFilterEnum.Ignore };
+        public readonly ColorRect Plate = new() { Color = new(1, 1, 1, 0.08f), MouseFilter = MouseFilterEnum.Ignore };
+        public readonly TextureRect Picture = new() { MouseFilter = MouseFilterEnum.Ignore, ExpandMode = TextureRect.ExpandModeEnum.IgnoreSize, StretchMode = TextureRect.StretchModeEnum.Scale };
+        public readonly Panel Dot = new() { MouseFilter = MouseFilterEnum.Ignore };
+        public readonly StyleBoxFlat DotBox = new() { BorderColor = new(0.05f, 0.06f, 0.09f, 1) };
         public ListRow? Row;
         public int Index = -1, Seen;
         /// <summary>How wide the value is when written out, measured when it is set.</summary>
@@ -44,7 +51,13 @@ public partial class ListView : Control
     public float RowHeight { get; set; } = 66;
     /// <summary>False while another part of the screen has the input. The highlight then steps back.</summary>
     public bool Active { get; set; } = true;
+    /// <summary>Where rows get their pictures from. Without it, rows show none.</summary>
+    public Artwork? Art { get; set; }
+    /// <summary>The size at which row pictures are made, in pixels: enough for a tall row on a 4K screen.</summary>
+    public const int PictureSize = 128;
     public int Count => _rows.Count;
+    /// <summary>The rows that are on screen now, the first and the one after the last.</summary>
+    public (int First, int End) Shown { get; private set; }
     public int Focus => Model.Focus;
 
     public ListView()
@@ -65,7 +78,8 @@ public partial class ListView : Control
         while (_slots.Count < count)
         {
             var slot = new Slot();
-            foreach (var node in new Control[] { slot.Title, slot.Detail, slot.Value, slot.Track, slot.Fill })
+            slot.Dot.AddThemeStyleboxOverride("panel", slot.DotBox);
+            foreach (var node in new Control[] { slot.Title, slot.Detail, slot.Value, slot.Track, slot.Fill, slot.Plate, slot.Picture, slot.Dot })
             {
                 node.Visible = false;
                 AddChild(node);
@@ -119,6 +133,7 @@ public partial class ListView : Control
         const float pad = 24;
         var first = Mathf.FloorToInt(scroll) - 1;
         _frame++;
+        Shown = (Math.Max(0, first), Math.Min(_rows.Count, first + visible + 3));
         for (var index = Math.Max(0, first); index < _rows.Count && index <= first + visible + 2; index++)
         {
             // A row keeps its slot while it is on screen, so scrolling rewrites no text.
@@ -144,14 +159,17 @@ public partial class ListView : Control
                     : font.GetStringSize(row.Value, HorizontalAlignment.Left, -1, fontSize).X + 10;
             }
             var valueWidth = string.IsNullOrEmpty(row.Value) ? 0 : Mathf.Min(area.Size.X * 0.6f, slot.ValueWidth > 0 ? slot.ValueWidth : 520);
-            var textWidth = area.Size.X - pad * 2 - valueWidth - (valueWidth > 0 ? 16 : 0);
+            // A picture is a square that leaves the row some air above and below, and the text begins after it.
+            var picture = row.Picture is not null && Art is not null ? rowHeight - 22 * scale : 0;
+            var lead = picture > 0 ? picture + 20 : 0;
+            var textWidth = area.Size.X - pad * 2 - lead - valueWidth - (valueWidth > 0 ? 16 : 0);
             var twoLines = !string.IsNullOrEmpty(row.Detail);
             var barRoom = row.Progress is null ? 0 : 10;
             // The row under the highlight is drawn a little toward the middle, and the rows it passes give way and come back.
             var pull = Active && !reducedMotion ? Organic.Pull(index - barAt) * 7 : 0;
-            slot.Title.Position = new(pad + pull, y + (twoLines ? (6 - barRoom * 0.5f) * scale : 0));
+            slot.Title.Position = new(pad + lead + pull, y + (twoLines ? (6 - barRoom * 0.5f) * scale : 0));
             slot.Title.Size = new(textWidth, twoLines ? rowHeight * 0.5f : rowHeight - barRoom);
-            slot.Detail.Position = new(pad + pull, y + rowHeight * 0.5f - barRoom * 0.9f * scale);
+            slot.Detail.Position = new(pad + lead + pull, y + rowHeight * 0.5f - barRoom * 0.9f * scale);
             slot.Detail.Size = new(textWidth, rowHeight * 0.40f);
             slot.Value.Position = new(area.Size.X - pad - valueWidth, y);
             slot.Value.Size = new(valueWidth, rowHeight - barRoom);
@@ -162,6 +180,25 @@ public partial class ListView : Control
             slot.Detail.Visible = twoLines;
             slot.Value.Visible = valueWidth > 0;
             slot.Track.Visible = slot.Fill.Visible = row.Progress is not null;
+            slot.Plate.Visible = slot.Picture.Visible = picture > 0;
+            slot.Dot.Visible = picture > 0 && row.Dot is not null;
+            if (picture > 0)
+            {
+                var texture = Art!.Get(row.Picture!);
+                if (texture is null) Art.Want(row.Picture!, row.Picture!, PictureSize, PictureSize, mipmaps: true);
+                if (slot.Picture.Texture != texture) slot.Picture.Texture = texture;
+                slot.Plate.Position = slot.Picture.Position = new(pad + pull, y + (rowHeight - picture) / 2);
+                slot.Plate.Size = slot.Picture.Size = new(picture, picture);
+                slot.Picture.Modulate = new(1, 1, 1, row.Faint ? 0.45f : focused ? 1 : 0.86f);
+                if (row.Dot is { } dot)
+                {
+                    var size = Mathf.Round(picture * 0.3f);
+                    if (slot.DotBox.BgColor != dot) slot.DotBox.BgColor = dot;
+                    if (slot.DotBox.CornerRadiusTopLeft != (int)size) { slot.DotBox.SetCornerRadiusAll((int)size); slot.DotBox.SetBorderWidthAll(Math.Max(2, (int)(size * 0.18f))); }
+                    slot.Dot.Position = slot.Picture.Position + new Vector2(picture - size * 0.72f, picture - size * 0.72f);
+                    slot.Dot.Size = new(size, size);
+                }
+            }
             if (row.Progress is { } progress)
             {
                 var width = area.Size.X - pad * 2;
@@ -174,6 +211,7 @@ public partial class ListView : Control
         {
             if (slot.Seen == _frame) continue;
             slot.Title.Visible = slot.Detail.Visible = slot.Value.Visible = slot.Track.Visible = slot.Fill.Visible = false;
+            slot.Plate.Visible = slot.Picture.Visible = slot.Dot.Visible = false;
             slot.Index = -1;
         }
     }

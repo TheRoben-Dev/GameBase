@@ -64,6 +64,42 @@ public sealed class LibraryTests : IDisposable
     }
 
     // Long enough for a busy test machine to schedule a healthy store; only the test with a hanging store waits this long.
+    [Fact]
+    public async Task A_friends_picture_is_fetched_once_from_the_stores_own_servers_and_a_new_one_replaces_it()
+    {
+        using var db = new LibraryDb(null);
+        var web = new FakeWeb();
+        web.AnswerBytes("avatars.steamstatic.com", [0xFF, 0xD8, 0xFF, 0xE0, 1, 2, 3]);
+        var folder = Directory.CreateTempSubdirectory("gm-avatars-").FullName;
+        var service = new LibraryService(db, [], NullLog.Instance, _time) { Avatars = new(folder, new HttpClient(web), NullLog.Instance, _time) };
+        var mara = new Friend("steam", "76561197960265729", "Mara", FriendStatus.Online, null, null, "https://avatars.steamstatic.com/abc_full.jpg", null);
+        var elsewhere = mara with { Id = "76561197960265730", AvatarUrl = "https://example.com/steamstatic.com/x.jpg" };
+        var none = mara with { Id = "76561197960265731", AvatarUrl = null };
+        Assert.Null(service.AvatarFile(mara));
+
+        await service.FetchAvatarsAsync([mara, elsewhere, none], Ct);
+        var file = service.AvatarFile(mara);
+        Assert.True(File.Exists(file));
+        Assert.StartsWith(folder, file);
+        // Only Steam's picture servers are asked, whatever address a friend's entry names.
+        Assert.Equal(["https://avatars.steamstatic.com/abc_full.jpg"], web.Asked);
+        Assert.Null(service.AvatarFile(elsewhere));
+
+        await service.FetchAvatarsAsync([mara, none], Ct);
+        Assert.Single(web.Asked);
+        var changed = mara with { AvatarUrl = "https://avatars.steamstatic.com/def_full.jpg" };
+        Assert.Null(service.AvatarFile(changed));
+        await service.FetchAvatarsAsync([changed], Ct);
+        Assert.NotEqual(file, service.AvatarFile(changed));
+
+        // With downloads turned off, what is here is shown and nothing is asked.
+        var quiet = new LibraryService(db, [], NullLog.Instance, _time) { Avatars = new(folder, new HttpClient(web), NullLog.Instance, _time), AvatarDownload = false };
+        await quiet.FetchAvatarsAsync([mara with { AvatarUrl = "https://avatars.steamstatic.com/ghi_full.jpg" }], Ct);
+        Assert.Equal(2, web.Asked.Count);
+        Assert.Equal(file, quiet.AvatarFile(mara));
+        Directory.Delete(folder, true);
+    }
+
     private LibraryService Service(LibraryDb db, params IStoreProvider[] stores) => new(db, stores, NullLog.Instance, _time) { StoreTimeout = TimeSpan.FromSeconds(3) };
 
     [Fact]

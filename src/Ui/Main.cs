@@ -636,7 +636,7 @@ public partial class Main : Control
         {
             // Another program's window is in front and has the controller as its mouse. If this screen can be seen
             // around it, it says so, and how to get back.
-            _hud.SetFocus("Another window is in front", "The left stick moves its pointer, A clicks. To come back here, press the Windows key, or hold Back and Start for one second.");
+            _hud.SetFocus("Another window is in front", "The left stick moves its pointer, A clicks, and pressing the right stick in opens the keyboard to write. To come back here, press the Windows key, or hold Back and Start for one second.");
             _hud.SetHints();
         }
         else if (_confirmLeave)

@@ -236,7 +236,10 @@ public sealed record AchievementsData(string GameId, IReadOnlyList<AchievementDt
 public sealed record AchievementDto(string Id, string Name, string? Description, bool Unlocked, DateTimeOffset? UnlockedAt, string? IconUrl, bool Hidden);
 public sealed record FriendsData(IReadOnlyList<FriendDto> Friends, string? Problem, bool Fresh) : HostMessage;
 /// <param name="Status">offline, online, busy, away, snooze, lookingToTrade or lookingToPlay.</param>
-public sealed record FriendDto(string Store, string Id, string Name, string Status, string? GameTitle, string? GameId, string? AvatarUrl, DateTimeOffset? LastSeen);
+/// <param name="GameId">The store's own id of the game being played, where the store says it.</param>
+/// <param name="AvatarFile">The friend's picture as a file on this PC, once it was fetched.</param>
+public sealed record FriendDto(string Store, string Id, string Name, string Status, string? GameTitle, string? GameId, string? AvatarUrl, DateTimeOffset? LastSeen,
+    string? AvatarFile = null);
 /// <summary>A reply to getSettings and setSetting: the settings as they are stored now.</summary>
 /// <param name="SessionUndecided">Nobody has chosen yet between the full session and safe mode. Until then sessions run in safe mode, and the setup asks.</param>
 public sealed record SettingsData(IReadOnlyList<SettingDto> Settings, bool SessionUndecided = false) : HostMessage;

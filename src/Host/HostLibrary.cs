@@ -71,7 +71,12 @@ public sealed class HostLibrary : IDisposable
             stores.AddRange(others.Where(s => !off.Contains(s.Id)));
         }
         if (off.Count > 0) log.Info("stores.left-out", ("stores", string.Join(',', off.Order(StringComparer.Ordinal))));
-        Library = new LibraryService(_db, stores, log, TimeProvider.System);
+        Library = new LibraryService(_db, stores, log, TimeProvider.System)
+        {
+            // Friends' pictures come from the same servers as the games' and follow the same switch.
+            Avatars = simulated is null || web is not null ? new ArtCache(Path.Combine(paths.Cache, "art"), _http, log, TimeProvider.System) : null,
+            AvatarDownload = flags.IsOn(FeatureFlags.SteamArtDownload),
+        };
     }
 
     /// <summary>Asks for a refresh of everything now, instead of at the next regular time.</summary>
