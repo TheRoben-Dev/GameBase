@@ -3,7 +3,7 @@
     <!-- The product name lives here and nowhere else. Executables, data folders, pipe names and UI text derive from it. -->
     <ProductName>GameBase</ProductName>
     <Product>$(ProductName)</Product>
-    <Version>1.0.0</Version>
+    <Version>1.0.1</Version>
     <!-- Lets the packaging test build the same code as a second, higher version, to update to. -->
     <Version Condition="'$(PRODUCT_BUILD_VERSION)' != ''">$(PRODUCT_BUILD_VERSION)</Version>
     <!-- The GitHub repository whose releases an installed copy updates from, and only when the user agreed to that. -->

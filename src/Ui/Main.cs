@@ -56,6 +56,13 @@ public partial class Main : Control
     private double _pendingFor, _inStage, _clock;
     private bool _sim, _idle, _confirmLeave, _lastWasPad, _enterSent, _libraryAsked, _quitting, _noEnter;
     private bool _startupReported, _libraryLoaded, _askUpdates, _updatesAsked, _canDemo, _canUpdate, _demoAsked;
+    private readonly PadEcho _echo = new();
+    private readonly Dictionary<string, bool> _keyWas = [];
+    private string _typedBefore = "";
+    private int _eraseBefore;
+    /// <summary>When the user asked for the desktop, on this UI's own clock. Null while nobody has.</summary>
+    private double? _leaveAsked;
+    private int _leaveSaid;
     private string? _updateNote;
     private UpdatesChanged? _updates;
     private int _padDevice = -1, _frames;
@@ -176,6 +183,7 @@ public partial class Main : Control
         AddChild(_sounds = new() { Volume = _settings.UiVolume });
         _hud.SetWordmark(_product);
 
+        Godot.Input.JoyConnectionChanged += (device, connected) => { if (!connected) _echo.Gone((int)device); };
         _link.Ready += OnReady;
         _link.Message += OnMessage;
         _link.Gone += reason => Leave($"host gone: {reason}");
@@ -368,7 +376,20 @@ public partial class Main : Control
                 if (change is { Changed: true, From: Stage.QuickMenu, To: Stage.InGame }) Play(UiSound.MenuClose);
                 break;
             case Stage.Leaving:
-                if (session.State == "desktop") Leave("session ended");
+                if (session.State == "desktop")
+                {
+                    // A scripted run also checks that nobody is left looking at a screen that says nothing.
+                    var said = _leaveAsked is not null;
+                    if (_script is not null) GD.Print($"leaving: it was said before the desktop came back: {(said ? "yes" : "NO")}");
+                    Leave("session ended", _script is not null && !said ? 1 : 0);
+                }
+                else if (change.Changed)
+                {
+                    // Also when the Host's own inputs began it: the desktop takes a moment to come back.
+                    _leaveAsked ??= _clock;
+                    (_homeMenu, _confirmLeave) = (false, false);
+                    _hud.Toast("Leaving to the desktop", 8);
+                }
                 break;
         }
         if (before?.Notices.Contains("launcher-window") != true && session.Notices.Contains("launcher-window")) Play(UiSound.MenuOpen);
@@ -380,14 +401,14 @@ public partial class Main : Control
 
     private string TitleOf(string gameId) => _library.TryGetValue(gameId, out var game) ? game.Title : _context.Game(gameId)?.Title ?? "";
 
-    private void Leave(string why)
+    private void Leave(string why, int code = 0)
     {
         if (_quitting) return;
         _quitting = true;
         SetIdle(false);
         GD.Print($"leaving: {why}; {_stats}");
         _link.Dispose();
-        GetTree().Quit();
+        GetTree().Quit(code);
     }
 
     public override void _Notification(int what)
@@ -400,8 +421,10 @@ public partial class Main : Control
     public override void _Input(InputEvent e)
     {
         // Which device spoke last decides the button names in the hints, and which controller gets the haptics.
+        if (e is InputEventJoypadButton moved) _echo.Button(e.Device, (int)moved.ButtonIndex, moved.Pressed, _clock);
         if (e is InputEventJoypadButton || e is InputEventJoypadMotion { AxisValue: > 0.5f or < -0.5f }) (_lastWasPad, _padDevice) = (true, e.Device);
-        else if (e is InputEventKey) _lastWasPad = false;
+        // A key that another program made out of a controller button is not a keyboard in use.
+        else if (e is InputEventKey && !_echo.Covers(_clock)) _lastWasPad = false;
         // While something is being written, a real keyboard types. Ctrl+V brings what was copied.
         if (_pages.Capturing && e is InputEventJoypadButton { Pressed: true } button)
         {
@@ -409,7 +432,7 @@ public partial class Main : Control
             GetViewport().SetInputAsHandled();
             return;
         }
-        if (!(_pages.Typing || _ask.Showing) || e is not InputEventKey { Pressed: true } key) return;
+        if (!(_pages.Typing || _ask.Showing) || e is not InputEventKey { Pressed: true } key || _echo.Covers(_clock)) return;
         if (key.Keycode == Key.Backspace) _erase++;
         else if (key.Keycode == Key.V && (key.CtrlPressed || key.MetaPressed)) _typed += DisplayServer.ClipboardGet();
         else if (key.Unicode >= 32 && key.Unicode != 127 && !key.CtrlPressed && !key.MetaPressed) _typed += char.ConvertFromUtf32((int)key.Unicode);
@@ -453,6 +476,7 @@ public partial class Main : Control
             _setupWanted = false;
             _pages.OpenSetup();
         }
+        WatchLeaving(stage);
         if (_script is null) ReadInput(dt, stage);
         else
         {
@@ -570,6 +594,13 @@ public partial class Main : Control
         _hud.SetSections(_pages.SetupOpen ? [] : _sectionNames, _pages.Bar.Index, names.Previous, names.Next);
         if (!_pages.AtHome) _hud.SetHints(_pages.Hints(names));
         else if (_homeMenu) _hud.SetHints((a, "Choose"), (b, "Back"));
+        else if (stage == Stage.Home && _session?.Notices.Contains("pointer") == true)
+        {
+            // Another program's window is in front and has the controller as its mouse. If this screen can be seen
+            // around it, it says so, and how to get back.
+            _hud.SetFocus("Another window is in front", "The left stick moves its pointer, A clicks. To come back here, press the Windows key, or hold Back and Start for one second.");
+            _hud.SetHints();
+        }
         else if (_confirmLeave)
         {
             _hud.SetFocus("Leave to the desktop?", _session is { Guarded: false } ? "" : "Everything is put back the way it was.");
@@ -664,13 +695,26 @@ public partial class Main : Control
     {
         // XInput reaches programs in the background too. This window acts only when it has focus, and never while
         // the Host uses the controller as a mouse on another window.
-        var mine = (_script is not null || DisplayServer.WindowIsFocused()) && _session?.Notices.Contains("pointer") != true;
+        // The Host says so when Windows has the keyboard somewhere else and yet nothing anyone could see stands
+        // before this screen. The controller then counts all the same; the Host is busy getting the keyboard back.
+        var mine = (_script is not null || DisplayServer.WindowIsFocused() || _session?.Notices.Contains("ui-alone") == true)
+            && _session?.Notices.Contains("pointer") != true;
         // While text is being written, letters are letters: only controllers and a few keys that write nothing give commands.
         var typing = _pages.Typing || _ask.Showing;
-        bool Down(StringName action) => mine && Controls.Down(typing ? Controls.PadOnly(action) : action);
-        bool Key(Key key) => mine && typing && Godot.Input.IsKeyPressed(key);
-        var horizontal = mine ? (Controls.Down(Controls.Right) ? 1 : 0) - (Controls.Down(Controls.Left) ? 1 : 0) : 0;
-        var vertical = mine ? (Controls.Down(Controls.Lower) ? 1 : 0) - (Controls.Down(Controls.Upper) ? 1 : 0) : 0;
+        // Keys count one frame late, and not at all while a controller button moves: see PadEcho. The frame is for
+        // the echo that arrives a moment before this program has seen the button itself.
+        var real = _script is null || _realScript;
+        var keys = !real || !_echo.Covers(_clock);
+        bool Settled(string name, bool now)
+        {
+            var before = _keyWas.GetValueOrDefault(name);
+            _keyWas[name] = now;
+            return keys && (real ? now && before : now);
+        }
+        bool Down(StringName action) => mine & (Controls.Down(Controls.PadOnly(action)) | (Settled(action.ToString(), Controls.KeyDown(action)) && !typing));
+        bool Key(Key key) => mine & typing & Settled(key.ToString(), Godot.Input.IsKeyPressed(key));
+        var horizontal = (Down(Controls.Right) ? 1 : 0) - (Down(Controls.Left) ? 1 : 0);
+        var vertical = (Down(Controls.Lower) ? 1 : 0) - (Down(Controls.Upper) ? 1 : 0);
         var down = new (string Name, bool Down)[]
         {
             ("accept", Down(Controls.Accept)), ("cancel", Down(Controls.Cancel) || Key(Godot.Key.Escape)), ("x", Down(Controls.X)), ("y", Down(Controls.Y)),
@@ -682,20 +726,30 @@ public partial class Main : Control
             // The meaning of the keys just changed. What is held right now belongs to the old meaning and starts nothing.
             _wasTyping = typing;
             foreach (var (name, held) in down) _held[name] = held;
-            (_typed, _erase) = ("", 0);
+            (_typed, _erase, _typedBefore, _eraseBefore) = ("", 0, "", 0);
             Act(dt, stage, new Pressed(horizontal, vertical));
             return;
         }
+        // What was written waits one frame as well, and is dropped when it turns out to be a controller's echo.
+        var (written, erased) = !real ? (_typed, _erase) : keys ? (_typedBefore, _eraseBefore) : ("", 0);
+        (_typedBefore, _eraseBefore) = !real || !keys ? ("", 0) : (_typed, _erase);
         var edges = new Dictionary<string, bool>();
         foreach (var (name, held) in down) edges[name] = Edge(name, held);
         var pressed = new Pressed(horizontal, vertical, edges["accept"], edges["cancel"], edges["x"], edges["y"], edges["menu"],
-            (edges["next"] ? 1 : 0) - (edges["previous"] ? 1 : 0), (edges["pageOn"] ? 1 : 0) - (edges["pageBack"] ? 1 : 0), typing ? _typed : null, typing ? _erase : 0);
+            (edges["next"] ? 1 : 0) - (edges["previous"] ? 1 : 0), (edges["pageOn"] ? 1 : 0) - (edges["pageBack"] ? 1 : 0), typing ? written : null, typing ? erased : 0);
         (_typed, _erase) = ("", 0);
         Act(dt, stage, pressed);
     }
 
     /// <summary>For the scripted run that presses real buttons: the same path a person's input takes.</summary>
-    public void ReadRealInput(float dt) => ReadInput(dt, _stage.Stage);
+    public void ReadRealInput(float dt)
+    {
+        _realScript = true;
+        ReadInput(dt, _stage.Stage);
+    }
+
+    /// <summary>The scripted run sends real controller and key events, so they are judged like a person's.</summary>
+    private bool _realScript;
     public bool ConfirmingLeave => _confirmLeave;
     public bool LastWasPad => _lastWasPad;
 
@@ -768,7 +822,7 @@ public partial class Main : Control
                 _confirmLeave = false;
                 Play(UiSound.Back);
                 ReportFrames("leaving");
-                _link.Send(new ExitSession());
+                AskToLeave();
             }
             else if (accept && _shelf.Count == 0)
             {
@@ -815,6 +869,35 @@ public partial class Main : Control
             if (menu && _sim) _link.Send(new SimControl(null, "menu"));
         }
         else if (stage == Stage.QuickMenu) ActMenu(pressed, dt, inGame: true);
+    }
+
+    /// <summary>
+    /// The user wants the desktop. The Host puts it back, which can take seconds; that it has begun is said at once,
+    /// and if nothing comes of it, the ways that need neither this UI nor its connection are named.
+    /// </summary>
+    private void AskToLeave()
+    {
+        if (_leaveAsked is not null) return;
+        (_leaveAsked, _leaveSaid) = (_clock, 0);
+        _hud.Toast("Leaving to the desktop", 8);
+        _link.Send(new ExitSession(), failed: _ => Leave("asked to leave"));
+    }
+
+    private void WatchLeaving(Stage stage)
+    {
+        if (_leaveAsked is not { } asked) return;
+        var waited = _clock - asked;
+        if (stage != Stage.Leaving && waited > 3 && _leaveSaid == 0)
+        {
+            // Three seconds and the Host has not even begun. Its own inputs do not go through this connection.
+            _leaveSaid = 1;
+            _hud.Toast("The way out is not answering. Hold Back and Start together for 3 seconds, or press Ctrl+Alt+Backspace.", 20);
+        }
+        else if (stage == Stage.Leaving && waited > 12 && _leaveSaid < 2)
+        {
+            _leaveSaid = 2;
+            _hud.Toast("Still putting the desktop back. If it does not come: Ctrl+Shift+Esc, Run new task, explorer.exe.", 30);
+        }
     }
 
     private void OpenMenu()
@@ -886,7 +969,7 @@ public partial class Main : Control
             case "leave":
                 Play(UiSound.Back);
                 _homeMenu = false;
-                _link.Send(new ExitSession(), failed: _ => Leave("asked to leave"));
+                AskToLeave();
                 break;
             case "sleep" or "restart" or "shutDown":
                 Play(UiSound.Back);

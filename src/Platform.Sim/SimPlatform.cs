@@ -45,7 +45,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     {
         var names = world.Processes.ToDictionary(p => p.Pid, p => p.Name);
         return [.. world.Windows.Select(w => new WindowInfo(w.Handle, w.Pid, names.GetValueOrDefault(w.Pid, "?"), w.ClassName, w.Title,
-            Visible: true, CoversMonitor: w is { Width: >= 1920, Height: >= 1080 }, Width: w.Width, Height: w.Height))];
+            Visible: !w.Hidden, CoversMonitor: w is { Width: >= 1920, Height: >= 1080 }, Width: w.Width, Height: w.Height))];
     }
 
     public FocusAttempt TakeFocus(WindowHandle handle, IReadOnlyList<string> methods) =>
@@ -161,7 +161,12 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
 
     // A volume of its own: the simulator never touches the sound of the machine it runs on.
     private AudioLevel _audio = new(0.6f, false);
-    public AudioLevel? Read() => _audio;
+    public AudioLevel? Read()
+    {
+        // A sound device that does not answer, for as long as the test holds it.
+        world.AudioHeld?.Wait();
+        return _audio;
+    }
     public bool Set(float level)
     {
         _audio = new(Math.Clamp(level, 0, 1), _audio.Muted && level <= 0);

@@ -117,6 +117,46 @@ public sealed class InputGuardTests : IDisposable
     }
 
     [Fact]
+    public void Exit_shortcut_leaves_once_asked_through_hotkey_and_hook_together()
+    {
+        var (guard, signals) = Start(blockKeys: true);
+        Assert.Contains("hotkey", guard.Active);
+        Assert.Contains("key-block", guard.Active);
+        Press(Ctrl, Alt, Backspace);
+        Assert.True(Support.WaitUntil(() => signals.Contains(InputSignal.Exit), 5));
+        Thread.Sleep(300);
+        Support.Report($"Exit shortcut in a full session: asked {signals.Count(s => s == InputSignal.Exit)} time(s), through the hotkey and the hook");
+        Assert.All(signals, signal => Assert.Equal(InputSignal.Exit, signal));
+        Assert.Equal(0, guard.BlockedKeys);
+    }
+
+    [Fact]
+    public void A_windows_key_held_since_before_the_session_is_not_left_stuck()
+    {
+        Support.RequireInteractiveDesktop(_windows);
+        // Version 1.0.0 held back the release of a Windows key whose press it had never seen. Windows then went on
+        // believing the key was down, and the exit shortcut is a hotkey that asks for exactly Ctrl and Alt.
+        keybd_event(LWin, 0, 0, 0);
+        try
+        {
+            Thread.Sleep(50);
+            var (guard, signals) = Start(blockKeys: true);
+            // Another key in between, so that the release opens no Start menu on this PC.
+            Press(F13);
+            keybd_event(LWin, 0, KeyUp, 0);
+            Thread.Sleep(200);
+            Assert.Equal(0, guard.BlockedKeys);
+            Assert.Empty(signals);
+            Press(Ctrl, Alt, Backspace);
+            Assert.True(Support.WaitUntil(() => signals.Contains(InputSignal.Exit), 5));
+        }
+        finally
+        {
+            keybd_event(LWin, 0, KeyUp, 0);
+        }
+    }
+
+    [Fact]
     public void Without_key_blocking_no_hook_is_installed()
     {
         var (guard, signals) = Start(blockKeys: false, shortcut: "ctrl+alt+f11");

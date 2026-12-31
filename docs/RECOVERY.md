@@ -9,6 +9,8 @@ A session closes Explorer, so the taskbar and desktop icons are gone while it ru
 
 Both are handled by the Host itself, so they work when the UI or the game is frozen. If the Host is frozen too, the Watchdog restores the desktop after 20 seconds.
 
+The screen says "Leaving to the desktop" as soon as leaving was asked for, whichever way. If "Exit to desktop" in a menu is not answered within 3 seconds, the screen names these two ways itself. If neither does anything: end `GameBase.Host.exe` in Task Manager (Ctrl+Shift+Esc), and the Watchdog puts the desktop back within about 5 seconds.
+
 ## By hand, with nothing installed
 
 1. Press **Ctrl+Shift+Esc**. Task Manager opens.

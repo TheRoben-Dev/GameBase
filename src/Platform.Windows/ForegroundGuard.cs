@@ -133,9 +133,10 @@ public sealed class ForegroundGuard : IForegroundGuard, IDisposable
             && rect.left <= monitor.rcMonitor.left && rect.top <= monitor.rcMonitor.top
             && rect.right >= monitor.rcMonitor.right && rect.bottom >= monitor.rcMonitor.bottom;
 
+        var offScreen = PInvoke.IsIconic(window) || PInvoke.MonitorFromWindow(window, MONITOR_FROM_FLAGS.MONITOR_DEFAULTTONULL).IsNull;
         return new(new((nint)window.Value), (int)pid, ProcessTracker.NameOf(pid), className, title,
             PInvoke.IsWindowVisible(window) && cloaked == 0, style.HasFlag(WINDOW_EX_STYLE.WS_EX_TOOLWINDOW), covers,
-            rect.right - rect.left, rect.bottom - rect.top);
+            rect.right - rect.left, rect.bottom - rect.top, offScreen);
     }
 
     /// <summary>

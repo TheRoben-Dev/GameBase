@@ -41,8 +41,7 @@ public sealed class InputGuard : IInputGuard, IDisposable
     private uint _threadId;
     private Timer? _timer;
     private DateTimeOffset _nextRefresh;
-    private bool _winDown, _winUsedAsModifier;
-    private volatile bool _hotkey;
+    private SystemKeyFilter? _keys;
     private int _polling;
     private PadButtons _comboSeen;
     private volatile bool _pointerMode;
@@ -112,7 +111,7 @@ public sealed class InputGuard : IInputGuard, IDisposable
     private void Run(InputGuardOptions options, ManualResetEventSlim ready)
     {
         _threadId = PInvoke.GetCurrentThreadId();
-        var hotkey = _hotkey = false;
+        var hotkey = false;
         if (options.ExitShortcut is { } shortcut)
         {
             var modifiers = HOT_KEY_MODIFIERS.MOD_NOREPEAT
@@ -120,9 +119,10 @@ public sealed class InputGuard : IInputGuard, IDisposable
                 | (shortcut.Modifiers.HasFlag(KeyModifiers.Control) ? HOT_KEY_MODIFIERS.MOD_CONTROL : 0)
                 | (shortcut.Modifiers.HasFlag(KeyModifiers.Shift) ? HOT_KEY_MODIFIERS.MOD_SHIFT : 0)
                 | (shortcut.Modifiers.HasFlag(KeyModifiers.Win) ? HOT_KEY_MODIFIERS.MOD_WIN : 0);
-            hotkey = _hotkey = PInvoke.RegisterHotKey(HWND.Null, HotkeyId, modifiers, (uint)shortcut.VirtualKey);
+            hotkey = PInvoke.RegisterHotKey(HWND.Null, HotkeyId, modifiers, (uint)shortcut.VirtualKey);
             if (hotkey) lock (_active) _active.Add("hotkey");
         }
+        _keys = new(options.ExitShortcut);
         var hook = options.BlockSystemKeys ? InstallHook() : null;
         if (hook is not null) lock (_active) _active.Add("key-block");
         ready.Set();
@@ -149,37 +149,15 @@ public sealed class InputGuard : IInputGuard, IDisposable
     /// <summary>Runs for every key on the PC, so it only looks and returns. A slow callback would get the hook removed.</summary>
     private LRESULT OnKey(int code, WPARAM wParam, LPARAM lParam)
     {
-        if (code == PInvoke.HC_ACTION)
+        if (code == PInvoke.HC_ACTION && _keys is { } filter)
         {
             var key = Marshal.PtrToStructure<KBDLLHOOKSTRUCT>(lParam);
             var down = (uint)wParam.Value is PInvoke.WM_KEYDOWN or PInvoke.WM_SYSKEYDOWN;
-            var alt = key.flags.HasFlag(KBDLLHOOKSTRUCT_FLAGS.LLKHF_ALTDOWN);
-            var vk = (VIRTUAL_KEY)key.vkCode;
-            var block = false;
-            if (vk is VIRTUAL_KEY.VK_LWIN or VIRTUAL_KEY.VK_RWIN)
-            {
-                block = true;
-                if (down && !_winDown) (_winDown, _winUsedAsModifier) = (true, false);
-                else if (!down)
-                {
-                    // The Windows key on its own opens our quick menu instead of the Start menu.
-                    if (_winDown && !_winUsedAsModifier) Signaled?.Invoke(InputSignal.Menu);
-                    _winDown = false;
-                }
-            }
-            else
-            {
-                if (_winDown && down) _winUsedAsModifier = true;
-                // Alt+Tab and Alt+Esc switch windows, Ctrl+Esc opens Start. Ctrl+Shift+Esc is Task Manager and must pass.
-                block = vk == VIRTUAL_KEY.VK_TAB && alt
-                    || vk == VIRTUAL_KEY.VK_ESCAPE && (alt || (IsDown(VIRTUAL_KEY.VK_CONTROL) && !IsDown(VIRTUAL_KEY.VK_SHIFT)))
-                    // With the Windows key held back, its combinations would arrive as plain keys. Hold those back too,
-                    // but only the presses: a release that is swallowed would leave a key stuck in the game.
-                    || (_winDown && down);
-                // If the hotkey could not be registered, this hook is the second way to catch the exit shortcut.
-                if (!_hotkey && down && _options?.ExitShortcut is { } exit && (int)key.vkCode == exit.VirtualKey && ModifiersAre(exit.Modifiers))
-                    Signaled?.Invoke(InputSignal.Exit);
-            }
+            var alt = key.flags.HasFlag(KBDLLHOOKSTRUCT_FLAGS.LLKHF_ALTDOWN) || IsDown(VIRTUAL_KEY.VK_MENU);
+            var (block, signal) = filter.Key((int)key.vkCode, down, alt, IsDown(VIRTUAL_KEY.VK_CONTROL), IsDown(VIRTUAL_KEY.VK_SHIFT));
+            // The exit shortcut is also a registered hotkey. Seen here as well, it works where the registration
+            // failed or the hotkey never arrives; leaving twice is leaving once.
+            if (signal is { } asked) Signaled?.Invoke(asked);
             if (block)
             {
                 BlockedKeys++;
@@ -190,10 +168,6 @@ public sealed class InputGuard : IInputGuard, IDisposable
     }
 
     private static bool IsDown(VIRTUAL_KEY key) => PInvoke.GetAsyncKeyState((int)key) < 0;
-
-    private bool ModifiersAre(KeyModifiers wanted) =>
-        IsDown(VIRTUAL_KEY.VK_CONTROL) == wanted.HasFlag(KeyModifiers.Control) && IsDown(VIRTUAL_KEY.VK_MENU) == wanted.HasFlag(KeyModifiers.Alt)
-        && IsDown(VIRTUAL_KEY.VK_SHIFT) == wanted.HasFlag(KeyModifiers.Shift) && _winDown == wanted.HasFlag(KeyModifiers.Win);
 
     private void Poll()
     {

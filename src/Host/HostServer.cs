@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO.Pipes;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -83,6 +84,10 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         }, CancellationToken.None);
 
         var greeted = false;
+        // What asks Windows or a file for something waits its turn here, one after the other and off the reading
+        // loop. Whatever such a request runs into, the loop goes on reading: leaving, starting and ending a game and
+        // the menu over a game never stand behind it.
+        var slow = Task.CompletedTask;
         try
         {
             while (await Frames.ReadAsync(pipe, ProtocolJson.Default.Request, ProtocolInfo.MaxRequestBytes, closed.Token) is { } request)
@@ -105,7 +110,17 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                     _ = ReplyLater(later, request, outbox.Writer);
                     continue;
                 }
-                var reply = Handle(request) with { Seq = request.Seq };
+                if (!Urgent(request))
+                {
+                    var queued = request;
+                    slow = slow.ContinueWith(_ => { if (queued.Seq != 0) outbox.Writer.TryWrite(Answer(queued)); else Answer(queued); },
+                        CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default);
+                    continue;
+                }
+                // A game starts with what was set just before it, such as its display. That is given a moment to
+                // be stored, and no more than a moment.
+                if (request is LaunchGame && !slow.IsCompleted) await Task.WhenAny(slow, Task.Delay(500, closed.Token));
+                var reply = Answer(request);
                 if (request.Seq != 0 && !outbox.Writer.TryWrite(reply)) break;
                 if (request is Hello) outbox.Writer.TryWrite(ToMessage(engine.View));
             }
@@ -125,6 +140,35 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             await closed.CancelAsync();
             await pipe.DisposeAsync();
             await writer;
+        }
+    }
+
+    /// <summary>Requests that only hand the session engine a command, or read what is in memory. They are answered at once, in the order they came.</summary>
+    private static bool Urgent(Request request) => request is Hello or GetLibrary or EnterSession or ExitSession or LaunchGame or ChooseLaunch
+        or OpenUi or ReturnToGame or CloseGame or ResolveAttention or TypeText or ReportPad or ReportFrames or PowerOff or StartDemo or SimControl;
+
+    private static readonly TimeSpan SlowRequest = TimeSpan.FromSeconds(3);
+
+    /// <summary>Handles one request. A request that fails costs its own answer and nothing else; one that takes long is named in the log while it still runs.</summary>
+    private HostMessage Answer(Request request)
+    {
+        var name = request.GetType().Name;
+        var done = 0;
+        var started = Stopwatch.GetTimestamp();
+        if (!Urgent(request))
+            _ = Task.Delay(SlowRequest).ContinueWith(_ => { if (Volatile.Read(ref done) == 0) log.Warn("ipc.request-slow", ("request", name), ("running", true)); }, TaskScheduler.Default);
+        try { return Handle(request) with { Seq = request.Seq }; }
+        catch (Exception e) when (e is not OutOfMemoryException)
+        {
+            log.Warn("ipc.request-failed", ("request", name), ("error", e));
+            return new Failure("failed", "The request could not be answered") { Seq = request.Seq };
+        }
+        finally
+        {
+            Volatile.Write(ref done, 1);
+            if (Stopwatch.GetElapsedTime(started) is var took && took > TimeSpan.FromSeconds(1))
+                log.Warn("ipc.request-slow", ("request", name), ("ms", (int)took.TotalMilliseconds));
+            else if (request is EnterSession or ExitSession or LaunchGame or PowerOff or StartDemo) log.Info("ipc.request", ("request", name));
         }
     }
 

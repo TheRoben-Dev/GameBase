@@ -232,6 +232,84 @@ public class FocusSessionTests
         Assert.Equal((SessionState.Overlay, "ui"), (rig.View.State, rig.FrontProcess));
     }
 
+    // From a real PC, version 1.0.0: in the first full session the home screen took no input at all. Nothing on
+    // screen stood before it, and at the home screen nobody looked at who had the keyboard.
+
+    [Fact]
+    public void At_the_home_screen_a_window_out_of_sight_never_keeps_the_keyboard_however_often_it_takes_it()
+    {
+        using var rig = new SimRig();
+        var thief = rig.World.StartProcess("steamwebhelper", @"C:\Steam\steamwebhelper.exe");
+        // It takes the keyboard back more often than a window is pushed away before the user is asked.
+        rig.World.OpenWindow(thief.Pid, "", "Chrome_WidgetWin_0", steals: 12, hidden: true);
+        // Met at once at first, then less and less often, so that a window that never gives up costs nothing.
+        rig.Run(60_000);
+        Assert.Equal((SessionState.Home, "ui"), (rig.View.State, rig.FrontProcess));
+        Assert.Equal(0, rig.World.Windows.Single(w => w.Pid == thief.Pid).StealsLeft);
+        // A window nobody can see is nothing to click on and nothing to list for the user.
+        Assert.False(rig.World.PointerMode);
+        Assert.DoesNotContain("pointer", rig.View.Notices);
+        Assert.Empty(rig.View.Attention);
+    }
+
+    [Fact]
+    public void At_the_home_screen_the_ui_hears_the_controller_while_a_window_out_of_sight_holds_the_keyboard()
+    {
+        using var rig = new SimRig();
+        var thief = rig.World.StartProcess("unseen", @"C:\Apps\unseen.exe");
+        // Windows will not give the keyboard back, whatever is tried.
+        rig.World.RefuseFocusFor = rig.Ui;
+        rig.World.OpenWindow(thief.Pid, "", width: 1, height: 1);
+        rig.Run(2000);
+        Assert.Equal("unseen", rig.FrontProcess);
+        Assert.Contains("ui-alone", rig.View.Notices);
+        Assert.DoesNotContain("pointer", rig.View.Notices);
+        // The moment Windows allows it, the keyboard is back, and nothing needs saying any more.
+        rig.World.RefuseFocusFor = default;
+        rig.Run(1000);
+        Assert.Equal("ui", rig.FrontProcess);
+        Assert.DoesNotContain("ui-alone", rig.View.Notices);
+    }
+
+    [Fact]
+    public void At_the_home_screen_a_window_that_was_pushed_away_and_kept_the_keyboard_is_tried_again()
+    {
+        using var rig = new SimRig();
+        var thief = rig.World.StartProcess("stubborn", @"C:\Apps\stubborn.exe");
+        rig.World.RefuseFocusFor = rig.Ui;
+        rig.World.OpenWindow(thief.Pid, "Stays where it is", width: 800, height: 600);
+        rig.Run(1000);
+        Assert.Equal("stubborn", rig.FrontProcess);
+        // It can be seen, so the UI is not told that it has the screen to itself.
+        Assert.DoesNotContain("ui-alone", rig.View.Notices);
+        rig.World.RefuseFocusFor = default;
+        rig.Run(1000);
+        Assert.Equal("ui", rig.FrontProcess);
+    }
+
+    [Fact]
+    public void At_the_home_screen_the_keyboard_never_stays_with_nobody()
+    {
+        using var rig = new SimRig();
+        Assert.Equal("ui", rig.FrontProcess);
+        rig.World.LoseForeground();
+        Assert.Equal("none", rig.FrontProcess);
+        rig.Run(1500);
+        Assert.Equal("ui", rig.FrontProcess);
+    }
+
+    [Fact]
+    public void A_window_the_user_can_see_and_chose_keeps_the_keyboard_at_the_home_screen()
+    {
+        using var rig = new SimRig();
+        rig.Engine.WelcomeNextWindow();
+        var settings = rig.World.StartProcess("systemsettings", @"C:\Windows\ImmersiveControlPanel\SystemSettings.exe");
+        rig.World.OpenWindow(settings.Pid, "Settings", "ApplicationFrameWindow", width: 1200, height: 800);
+        rig.Run(10_000);
+        Assert.Equal("systemsettings", rig.FrontProcess);
+        Assert.DoesNotContain("ui-alone", rig.View.Notices);
+    }
+
     [Fact]
     public void A_game_running_as_administrator_is_followed_and_flagged()
     {

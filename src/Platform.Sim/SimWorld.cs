@@ -13,6 +13,8 @@ public sealed class SimWindow
     public int Height { get; init; } = 1080;
     /// <summary>How often this window takes focus back after losing it.</summary>
     public int StealsLeft { get; set; }
+    /// <summary>A window that exists and can hold the keyboard, and that nobody can see.</summary>
+    public bool Hidden { get; set; }
 }
 
 /// <summary>
@@ -50,6 +52,8 @@ public sealed class SimWorld(TimeProvider time)
     public QuickFacts Quick { get; set; } = new(0.6, true, true);
     /// <summary>What the frame meter says about a running game. Null is a PC where nothing can measure it.</summary>
     public double? FrameRate { get; set; } = 118;
+    /// <summary>While set and not signalled, asking for the volume does not return: a device that hangs.</summary>
+    public ManualResetEventSlim? AudioHeld { get; set; }
     /// <summary>Windows takes no limited power plan, as where a policy forbids it.</summary>
     public bool PowerRefuses { get; set; }
     /// <summary>A PC with a single power plan, as most have now: nothing to choose.</summary>
@@ -185,12 +189,12 @@ public sealed class SimWorld(TimeProvider time)
         foreach (var w in windows) CloseWindow(w.Handle);
     }
 
-    public SimWindow OpenWindow(int pid, string title, string className = "SimWindow", bool activate = true, int steals = 0, int width = 1920, int height = 1080)
+    public SimWindow OpenWindow(int pid, string title, string className = "SimWindow", bool activate = true, int steals = 0, int width = 1920, int height = 1080, bool hidden = false)
     {
         SimWindow window;
         lock (_gate)
         {
-            window = new() { Handle = new(_nextHandle++), Pid = pid, ClassName = className, Title = title, StealsLeft = steals, Width = width, Height = height };
+            window = new() { Handle = new(_nextHandle++), Pid = pid, ClassName = className, Title = title, StealsLeft = steals, Width = width, Height = height, Hidden = hidden };
             _windows.Add(window);
         }
         Raise(WindowEventKind.Shown, window.Handle);
@@ -213,6 +217,12 @@ public sealed class SimWorld(TimeProvider time)
         }
         Raise(WindowEventKind.Destroyed, handle);
         if (!next.IsNone) Raise(WindowEventKind.Foreground, next);
+    }
+
+    /// <summary>Nothing has the keyboard, as after the window that had it went away and Windows chose no other. No event tells of it.</summary>
+    public void LoseForeground()
+    {
+        lock (_gate) Foreground = WindowHandle.None;
     }
 
     public bool Activate(WindowHandle handle)

@@ -106,6 +106,48 @@ public sealed class HoldDetector(PadButtons combo, TimeSpan menuHold, TimeSpan e
 }
 
 /// <summary>
+/// Decides, key by key, what the session keeps away from Windows: the Windows key and its combinations, Alt+Tab,
+/// Alt+Esc and Ctrl+Esc. Ctrl+Shift+Esc is Task Manager and always passes. It also sees the exit shortcut go by,
+/// as a second way beside the registered hotkey. Pure, so that the rules can be tested without a keyboard.
+/// </summary>
+public sealed class SystemKeyFilter(Shortcut? exit)
+{
+    public const int LeftWin = 0x5B, RightWin = 0x5C, Tab = 0x09, Escape = 0x1B;
+    private bool _winDown, _winUsedAsModifier;
+
+    /// <param name="alt">Alt is held.</param>
+    /// <returns>Whether the key is kept from Windows, and what it asks of the session, if anything.</returns>
+    public (bool Block, InputSignal? Signal) Key(int key, bool down, bool alt, bool control, bool shift)
+    {
+        if (key is LeftWin or RightWin)
+        {
+            if (down)
+            {
+                if (!_winDown) (_winDown, _winUsedAsModifier) = (true, false);
+                return (true, null);
+            }
+            // A release whose press reached Windows, because it came before this filter existed, must reach Windows
+            // too. Held back, the key would stay down for every program: each key after it would be a Windows
+            // shortcut, and the exit shortcut would no longer be the exit shortcut.
+            if (!_winDown) return (false, null);
+            _winDown = false;
+            // The Windows key on its own opens our quick menu instead of the Start menu.
+            return (true, _winUsedAsModifier ? null : InputSignal.Menu);
+        }
+        if (_winDown && down) _winUsedAsModifier = true;
+        var block = key == Tab && alt
+            || key == Escape && (alt || (control && !shift))
+            // With the Windows key held back, its combinations would arrive as plain keys. Hold those back too,
+            // but only the presses: a release that is swallowed would leave a key stuck in the game.
+            || (_winDown && down);
+        var leaves = down && exit is not null && key == exit.VirtualKey
+            && control == exit.Modifiers.HasFlag(KeyModifiers.Control) && alt == exit.Modifiers.HasFlag(KeyModifiers.Alt)
+            && shift == exit.Modifiers.HasFlag(KeyModifiers.Shift) && _winDown == exit.Modifiers.HasFlag(KeyModifiers.Win);
+        return (block, leaves ? InputSignal.Exit : null);
+    }
+}
+
+/// <summary>
 /// A controller's state as someone else saw it. The Host reads XInput itself. Controllers that are not XInput
 /// devices (PlayStation, Switch Pro, and others in their own modes) are read by the UI, whose engine knows them,
 /// and the UI passes on what it sees. A report counts for a short time only, so that a UI that stops talking can

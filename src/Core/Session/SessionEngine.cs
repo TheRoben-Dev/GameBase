@@ -68,6 +68,11 @@ public sealed class SessionEngine : IDisposable
     private readonly TimeSpan _surfaceAfter;
     private bool _pointerAuto, _pointerManual;
     private WindowHandle _pointerManualFor, _pointerDeclinedFor;
+    /// <summary>The window in front should not have the input and still has it: the next look takes it back.</summary>
+    private bool _retake;
+    /// <summary>Windows has the keyboard somewhere else, and yet nothing the user could see stands before our own screen.</summary>
+    private bool _uiAlone;
+    private int _retakes;
     /// <summary>The window the user asked to write into, while the on-screen keyboard is up for it.</summary>
     private WindowHandle _typeFor;
     private bool _typeFromGame;
@@ -246,7 +251,10 @@ public sealed class SessionEngine : IDisposable
         _attention.Clear();
         _notices.Clear();
         (_pointerAuto, _pointerManual, _pointerDeclinedFor) = (false, false, default);
+        (_retake, _uiAlone, _retakes) = (false, false, 0);
         (_typeFor, _typeFromGame, _typing, TypeTitle, _welcomeUntil) = (default, false, null, null, default);
+        // Said at once: what follows can take seconds, and the UI shows that the way out has begun.
+        Publish();
         try { _os.Input.PointerMode = false; }
         catch (Exception e) { _log.Error("input.pointer-failed", ("error", e)); }
         try { _os.Foreground.Stop(); }
@@ -627,19 +635,28 @@ public sealed class SessionEngine : IDisposable
             }
         }
 
+        // A window nobody can see has nothing to ask of the user. While our own screen is what they look at, it may
+        // not keep the keyboard: not by winning a fight for it, and not by being a kind of window that is left alone.
+        var unseen = !own && UiHasTheScreen && classification.Class != WindowClass.Game && !window.CanBeSeen && !_policy.IsAllowed(window.Handle);
+        if (unseen && decision.Action != FocusAction.Correct) overridden = "unseen";
+
         FocusAttempt? attempt = null;
         if (decision.Action == FocusAction.Correct)
         {
             if (!own) _os.Foreground.SendBehind(window.Handle);
             attempt = Take(FocusTarget(), "guard");
         }
-        if (decision.NeedsAttention)
+        if (decision.NeedsAttention && !unseen)
             AddAttention(window, decision.Action == FocusAction.Yield ? "focus-fight" : classification.Class == WindowClass.Required ? "required" : "unknown");
 
         // A window that stays in front and is neither ours nor the game needs a mouse. The controller becomes one.
-        _pointerAuto = !own && classification.Class != WindowClass.Game && decision.Action != FocusAction.Correct && handle != _pointerDeclinedFor;
+        _pointerAuto = !own && !unseen && classification.Class != WindowClass.Game && decision.Action != FocusAction.Correct && handle != _pointerDeclinedFor;
         if (_pointerManual && handle != _pointerManualFor) _pointerManual = false;
         ApplyPointer();
+        // What was pushed away and is still in front, and what cannot be seen, is tried again at every look.
+        _retake = UiHasTheScreen && !own && (unseen || (decision.Action == FocusAction.Correct && attempt is not { Success: true }));
+        _uiAlone = unseen;
+        if (!_retake) _retakes = 0;
 
         Timeline.Add(new()
         {
@@ -738,18 +755,65 @@ public sealed class SessionEngine : IDisposable
             _helperState = helper;
             _log.Info("focus.helper", ("state", helper));
         }
-        if (_focusPoll <= TimeSpan.Zero || Now < _nextFocusPoll || _state is not (SessionState.InGame or SessionState.Launching)) return;
+        if (_focusPoll <= TimeSpan.Zero || Now < _nextFocusPoll || _state is SessionState.Desktop or SessionState.Entering or SessionState.Exiting) return;
         _nextFocusPoll = Now + _focusPoll;
         var front = _os.Foreground.Foreground;
         if (front.IsNone)
         {
             // Nothing has focus, which Windows allows for a moment. Don't leave it that way.
-            if (_lastForeground.IsNone) Take(FocusTarget(), "nothing-focused");
+            if (_lastForeground.IsNone) Retake("nothing-focused");
             _lastForeground = WindowHandle.None;
+            _uiAlone = UiHasTheScreen;
         }
         else if (front != _lastForeground || (front == _uiWindow && _state == SessionState.InGame && GameWindow() is not null))
             HandleForeground(front, Now);
+        else if (front == _uiWindow)
+        {
+            (_retake, _uiAlone) = (false, false);
+            // Quiet for a while: whatever kept coming back has stopped, and the next one is met at once again.
+            if (Now - _retookAt > RetakeCalm) _retakeWait = TimeSpan.Zero;
+        }
+        else if (UiHasTheScreen)
+        {
+            // The same window as at the last look, and it is not ours. It may have gone out of sight since, or it
+            // was told to go and stayed: then the home screen would sit there with the keyboard somewhere else.
+            if (_os.Foreground.Describe(front) is not { } window) Retake("front-gone");
+            else if (!_ownPids.Contains(window.Pid) && (_retake || (!window.CanBeSeen && !_policy.IsAllowed(front))))
+            {
+                (_retake, _uiAlone) = (true, _uiAlone || !window.CanBeSeen);
+                if (!window.CanBeSeen && _pointerAuto) { _pointerAuto = false; ApplyPointer(); }
+                Retake(window.CanBeSeen ? "guard-again" : "unseen");
+            }
+        }
+        else if (!UiHasTheScreen) (_retake, _uiAlone, _retakes) = (false, false, 0);
     }
+
+    /// <summary>The home screen or the menu over a game is up: our own window is what the user looks at and steers.</summary>
+    private bool UiHasTheScreen => _state is SessionState.Home or SessionState.Overlay;
+
+    /// <summary>
+    /// Takes focus for what should have it, again and again for as long as it is owed. The first tries are logged,
+    /// then every twentieth, so that a window that never lets go cannot fill the log.
+    /// </summary>
+    private void Retake(string reason)
+    {
+        var target = FocusTarget();
+        if (target.IsNone || _os.Foreground.Foreground == target || Now < _retookAt + _retakeWait) return;
+        var attempt = _os.Foreground.TakeFocus(target, _takeMethods);
+        _retakes++;
+        if (attempt.Success || _retakes <= 3 || _retakes % 20 == 0)
+            _log.Write(attempt.Success ? LogLevel.Info : LogLevel.Warn, "focus.take", ("reason", reason), ("window", target),
+                ("method", attempt.Method), ("tried", string.Join(",", attempt.Tried)), ("attempt", _retakes));
+        if (!attempt.Success) return;
+        // A window that takes the keyboard back every time is met less and less often, up to a limit. The UI hears
+        // the controller in between all the same.
+        (_retake, _retakes, _retookAt) = (false, 0, Now);
+        _retakeWait = _retakeWait == TimeSpan.Zero ? _focusPoll : _retakeWait * 2 < RetakeSlowest ? _retakeWait * 2 : RetakeSlowest;
+    }
+
+    private static readonly TimeSpan RetakeSlowest = TimeSpan.FromSeconds(8), RetakeCalm = TimeSpan.FromSeconds(30);
+    private DateTimeOffset _retookAt;
+    private TimeSpan _retakeWait;
 
     /// <summary>The frame meter follows the game's window: its process is measured while the game is on, and nothing otherwise.</summary>
     private void WatchFrames()
@@ -892,10 +956,14 @@ public sealed class SessionEngine : IDisposable
     {
         var launcher = _state == SessionState.Launching && _launch is { Interactive: true };
         var pointer = (_pointerAuto && _pointerAutoEnabled) || _pointerManual;
-        if (!launcher && !pointer) return [.. _notices];
+        // Nothing the user could see stands before our own screen. The UI then acts on the controller even while
+        // Windows has the keyboard somewhere else, so that a window out of sight can never leave it deaf.
+        var alone = _uiAlone && UiHasTheScreen && !pointer;
+        if (!launcher && !pointer && !alone) return [.. _notices];
         var all = new SortedSet<string>(_notices);
         if (launcher) all.Add("launcher-window");
         if (pointer) all.Add("pointer");
+        if (alone) all.Add("ui-alone");
         return [.. all];
     }
 

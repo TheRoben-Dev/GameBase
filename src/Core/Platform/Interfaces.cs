@@ -23,10 +23,19 @@ public sealed record ProcessInfo(ProcessKey Key, int ParentPid, string Name, str
 
 public sealed record WindowInfo(
     WindowHandle Handle, int Pid, string ProcessName, string ClassName, string Title,
-    bool Visible, bool IsToolWindow = false, bool CoversMonitor = false, int Width = 0, int Height = 0)
+    bool Visible, bool IsToolWindow = false, bool CoversMonitor = false, int Width = 0, int Height = 0,
+    // Minimized, or on no screen at all. Left out of stored timelines while false, so older ones read the same.
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool OffScreen = false)
 {
     /// <summary>Excludes the invisible and tiny helper windows that most games and launchers create.</summary>
     public bool IsRealWindow => Visible && !IsToolWindow && Width >= 200 && Height >= 150;
+
+    /// <summary>
+    /// False for a window nobody could look at or click: hidden, minimized, off every screen, or a few pixels small.
+    /// Such a window can hold the keyboard all the same, and then nothing on screen says where the input went.
+    /// </summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool CanBeSeen => Visible && !OffScreen && Width >= 16 && Height >= 16;
 }
 
 public enum WindowEventKind { Foreground, Shown, Destroyed }

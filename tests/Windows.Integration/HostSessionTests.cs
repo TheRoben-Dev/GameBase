@@ -107,6 +107,67 @@ public sealed class HostSessionTests : IDisposable
         Support.Report($"Host as a program: a session in safe mode went through a whole game ({Seen()}) and ended only when it was left");
     }
 
+    /// <summary>
+    /// What a PC showed with version 1.0.0: the home screen was there and took no key. Nothing in the Host looked
+    /// at who had the keyboard while no game ran. Here a window beyond every screen takes it, again and again.
+    /// </summary>
+    [Fact]
+    public async Task At_the_home_screen_a_window_out_of_sight_does_not_leave_the_ui_deaf()
+    {
+        using var guard = new ForegroundGuard();
+        Support.RequireInteractiveDesktop(guard);
+        var ui = Start(Support.DummyApp("FakeGame"), "--lifetime", "600000");
+        var window = Support.WaitFor(() => guard.EnumerateWindows().FirstOrDefault(w => w.Pid == ui.Id && w.IsRealWindow));
+        Assert.NotNull(window);
+
+        var pipe = "gm-ci-" + Guid.NewGuid().ToString("N")[..8];
+        var host = Start(Support.HostProgram("Host"), "--safe-mode", "--no-ui", "--pipe", pipe);
+        var changes = new List<SessionChanged>();
+        await using var client = await HostClient.ConnectAsync(pipe, "ci", window.Handle.Value, TimeSpan.FromSeconds(30), Ct, message =>
+        {
+            if (message is SessionChanged changed) lock (changes) changes.Add(changed);
+        });
+        bool Seen(Func<SessionChanged, bool> what) { lock (changes) return changes.Any(what); }
+        await client.SendAsync(new EnterSession(), Ct);
+        Assert.True(Support.WaitUntil(() => Seen(c => c.State == "home"), 60), "The session never reached the home screen");
+        var methods = new App.Core.Config.FeatureFlags().GetList(App.Core.Config.FeatureFlags.TakeMethods);
+        // Where the session begins with another program's window in front that anyone can see, it stays there:
+        // that is not what this test is about.
+        if (guard.Foreground != window.Handle) guard.TakeFocus(window.Handle, methods);
+        Assert.True(Support.WaitUntil(() => guard.Foreground == window.Handle, 10), "The UI's window did not have the keyboard before the test began");
+
+        var thief = Start(Support.DummyApp("FocusThief"), "--steals", "3", "--out-of-sight");
+        var away = Support.WaitFor(() => guard.EnumerateWindows().FirstOrDefault(w => w.Pid == thief.Id && w.IsRealWindow));
+        Assert.NotNull(away);
+        Assert.False(away.CanBeSeen);
+        var took = guard.Foreground == away.Handle || guard.TakeFocus(away.Handle, methods).Success;
+        Assert.SkipUnless(took, "The window out of sight could not be given the keyboard on this PC");
+
+        // One of two things must hold within a few seconds, and stay: the UI's window has the keyboard again, or
+        // the UI was told that it is alone on the screen and listens to the controller regardless.
+        var clock = Stopwatch.StartNew();
+        var back = Support.WaitUntil(() => guard.Foreground == window.Handle, 12);
+        var told = Seen(c => c.Notices.Contains("ui-alone"));
+        Support.Report($"Home screen, a window out of sight took the keyboard: {(back ? $"the UI had it back after {clock.ElapsedMilliseconds} ms" : "the UI did not get it back")}; the UI was told to listen regardless: {(told ? "yes" : "no")}");
+        Assert.True(back || told, "The keyboard stayed with a window nobody can see, and the UI was told nothing");
+        if (back)
+        {
+            // The window takes it up to three more times. It must end with the UI.
+            await Task.Delay(4_000, Ct);
+            Assert.True(Support.WaitUntil(() => guard.Foreground == window.Handle, 20), "The keyboard did not stay with the UI");
+        }
+        bool pointer;
+        lock (changes) pointer = changes[^1].Notices.Contains("pointer");
+        Assert.False(pointer, "The controller was made a mouse for a window nobody can see");
+        // The window is still there. Nothing is hidden or closed.
+        Assert.False(thief.HasExited);
+
+        await client.SendAsync(new ExitSession(), Ct);
+        Assert.True(Support.WaitUntil(() => Seen(c => c.State == "exiting"), 10), "Leaving was not announced");
+        Assert.True(host.WaitForExit(30_000));
+        Assert.Equal(0, host.ExitCode);
+    }
+
     public void Dispose()
     {
         foreach (var process in _started)

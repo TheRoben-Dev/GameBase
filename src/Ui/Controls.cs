@@ -74,6 +74,14 @@ public static class Controls
 
     public static bool Down(StringName action) => Input.IsActionPressed(action);
 
+    /// <summary>The action's keys alone, whatever the controllers do.</summary>
+    public static bool KeyDown(StringName action)
+    {
+        if (!Map.TryGetValue(action.ToString(), out var entry)) return false;
+        foreach (var key in entry.Keys) if (Input.IsKeyPressed(key)) return true;
+        return false;
+    }
+
     /// <summary>What the buttons are called on the device that spoke last, for the hints.</summary>
     public readonly record struct Names(bool Pad)
     {

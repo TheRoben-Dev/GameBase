@@ -16,7 +16,7 @@ Do these in order on a real Windows 11 PC and stop at the first step that fails.
 5. **Restore command, with nothing to restore.** Run `GameBase.Host.exe --restore`. Expected: it reports `Desktop: ok` and nothing visible changes. If nothing is printed at all, see WV-029 and go on.
 6. **Self-test without changes.** Run `GameBase.Host.exe --self-test`. Expected: no line says `fail`. `Focus helper (optional)` says `skipped`. Keep the output.
 7. **Explorer, guarded.** Open two folder windows. Run `GameBase.Host.exe --self-test --with-explorer`. Expected: the taskbar disappears and returns within about 10 seconds, and the last check passes (WV-001).
-8. **The full session, once.** Run `GameBase.Host.exe --full`. Expected: the taskbar is gone behind the UI and nothing of the desktop shows. Leave. Expected: the desktop is back as it was (WV-001, WV-002).
+8. **The full session, once.** Run `GameBase.Host.exe --full`. Expected: the taskbar is gone behind the UI and nothing of the desktop shows, and the arrow keys and the controller move along the row at once (WV-095, WV-096). Leave with "Exit to desktop" from the menu. Expected: "Leaving to the desktop" shows at once and the desktop is back as it was (WV-001, WV-002, WV-097).
 9. **Crash recovery.** Run `GameBase.Host.exe --full` again, then end `GameBase.Host.exe` in Task Manager (Ctrl+Shift+Esc still works). Expected: the taskbar returns within about 5 seconds (WV-006).
 10. **Make it the rule.** If steps 7 to 9 went well: Settings, Safety and recovery, switch **Safe mode** off. From the next start every session is a full one (WV-094).
 11. **Send the diagnostics.** Run `GameBase.Host.exe --export-diagnostics`. It writes one zip file into `%LOCALAPPDATA%\GameBase\exports` and lists what is inside. Names and secrets are removed; look inside before sharing it (WV-018). The file also holds the UI's frame numbers from your PC (WV-021).
@@ -93,6 +93,9 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | Text typed with `SendInput` arrives in another program's text box exactly as written: 46 characters with capitals, digits, signs and letters outside ASCII, into a dummy launcher's Win32 edit box | VERIFIED-CI | `LauncherTests.Typed_text_arrives_in_a_launchers_text_box_as_it_was_written` |
 | The installed app's scripted run of writing for a simulated launcher: keyboard asked for with the right stick, text handed over, keyboard closed | VERIFIED-CI | `tools/test-installed.ps1` (UI script `typing`) |
 | Another listed mode is set temporarily and the one from before comes back (1024x768 to 1152x864 and back on the runner's virtual display) | VERIFIED-CI | `ServiceTests.Another_listed_mode_can_be_set_and_the_one_before_comes_back` |
+| The real Host at the home screen, with a window beyond every screen that takes the keyboard four times: the UI's window has the keyboard back or was told to listen regardless, the controller is no mouse for it, the window is still there, and leaving is announced before the desktop is back | VERIFIED-CI | `HostSessionTests` |
+| A minimized window and a window beyond every screen are described as out of sight | VERIFIED-CI | `ForegroundTests` |
+| The exit shortcut asked through hotkey and key block together leaves; a Windows key held since before the session is released to Windows and the shortcut still works | VERIFIED-CI | `InputGuardTests` |
 
 ## Desktop recovery
 
@@ -121,7 +124,8 @@ Steps:       1. Enter a session and start a game in fullscreen. 2. Press Ctrl+Al
 Expected:    The taskbar is back within about 5 seconds each time. The game keeps running on the desktop
 Assumption:  A registered hotkey fires whatever window has focus, including exclusive fullscreen and windows with higher rights
 If it fails: Use the controller combination or Ctrl+Shift+Esc (RECOVERY.md). Try another `input.exitShortcut`, then export diagnostics
-Code:        src/Platform.Windows/InputGuard.cs, src/Core/Session/SessionEngine.cs (OnSignal)
+Note:        On the owner's PC the keyboard "did not work" at a home screen of 1.0.0 that took no input; whether this shortcut was pressed is not known. Since 1.0.1 the key block listens for the shortcut beside the hotkey, and a Windows key held when the session begins no longer stays down (VERIFIED-CI)
+Code:        src/Platform.Windows/InputGuard.cs, src/Core/Input/Input.cs (SystemKeyFilter), src/Core/Session/SessionEngine.cs (OnSignal)
 
 ### WV-011: Holding the controller combination exits to the desktop
 Status:      UNVERIFIED-LIVE (the timing logic is VERIFIED-LOCAL; CI has no controller, XInput itself answered there)
@@ -130,6 +134,7 @@ Steps:       1. Enter a session and start a game. 2. Hold Back+Start (View+Menu)
 Expected:    After about 0.6 seconds the quick menu opens, after 3 seconds the taskbar is back
 Assumption:  XInput reports buttons to a background process while a game has focus, for every controller slot
 If it fails: Use Ctrl+Alt+Backspace. Try another `input.combo`, then export diagnostics. Controllers that are not XInput devices take another path (WV-031)
+Note:        Seen once on the owner's PC (2026-12-31, 1.0.0, Windows 11, 8BitDo Ultimate on its 2.4 GHz stick): from the home screen of a full session it brought the desktop back. Not yet tried with a game running or with a second controller, so the status stays
 Code:        src/Platform.Windows/InputGuard.cs (Poll), src/Core/Input/Input.cs (HoldDetector)
 
 ### WV-002: Display mode and HDR are restored
@@ -169,6 +174,33 @@ If it fails: Export diagnostics
 Code:        src/Core/Session/SessionEngine.cs, src/Platform.Windows/ShellController.cs
 
 ## Focus
+
+### WV-095: The home screen always answers, whatever takes the keyboard
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL in the simulator; VERIFIED-CI on Windows Server 2025 with the real Host, in safe mode, and a dummy window beyond the screen). Reported failing on 1.0.0 on the owner's PC; fixed in 1.0.1, not yet tried there
+Risk:        High
+Steps:       1. With Steam installed and not running, start the full session ten times in a row and leave each time. 2. Each time, move along the row with the keyboard's arrow keys and with the controller as soon as the home screen shows. 3. Once at home, start a program from another window that minimizes itself, or let Steam finish starting in the background. 4. Open Steam's downloads from the app, so that a window you can see is in front.
+Expected:    1 to 3. Keys and controller work every time, within a second of the home screen showing; the controller never moves a mouse pointer over our own screen. 4. Steam's window keeps the keyboard and the controller is its mouse, as before
+Assumption:  Windows lets the UI take the keyboard back from a window of another program. Where it refuses, the UI still acts on the controller (not on the keyboard, which Windows gives to one window only)
+If it fails: Hold Back+Start for 3 seconds to leave. Then send the diagnostics file: the Host's log has `focus.take` lines with the window that had the keyboard
+Code:        src/Core/Session/SessionEngine.cs (CheckFocus, Retake), src/Platform.Windows/ForegroundGuard.cs (Describe), src/Ui/Main.cs (ReadInput)
+
+### WV-096: With Steam running, one press of a controller button is one press
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL: a scripted run sends buttons with the keys Steam is reported to make of them). Seen on 1.0.0 on the owner's PC as a "Select button menu"; fixed in 1.0.1, not yet tried there
+Risk:        High
+Steps:       1. With Steam running, at the home screen press Select, then Start, then Start again, then B, each once. 2. Open the menu and move in it with the D-pad. 3. Open the search and write a word with the controller. 4. With no controller button touched, press Tab and Escape on the keyboard.
+Expected:    1. Select does nothing. Start opens the menu, Start closes it, B asks nothing because nothing is open. 2. One step per press. 3. No letter appears twice and none by itself. 4. Tab opens the menu, Escape closes it
+Assumption:  Steam's keys arrive within 0.3 seconds of the button they stand for. Which keys Steam sends by default was not checked on a PC
+If it fails: In Steam: Settings, Controller, Desktop layout, Edit, and remove the bindings. Then send the diagnostics file
+Code:        src/Ui.Logic/PadEcho.cs, src/Ui/Main.cs (ReadInput)
+
+### WV-097: "Exit to desktop" in a menu is answered at once
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL in the simulator, where a question to Windows was made to hang; VERIFIED-CI for the announcement). Reported failing on 1.0.0 on the owner's PC; fixed in 1.0.1, not yet tried there
+Risk:        High
+Steps:       1. Full session. Open the menu, wait ten seconds, choose "Exit to desktop" and confirm. 2. Repeat right after the session began, while Steam is still starting. 3. Repeat with the quick menu open over a game.
+Expected:    "Leaving to the desktop" shows at once, and the taskbar is back within about 5 seconds. If the desktop takes longer, the screen says how to get it by hand
+Assumption:  What made it fail on 1.0.0 is one of the causes in FIXES.md; none is confirmed
+If it fails: Hold Back+Start for 3 seconds, or Ctrl+Alt+Backspace. Then send the diagnostics file: the Host's log has `ipc.request` for the request and `ipc.request-slow` for any that hung
+Code:        src/Host/HostServer.cs (Urgent, Answer), src/Core/Session/SessionEngine.cs (ExitNow), src/Ui/Main.cs (AskToLeave, WatchLeaving)
 
 ### WV-003: Focus returns to a fullscreen game after a popup
 Status:      UNVERIFIED-LIVE

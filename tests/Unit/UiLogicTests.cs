@@ -747,3 +747,42 @@ public class EmptyHomeTests
     [Fact]
     public void And_offers_the_demo_where_there_is_one() => Assert.EndsWith("Nothing real is started in it.", HomeRow.WhyEmpty(false, true));
 }
+
+/// <summary>From a real PC, version 1.0.0: Steam ran in the background and turned controller buttons into keys. Select arrived as Tab and opened the menu.</summary>
+public class PadEchoTests
+{
+    [Fact]
+    public void A_key_that_arrives_with_a_controller_button_is_its_echo_and_a_key_alone_is_a_key()
+    {
+        var echo = new PadEcho();
+        Assert.False(echo.Covers(0));
+        echo.Button(device: 0, button: 4, pressed: true, now: 10);
+        // While the button is down, however long, and a moment after it went up.
+        Assert.True(echo.Covers(10));
+        Assert.True(echo.Covers(25));
+        echo.Button(0, 4, pressed: false, now: 25);
+        Assert.True(echo.Covers(25 + PadEcho.Quiet - 0.01));
+        Assert.False(echo.Covers(25 + PadEcho.Quiet + 0.01));
+    }
+
+    [Fact]
+    public void Two_buttons_and_two_controllers_are_kept_apart()
+    {
+        var echo = new PadEcho();
+        echo.Button(0, 0, true, 1);
+        echo.Button(1, 0, true, 1);
+        echo.Button(0, 0, false, 2);
+        Assert.True(echo.Covers(10));
+        echo.Button(1, 0, false, 3);
+        Assert.False(echo.Covers(10));
+    }
+
+    [Fact]
+    public void A_controller_that_was_unplugged_with_a_button_down_does_not_silence_the_keyboard_for_good()
+    {
+        var echo = new PadEcho();
+        echo.Button(2, 6, true, 1);
+        echo.Gone(2);
+        Assert.False(echo.Covers(5));
+    }
+}

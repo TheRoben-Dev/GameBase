@@ -40,4 +40,6 @@ The **session engine** in `src/Core` owns all decisions and runs on one thread. 
 - Open, for the owner: a code-signing certificate. With one, the focus helper can run, SmartScreen stays quiet and updates are tied to a publisher. 1.0 is unsigned.
 - Done: what the Host costs while a game runs is measured on the Windows runner in every CI run (`HostSessionTests`), and the UI's side is in [PERFORMANCE.md](PERFORMANCE.md).
 - Decided differently for 1.0: the full session is not the default. Every installation is in safe mode until the user chooses the full session in the setup ([DECISIONS.md](DECISIONS.md), D-075).
+- Later, from 1.0.1: a question to Windows that never returns (volume, brightness, radios) no longer holds up the session, but it still holds up the questions behind it, so a menu would show old values until the next start. Each such call should get a time limit of its own.
+- Later, from 1.0.1: the Host starts Steam quietly at the moment a session begins. Starting it a few seconds later, once the home screen has the keyboard, would keep its windows out of the first moments.
 - Later: a CI check that an installed older version updates itself from the real GitHub release. Today the update is tested against a feed built in the same run.

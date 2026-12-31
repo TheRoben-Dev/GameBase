@@ -78,6 +78,24 @@ public sealed class ForegroundTests : IDisposable
         Assert.True(_guard.Describe(thief.Handle)?.Visible);
     }
 
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ShowWindow(nint window, int how);
+
+    [Fact]
+    public void A_window_nobody_can_see_is_described_as_such()
+    {
+        Support.RequireInteractiveDesktop(_guard);
+        var popup = Open("FocusThief", "--steals", "0");
+        Assert.False(popup.OffScreen);
+        Assert.True(popup.CanBeSeen);
+        const int minimize = 6;
+        ShowWindow((nint)popup.Handle.Value, minimize);
+        Assert.True(Support.WaitUntil(() => _guard.Describe(popup.Handle) is { OffScreen: true, CanBeSeen: false }, 5), "A minimized window still counts as one that can be seen");
+        var away = Open("FocusThief", "--steals", "0", "--out-of-sight");
+        Support.Report($"A window beyond every screen: visible {away.Visible}, out of sight {away.OffScreen}, {away.Width}x{away.Height}");
+        Assert.False(away.CanBeSeen);
+    }
+
     [Fact]
     public void Built_in_rules_classify_real_windows()
     {

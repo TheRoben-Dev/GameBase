@@ -115,6 +115,24 @@ public sealed class Script
         Press(JoyButton.B, "asks about leaving", () => _main.ConfirmingLeave);
         Shot("01-leave-question-by-B");
         Press(JoyButton.B, "stays", () => !_main.ConfirmingLeave && _main.Stage == Stage.Home);
+        // Steam, while it runs, turns controller buttons into keys as well and sends them to whatever is in front.
+        // Seen on a real PC with version 1.0.0: Select arrived as the Tab key too, and Tab opens the menu here.
+        Pause(0.5);
+        Echoed(JoyButton.Back, Key.Tab, keyFirst: true);
+        Never("Back with its echo as the Tab key opens nothing", () => _main.HomeMenuOpen || _main.ConfirmingLeave, 0.8);
+        Echoed(JoyButton.Start, Key.Escape, keyFirst: false);
+        Expect("Start opens the menu", () => _main.HomeMenuOpen);
+        Never("and its echo as the Escape key does not close it again", () => !_main.HomeMenuOpen, 0.8);
+        Expect("the hints still name controller buttons", () => _main.LastWasPad);
+        Press(JoyButton.B, "closes the menu", () => !_main.HomeMenuOpen);
+        Never("and asks nothing about leaving", () => _main.ConfirmingLeave, 0.6);
+        // A key that a person pressed is still a key.
+        KeyTap(Key.Tab);
+        Expect("the Tab key alone opens the menu", () => _main.HomeMenuOpen);
+        Pause(0.3);
+        KeyTap(Key.Escape);
+        Expect("the Escape key alone closes it", () => !_main.HomeMenuOpen);
+        Pause(0.5);
         Press(JoyButton.A, "starts the game", () => _main.Stage is Stage.Launching or Stage.InGame);
         When(() => _main.Stage == Stage.InGame, () => { });
         Pause(1.0);
@@ -153,6 +171,40 @@ public sealed class Script
             if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "pad-passed.txt"), "all buttons did their job\n");
         });
         Press(JoyButton.A, "leaves", () => true);
+    }
+
+    /// <summary>A controller button and the key another program made of it, down together and up together.</summary>
+    private void Echoed(JoyButton button, Key key, bool keyFirst)
+    {
+        void Both(bool pressed)
+        {
+            var events = new InputEvent[] { new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = pressed }, new InputEventJoypadButton { Device = PadDevice, ButtonIndex = button, Pressed = pressed } };
+            foreach (var e in keyFirst ? events : events.Reverse()) Input.ParseInputEvent(e);
+        }
+        Do(() => Both(true));
+        Pause(0.1);
+        Do(() => Both(false));
+    }
+
+    private void KeyTap(Key key)
+    {
+        Do(() => Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = true }));
+        Pause(0.1);
+        Do(() => Input.ParseInputEvent(new InputEventKey { Keycode = key, PhysicalKeycode = key, Pressed = false }));
+    }
+
+    /// <summary>Watches for a while that something does not happen, and ends the run as failed if it does.</summary>
+    private void Never(string what, Func<bool> happened, double seconds)
+    {
+        var (left, seen) = (0.0, false);
+        Do(() => (left, seen) = (seconds, false));
+        When(() => (seen |= happened()) || (left -= 1 / 60.0) < 0, () =>
+        {
+            if (!seen) { GD.Print($"{_name}: {what}: yes"); return; }
+            GD.PrintErr($"{_name}: {what}: NO, in stage {_main.Stage}");
+            _steps.Clear();
+            _main.GiveUp();
+        });
     }
 
     private void Tap(Action press, double then = 0.35)

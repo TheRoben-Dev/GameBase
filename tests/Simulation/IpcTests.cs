@@ -642,6 +642,50 @@ public sealed class IpcTests : IAsyncLifetime
         Assert.Equal(preview.Entries.Select(e => e.Name), written.Entries.Select(e => e.Name));
     }
 
+    // From a real PC, version 1.0.0: "Leave to the desktop" in the menu did nothing. The menu asks the PC for its
+    // volume, brightness and power plans while it is open, on the same connection the request to leave comes in on.
+    [Fact]
+    public async Task A_request_that_hangs_in_Windows_holds_up_neither_leaving_nor_anything_else_the_session_needs()
+    {
+        var home = new TaskCompletionSource();
+        var desktop = new TaskCompletionSource();
+        var states = new List<string>();
+        await using var client = await Connect(m =>
+        {
+            if (m is not SessionChanged s) return;
+            lock (states) states.Add(s.State);
+            if (s.State == "home") home.TrySetResult();
+            if (s.State == "desktop" && home.Task.IsCompleted) desktop.TrySetResult();
+        });
+        await client.SendAsync(new EnterSession(), Ct);
+        await home.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        using var held = new ManualResetEventSlim();
+        _world.AudioHeld = held;
+        try
+        {
+            // The menu's question about the PC, which the sound device never answers. And a second one behind it.
+            var stuck = client.SendAsync(new GetSystem(), Ct);
+            var behind = client.SendAsync(new GetSettings(), Ct);
+            await Task.Delay(200, Ct);
+            Assert.False(stuck.IsCompleted || behind.IsCompleted);
+            Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct));
+            Assert.IsType<Ack>(await client.SendAsync(new ExitSession(), Ct).WaitAsync(TimeSpan.FromSeconds(5), Ct));
+            await desktop.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+            // The way out is said before it is done, so that a UI can show it.
+            lock (states) Assert.Contains("exiting", states);
+            Assert.False(stuck.IsCompleted);
+            held.Set();
+            // What waited is answered after all, in its order.
+            Assert.IsType<SystemData>(await stuck.WaitAsync(TimeSpan.FromSeconds(5), Ct));
+            Assert.IsType<SettingsData>(await behind.WaitAsync(TimeSpan.FromSeconds(5), Ct));
+        }
+        finally
+        {
+            held.Set();
+            _world.AudioHeld = null;
+        }
+    }
+
     [Fact]
     public async Task Full_launch_over_the_pipe()
     {

@@ -111,3 +111,67 @@ public class InputTests
     public void Only_what_a_controller_could_say_is_taken_as_a_report(int buttons, double lx, double ly, double rx, double ry, bool valid) =>
         Assert.Equal(valid, ReportedPad.IsValid(buttons, lx, ly, rx, ry));
 }
+
+public class SystemKeyFilterTests
+{
+    private const int Win = SystemKeyFilter.LeftWin, D = 0x44, Backspace = 0x08, Control = 0x11, Alt = 0x12;
+    private static SystemKeyFilter Filter() => new(Shortcut.Parse("ctrl+alt+backspace"));
+
+    [Fact]
+    public void The_windows_key_alone_is_kept_from_windows_and_asks_for_the_menu()
+    {
+        var filter = Filter();
+        Assert.Equal((true, null), filter.Key(Win, down: true, false, false, false));
+        Assert.Equal((true, InputSignal.Menu), filter.Key(Win, down: false, false, false, false));
+    }
+
+    [Fact]
+    public void A_combination_with_the_windows_key_is_kept_back_and_asks_for_nothing()
+    {
+        var filter = Filter();
+        filter.Key(Win, true, false, false, false);
+        Assert.Equal((true, null), filter.Key(D, true, false, false, false));
+        // The other key's release passes, so that nothing can stay stuck in a game.
+        Assert.Equal((false, null), filter.Key(D, false, false, false, false));
+        Assert.Equal((true, null), filter.Key(Win, false, false, false, false));
+        Assert.Equal((false, null), filter.Key(D, true, false, false, false));
+    }
+
+    // A release that is swallowed while its press got through leaves the key held for all of Windows. Every key
+    // after it is then a Windows shortcut, and Ctrl+Alt+Backspace is no longer the registered exit shortcut.
+    [Fact]
+    public void A_windows_key_that_was_down_before_the_session_is_let_go_for_windows_too()
+    {
+        var filter = Filter();
+        Assert.Equal((false, null), filter.Key(Win, down: false, false, false, false));
+        // And the next press is an ordinary one again.
+        Assert.Equal((true, null), filter.Key(Win, true, false, false, false));
+        Assert.Equal((true, InputSignal.Menu), filter.Key(Win, false, false, false, false));
+    }
+
+    [Fact]
+    public void Task_manager_always_passes_and_the_switchers_never_do()
+    {
+        var filter = Filter();
+        Assert.False(filter.Key(SystemKeyFilter.Escape, true, alt: false, control: true, shift: true).Block);
+        Assert.True(filter.Key(SystemKeyFilter.Escape, true, alt: false, control: true, shift: false).Block);
+        Assert.True(filter.Key(SystemKeyFilter.Escape, true, alt: true, control: false, shift: false).Block);
+        Assert.True(filter.Key(SystemKeyFilter.Tab, true, alt: true, control: false, shift: false).Block);
+        Assert.False(filter.Key(SystemKeyFilter.Tab, true, alt: false, control: false, shift: false).Block);
+        Assert.False(filter.Key(SystemKeyFilter.Escape, true, alt: false, control: false, shift: false).Block);
+    }
+
+    [Fact]
+    public void The_exit_shortcut_is_seen_with_exactly_its_own_keys_and_passes_on()
+    {
+        var filter = Filter();
+        Assert.Equal((false, null), filter.Key(Control, true, false, true, false));
+        Assert.Equal((false, null), filter.Key(Alt, true, true, true, false));
+        Assert.Equal((false, InputSignal.Exit), filter.Key(Backspace, true, alt: true, control: true, shift: false));
+        // Its release asks for nothing, and neither does the key with one modifier more or less.
+        Assert.Null(filter.Key(Backspace, false, true, true, false).Signal);
+        Assert.Null(filter.Key(Backspace, true, alt: true, control: true, shift: true).Signal);
+        Assert.Null(filter.Key(Backspace, true, alt: false, control: true, shift: false).Signal);
+        Assert.Null(new SystemKeyFilter(null).Key(Backspace, true, true, true, false).Signal);
+    }
+}
