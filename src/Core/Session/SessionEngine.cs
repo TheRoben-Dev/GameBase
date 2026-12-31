@@ -98,6 +98,8 @@ public sealed class SessionEngine : IDisposable
     private Invitation? _invited;
     /// <summary>The window an invitation brought forward last, for a program that answers the next request with the same window.</summary>
     private WindowHandle _invitedLast;
+    /// <summary>The windows that came in by an invitation. What the user opens from one of them comes in too.</summary>
+    private readonly HashSet<WindowHandle> _invitedWindows = [];
     private static readonly TimeSpan InviteFor = TimeSpan.FromSeconds(15), InviteLook = TimeSpan.FromMilliseconds(400),
         InviteOld = TimeSpan.FromMilliseconds(1500), InviteAfter = TimeSpan.FromSeconds(3);
 
@@ -126,14 +128,26 @@ public sealed class SessionEngine : IDisposable
 
     private void Accept(WindowInfo window, string how)
     {
-        if (_invited is not { } invited) return;
-        // Whatever the program puts in front right after belongs to the same answer, and nothing later does.
-        (invited.Taken, invited.Until) = (true, Now + InviteAfter < invited.Until ? Now + InviteAfter : invited.Until);
+        // Whatever the program puts in front right after belongs to the same answer. Later only what is opened from
+        // a window that came in this way does, see OpenedFromInvited.
+        if (_invited is { } invited) (invited.Taken, invited.Until) = (true, Now + InviteAfter < invited.Until ? Now + InviteAfter : invited.Until);
         _invitedLast = window.Handle;
+        _invitedWindows.Add(window.Handle);
         _attention.Remove(window.Handle);
         _policy.Allow(window.Handle);
         _log.Info("focus.invited", ("process", window.ProcessName), ("how", how));
     }
+
+    /// <summary>
+    /// The user is in a window that was invited, with the controller as its mouse, and the same program puts another
+    /// window in front of it: a chat opened from the friends list, a store page from a chat. That is the user's doing
+    /// and no interruption, however long ago the invitation was. A window that comes while our own screen is in
+    /// front gets nothing from this.
+    /// </summary>
+    private bool OpenedFromInvited(WindowInfo window, WindowHandle before) =>
+        UiHasTheScreen && before != window.Handle && _invitedWindows.Contains(before) && !_ownPids.Contains(window.Pid)
+        && window is { Visible: true, IsToolWindow: false } && _os.Foreground.Describe(before) is { } opener
+        && string.Equals(opener.ProcessName, window.ProcessName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Fetches the invited window when it did not come to the front by itself.</summary>
     private void CheckInvited()
@@ -322,6 +336,7 @@ public sealed class SessionEngine : IDisposable
         (_retake, _uiAlone, _retakes) = (false, false, 0);
         (_typeFor, _typeFromGame, _typing, TypeTitle, _welcomeUntil) = (default, false, null, null, default);
         (_invited, _invitedLast) = (null, default);
+        _invitedWindows.Clear();
         // Said at once: what follows can take seconds, and the UI shows that the way out has begun.
         Publish();
         try { _os.Input.PointerMode = false; }
@@ -653,6 +668,7 @@ public sealed class SessionEngine : IDisposable
         if (_state is SessionState.Desktop or SessionState.Exiting) return;
         // Events can arrive late. Only the window that is in front now matters.
         if (_os.Foreground.Foreground != handle || _os.Foreground.Describe(handle) is not { } window) return;
+        var before = _lastForeground;
         _lastForeground = handle;
 
         var started = _time.GetTimestamp();
@@ -667,7 +683,11 @@ public sealed class SessionEngine : IDisposable
             _policy.Allow(window.Handle);
             _log.Info("focus.welcomed", ("process", window.ProcessName));
         }
-        if (!own && classification.Class != WindowClass.Game && window.IsRealWindow && Invited(window)) Accept(window, "front");
+        if (!own && classification.Class != WindowClass.Game && window.IsRealWindow)
+        {
+            if (Invited(window)) Accept(window, "front");
+            else if (!_policy.IsAllowed(handle) && OpenedFromInvited(window, before)) Accept(window, "from-invited");
+        }
         var decision = _policy.Decide(window, classification, Now);
         var overridden = classification.Class is not (WindowClass.Own or WindowClass.Game) && _policy.IsAllowed(window.Handle) ? "user-allowed" : null;
         if (_launch is { ShowWindows: true } && _state == SessionState.Launching)

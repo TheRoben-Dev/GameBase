@@ -63,7 +63,6 @@ public sealed class LibraryTests : IDisposable
         public bool OpenChat(Friend friend) => true;
     }
 
-    // Long enough for a busy test machine to schedule a healthy store; only the test with a hanging store waits this long.
     [Fact]
     public async Task A_friends_picture_is_fetched_once_from_the_stores_own_servers_and_a_new_one_replaces_it()
     {
@@ -100,6 +99,7 @@ public sealed class LibraryTests : IDisposable
         Directory.Delete(folder, true);
     }
 
+    // Long enough for a busy test machine to schedule a healthy store; only the test with a hanging store waits this long.
     private LibraryService Service(LibraryDb db, params IStoreProvider[] stores) => new(db, stores, NullLog.Instance, _time) { StoreTimeout = TimeSpan.FromSeconds(3) };
 
     [Fact]

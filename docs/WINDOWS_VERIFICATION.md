@@ -547,10 +547,28 @@ Assumption:  The engine reads the common kinds of JPEG, PNG, WebP, MP3 and OGG f
 If it fails: Say which file. A file that cannot be read is passed over
 Code:        src/Ui.Logic/Atmosphere.cs (MediaFiles), src/Ui/Backdrop.cs, src/Ui/Ambience.cs, src/Core/AppInfo.cs (UserMedia)
 
+### WV-102: Steam's own windows come in front when you ask for them
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL in the simulator: asked for and coming to the front, opening behind and fetched, opened from an invited window, never fetched when it cannot be told which; no real Steam window has met this). On the owner's PC with 1.1.0 the chat was pushed away; changed in 1.1.1
+Risk:        High
+Steps:       1. With a Steam key entered and Steam running, open Friends, choose a friend and press A for Chat. 2. Write a line: press the right stick in, type on the keyboard that opens, Done, then click Steam's send button or press Enter. 3. Press the menu button (Back, or the Windows key), then ask for the same chat again. 4. Close the chat window with the pointer. 5. From a game's page open Store page and Community hub; from Downloads open Steam's downloads. 6. In Steam's friends list (opened in step 1 or by Steam itself), click another friend. 7. Start a game and have a friend write to you.
+Expected:    1. Steam's chat with that friend is in front within about two seconds, and the left stick moves its pointer. 2. The line arrives in the chat. 3. The home screen is back; the second time the same window comes forward again. 4. The home screen has the controller and keyboard again without any further press. 5. Steam's window with that page is in front each time. 6. The second chat stays in front. 7. Nothing comes in front of the game
+Assumption:  Steam's windows belong to a process named `steamwebhelper` or `steam`; a chat window is new, or carries the friend's name in its title; Windows lets the Host bring a window of another program forward the same way it does for a game's window
+If it fails: Say which step, and whether the window showed for a moment and went, never showed, or the wrong window came. Export diagnostics: the Host's log has `focus.invite`, `focus.invited` with `how`, and the focus timeline has Steam's window titles
+Code:        src/Core/Session/SessionEngine.cs (InviteWindow, CheckInvited, OpenedFromInvited), src/Host/HostServer.cs (OpenInStore)
+
+### WV-103: The Friends page with pictures and the friend under the focus
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL: fetching and keeping pictures against a stand-in web server, the page by the scripted run `screens` with the simulator's ten friends). On the owner's PC with 1.1.0 the page "looks empty"; changed in 1.1.1
+Risk:        Medium
+Steps:       1. Open Friends with a Steam key entered. 2. Leave the section and come back after half a minute. 3. Move through the list, also to a friend who plays a game you own. 4. Press Y there. 5. In Settings, Stores and accounts, switch "Fetch missing covers" off, leave GameBase, delete the `friend-` folders in `%LOCALAPPDATA%\GameBase\cache\art\steam`, start it and look again.
+Expected:    1. Every row has a square tile and a colored dot for the friend's state; the panel beside the list shows the focused friend, what they play, and how many are in a game, around and offline. 2. The tiles are now the friends' real pictures. 3. The panel follows without a pause; for a game of this library its cover shows. 4. That game's page opens, and B leads back to the friends. 5. Painted tiles stay, nothing is fetched
+Assumption:  Steam's answer names pictures on `avatars.steamstatic.com` (other hosts are refused); a list of a few hundred friends scrolls as smoothly as ten
+If it fails: Say what the rows show and how many friends the account has. `store.art.refused` or `store.art.unreachable` in the Host's log says why a picture did not come
+Code:        src/Ui/FriendsScreen.cs, src/Ui/ListView.cs, src/Library/LibraryService.cs (FetchAvatarsAsync), src/Core/Stores/ArtCache.cs
+
 ## The screens of milestone 6
 
 ### WV-050: The library, a game's page, friends and downloads with a real Steam account
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against the simulator's store with 240 games, by the scripted run `screens`). Owner, 2026-12-31, version not stated: friends load, but the page "looks empty", and the chat that Steam opens is pushed away by GameBase. Being fixed; until then expect the same of the store page and the community hub in step 4
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against the simulator's store with 240 games, by the scripted run `screens`). Owner, 2026-12-31, version not stated: friends load, but the page "looks empty", and the chat that Steam opens is pushed away by GameBase. Changed in 1.1.1 (WV-102, WV-103), not yet tried there
 Risk:        Medium
 Steps:       1. With a Steam key entered (WV-045), go through the sections with LB and RB. 2. In the library: scroll fast to the end, press the triggers, X to sort, Y to search for a word, choose the filters above the grid. 3. Open a game that is not installed and choose Install. 4. Open an installed game, look at Achievements, then Store page and Community hub. 5. Look at Friends and Downloads.
 Expected:    1. Sections change without a pause. 2. Scrolling stays smooth with covers appearing as they load; the triggers jump by letter; search and filters narrow the grid at once. 3. Steam opens its install dialog; afterwards the download shows in Downloads and on the cover. 4. Achievements as Steam shows them; Steam opens the pages. 5. Friends with what they play, the ones in a game first

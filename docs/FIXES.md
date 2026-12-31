@@ -2,6 +2,16 @@
 
 What running on real Windows hardware has shown, newest first. An entry in [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md) becomes `VERIFIED-LIVE` only when the owner has confirmed it on a PC.
 
+## 2026-12-31 · 0.3.0 to 1.1.0 · Steam's chat was pushed away as soon as it opened, and the Friends page looked empty
+
+- **Entry:** WV-102, WV-103 (and WV-050, where both were seen).
+- **Seen:** the owner's PC, Windows 11, with a Steam key entered: "friends work, but the chat button opens steam chat, which is pushed away by our app, so it serves little purpose. the page also looks empty."
+- **Cause: read from the code, not confirmed on the PC.** At the home screen every window that is neither ours nor a game is sent behind, and Steam's windows are noise by rule. Nothing told the guard that this window had just been asked for. The one existing way through (`WelcomeNextWindow`) was never called for Steam, and would not have helped: it lets only windows through that no rule knows. The same held for the store page, the community hub, the Workshop, Steam's downloads and its friends list, since 0.3.0. The empty page was no fault but a list of names and nothing else.
+- **Fix:** 1.1.1. The Host invites Steam's windows for 15 seconds whenever the UI asks Steam for one: a window that comes to the front stays, one that opened behind is fetched, and what Steam opens from an invited window stays too (D-086, [FOCUS.md](FOCUS.md)). The Friends page shows pictures, states and the friend under the focus (D-087).
+- **Tests added:** six in the simulator (`LauncherTests`): pushed away unasked and kept when asked for; fetched from behind; menu button and closing lead back, and asking again fetches the same window; nothing fetched when it cannot be told which; a window opened from an invited one stays, another program's does not; a chat that takes its time still comes in front. One for fetching pictures only from Steam's servers. Three steps in the scripted run `screens`.
+- **Why tests missed it:** the simulator's Steam opens no window when asked for a chat, so the guard never met one. The verification entry assumed, for the install dialog, that Steam's window "comes to the front like a launcher's window does"; at the home screen no launch is under way and that rule does not apply.
+- **Still open:** all of it on a real PC. What Steam calls its chat window is an assumption, and bringing a window of another program forward has only been tried on the test machine for games.
+
 ## 2026-12-31 · 0.2.0 to 1.0.1 · No Steam key was accepted: "The key could not be checked. It was not saved."
 
 - **Entry:** WV-045.

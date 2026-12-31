@@ -222,6 +222,52 @@ public class LauncherTests
     }
 
     [Fact]
+    public void What_the_user_opens_from_an_invited_window_stays_in_front_however_late_and_nothing_else_does()
+    {
+        using var rig = new SimRig();
+        rig.Engine.InviteWindow(Steam, "Friends");
+        rig.Run(50);
+        var list = Open(rig, "steamwebhelper", "Friends List", activate: true);
+        // Long after the invitation ran out, the user clicks a friend in that list, and Steam opens the chat.
+        rig.Run(40_000);
+        Assert.Equal((list.Handle, true), (rig.World.Foreground, rig.World.PointerMode));
+        var chat = Open(rig, "steamwebhelper", "Mara", activate: true);
+        rig.Run(2000);
+        Assert.Equal((chat.Handle, true), (rig.World.Foreground, rig.World.PointerMode));
+        Assert.Empty(rig.View.Attention);
+        // Another program that comes in front of it is no part of this.
+        var other = Open(rig, "discord", "Discord", activate: true);
+        rig.Run(500);
+        Assert.NotEqual(other.Handle, rig.World.Foreground);
+        rig.World.CloseWindow(other.Handle);
+
+        // Back at our own screen, a window of Steam's that comes by itself is pushed away as ever.
+        rig.World.Signal(InputSignal.Menu);
+        rig.Run(3000);
+        Assert.Equal((SessionState.Home, "ui"), (rig.View.State, rig.FrontProcess));
+        var unasked = Open(rig, "steamwebhelper", "Steam News", activate: true);
+        rig.Run(500);
+        Assert.NotEqual(unasked.Handle, rig.World.Foreground);
+        Assert.Equal("ui", rig.FrontProcess);
+    }
+
+    [Fact]
+    public void A_chat_that_takes_its_time_still_comes_in_front_of_the_window_that_was_fetched_meanwhile()
+    {
+        using var rig = new SimRig();
+        // Only Steam's main window is there. It is fetched as the only candidate, and the chat shows seconds later.
+        var client = Open(rig, "steamwebhelper", "Steam", activate: false);
+        rig.Run(200);
+        rig.Engine.InviteWindow(Steam, "Mara");
+        rig.Run(2500);
+        Assert.Equal(client.Handle, rig.World.Foreground);
+        rig.Run(6000);
+        var chat = Open(rig, "steamwebhelper", "Mara", activate: true);
+        rig.Run(2000);
+        Assert.Equal((chat.Handle, true), (rig.World.Foreground, rig.World.PointerMode));
+    }
+
+    [Fact]
     public void An_invitation_runs_out_and_never_fetches_a_window_that_was_not_asked_for()
     {
         using var rig = new SimRig();

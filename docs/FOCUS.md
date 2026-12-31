@@ -29,6 +29,17 @@ The Host listens for foreground changes from outside all other processes (`SetWi
 
 No window is ever closed, hidden or killed. A hidden required dialog would look like a frozen game.
 
+### Windows the user asked for
+
+Some windows of a known program are wanted: Steam's chat after "Chat" on the Friends page, its store page, the community hub, the Workshop, its downloads and its friends list. A rule calls Steam's windows noise, and Windows lets no program in the background put its window in front, so such a window would either be sent behind or never show at all. When the UI asks Steam for one of them, the Host invites that program (`SessionEngine.InviteWindow`, D-086):
+
+- For 15 seconds a real window of that program that comes to the front stays there (`focus.invited`, how `front`), and for three more seconds whatever it shows right after.
+- One that opened behind our screen is fetched at the focus poll: a new window first; after a second and a half one whose title holds what was asked for (a friend's name), then the window fetched the last time, then the only one there is. If none of this tells which window is meant, nothing is fetched.
+- A window that the same program opens while an invited one is in front stays too, however much later (how `from-invited`): the user clicked a friend in Steam's list, or a link in a chat.
+- Only at the home screen and in the menu. During a launch and over a game nothing changes.
+
+An invited window is treated like one the user chose under **Needs attention**: the controller is its pointer, pressing the right stick in opens the keyboard to write into it, the menu button leads back, and when it closes the home screen has the keyboard again. A window of Steam's that comes in front by itself while our own screen is in front is sent behind as before.
+
 ## Launchers that wait
 
 Some games open a launcher of their own first, and it waits: for a Play button, an update notice, a choice between versions. Sent behind the splash, nobody would see it and the launch would hang. So while a game starts and has no window yet, launcher windows get different treatment:
