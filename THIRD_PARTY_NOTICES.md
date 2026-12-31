@@ -14,4 +14,14 @@ This program is built with the work of others. The full license texts are in the
 | Microsoft.Windows.CsWin32 | Generates the Windows bindings at build time | MIT | No, build only |
 | xunit.v3 | Test framework | Apache-2.0 | No, tests only |
 
+## Used as reference, not shipped
+
+| Component | How it was used | License |
+|---|---|---|
+| [Playnite's library extensions](https://github.com/JosefNemec/PlayniteExtensions) (GOG, Epic, Xbox, EA, Ubisoft Connect, Battle.net) | Reference for where each store keeps its installed games and how a game is started. The rules were written anew in `src/Stores`; the table of Battle.net product codes in `src/Stores/BattleNet/BattleNetStore.cs` is taken from it | MIT, Copyright (c) 2020 Josef Nemec (`licenses/playnite-extensions-LICENSE.txt`) |
+| [Legendary](https://github.com/derrod/legendary) | Not shipped. If the user has installed it, it is run as a separate program to list the Epic games their account owns | GPL-3.0 |
+| [heroic-gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) | Checked as the spec asks, and not used: GOG Galaxy's own files are read instead (D-058 in `docs/DECISIONS.md`) | GPL-3.0 |
+
+Steam, GOG, GOG Galaxy, Epic Games, Xbox, EA, Ubisoft Connect and Battle.net are names of their owners. GameBase is not affiliated with any of them; it reads what their programs leave on the PC and asks those programs to start games.
+
 The cover pictures and sounds in the demo are drawn and synthesized by this program's own code. The icon is drawn by `tools/make-icon.py`. None of them come from anywhere else.

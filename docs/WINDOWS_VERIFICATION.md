@@ -66,6 +66,12 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | The installed UI walks through every screen against the simulator's store: library with filters, sorting and search, a game's page, collections, friends, downloads, settings, button capture, the menu from home | VERIFIED-CI | `tools/test-installed.ps1` (script `screens`, 24 screenshots) |
 | A first start of the installed demo shows the setup, takes the answers on updates and the Steam key, and does not show it again | VERIFIED-CI | `tools/test-installed.ps1` (script `setup`) |
 | On a PC without a sound device the volume answers "none" and refuses to be set, without an error (the runner has no device; with one it is WV-054) | VERIFIED-CI | `ServiceTests.The_volume_is_read_and_setting_it_to_itself_changes_nothing` |
+| Windows' list of installed programs is read from all three places (this user, and both views of the whole PC), which is where the stores' games are found | VERIFIED-CI | `StoreTests.The_registry_is_read_in_both_views_and_what_is_missing_is_simply_not_there` |
+| Start menu shortcuts read from their files by this program's own reader name the same program and arguments as the shell's own reader (53 of 53 on the runner) | VERIFIED-CI | `StoreTests.Start_menu_shortcuts_are_read_like_the_shell_reads_them` |
+| The family name of a packaged app, worked out from its name and publisher, equals the one Windows reports (all 48 packages on the runner) | VERIFIED-CI | `StoreTests.A_packages_family_name_is_worked_out_the_way_Windows_does` |
+| A packaged app (the Settings app) is started by its id and Windows answers with its process; an id nobody has is a plain no | VERIFIED-CI | `StoreTests.A_packaged_app_is_started_by_its_id_and_an_unknown_id_is_only_a_no` |
+| A program from the user's own list starts as a job with its arguments, and one started through the shell (the way for programs that ask for administrator rights) is found by its folder | VERIFIED-CI | `StoreTests.A_program_the_user_added_is_started_as_a_job_with_its_arguments`, `StoreTests.A_program_can_be_started_through_the_shell_when_it_cannot_be_started_directly` |
+| Every store reads a PC that has none of its programs without an error and reports that its program is missing (the runner has no store client and no game; with them it is WV-060 to WV-067) | VERIFIED-CI | `StoreTests.Every_store_looks_at_this_real_pc_without_an_error` |
 
 ## Desktop recovery
 
@@ -449,6 +455,127 @@ Expected:    2. Both collections are filters, with their games. 3. Explorer keep
 Assumption:  As WV-002 for Explorer
 If it fails: Send `games.json` and the diagnostics
 Code:        src/Core/Config/GameChoices.cs, src/Ui/GamePage.cs, src/Core/Session/SessionEngine.cs (KeepExplorer)
+
+## The other stores
+
+None of these has met the real program of its store. Each store's rules were checked against made-up files and registry entries (`OtherStoresTests`), which also run on Windows CI. The CI runner has none of these stores installed.
+
+### WV-060: Installed GOG games show up and start without GOG Galaxy
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against made-up uninstall entries and `goggame-<id>.info` files)
+Risk:        Medium
+Steps:       1. Have a GOG game installed, with Galaxy or with GOG's offline installer. 2. Start GameBase and look at the library. 3. Start the game. 4. Leave it and look at its time played.
+Expected:    2. The game is there, marked GOG, without its add-ons as separate entries. 3. The game itself starts, with no launcher window first, and the session follows it. 4. The session's minutes were added
+Assumption:  GOG's installers write an uninstall entry named `<id>_is1` with publisher "GOG.com", and the game's folder holds `goggame-<id>.info` with one primary task of type FileTask
+If it fails: A game that is missing: send the diagnostics and say how it was installed. A game that does not start directly: Settings, Stores and accounts, "Start GOG games" = "Through GOG Galaxy"
+Code:        src/Stores/Gog/GogFiles.cs, src/Stores/Gog/GogStore.cs
+
+### WV-061: GOG games you own but have not installed, and playtime, come from Galaxy's files
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against a database made up with the table and column names of Galaxy 2.0; a real Galaxy database was never read)
+Risk:        High (the layout of another program's private database)
+Steps:       1. With GOG Galaxy installed and signed in, start GameBase. 2. Filter the library by "Not installed". 3. Compare a game's time played with Galaxy. 4. Open a game that is not installed and choose "Install with GOG Galaxy". 5. Look at Galaxy afterwards: does it still start and sync normally?
+Expected:    2. Your GOG games are there, without add-ons and without games hidden in Galaxy. 3. The same hours. 4. Galaxy opens the game's page. 5. Yes: GameBase only ever opens a copy of the database
+Assumption:  `C:\ProgramData\GOG.com\Galaxy\storage\galaxy-2.0.db` with the tables ProductPurchaseDates, GamePieces, GamePieceTypes, GameTimes, LastPlayedDates and UserReleaseProperties, and release keys of the form `gog_<id>`
+If it fails: Installed GOG games keep working without this. Send the diagnostics (a `gog.galaxy-db` line says why the file could not be read). `stores.off` = `gog` in config.json switches the store off
+Code:        src/Stores/Gog/GalaxyDb.cs
+
+### WV-062: Installed Epic games show up and start through the Epic Games Launcher
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against made-up `.item` manifests)
+Risk:        High (the launcher's window comes first, and may ask for a sign-in or an update)
+Steps:       1. Have an Epic game installed. 2. Look at the library. 3. Start the game in a full session. 4. Close the game.
+Expected:    2. The game is there, marked Epic Games. 3. The launcher starts in the background and then the game; if the launcher wants something, its window is brought forward and can be used with the controller's pointer. 4. GameBase notices the end and comes back
+Assumption:  Manifests are in `%ProgramData%\Epic\EpicGamesLauncher\Data\Manifests`, and `com.epicgames.launcher://apps/<namespace>:<item>:<app>?action=launch&silent=true` starts a game without showing the launcher
+If it fails: Say whether the launcher's window showed and whether the game started. Switch "Keep the Windows shell running" on for the game and try again. Export diagnostics with the focus timeline
+Code:        src/Stores/Epic/EpicFiles.cs, src/Stores/Epic/EpicStore.cs
+
+### WV-063: Epic games you own but have not installed are listed by Legendary
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against a stand-in program that prints what `legendary list --json` prints; the real Legendary never ran)
+Risk:        Medium
+Steps:       1. Install Legendary, or Heroic, and sign in there. 2. Start GameBase and look at Settings, Stores and accounts, Epic Games. 3. Filter the library by "Not installed". 4. Sign out of Legendary (`legendary auth --delete`) and look again after a refresh.
+Expected:    2. It says owned games are listed by Legendary. 3. Your Epic games are there with covers. 4. The row says how to sign in, and the games that were known stay
+Assumption:  `legendary.exe` is on the PATH or named in `epic.legendaryPath`, or Heroic keeps its copy under `%LOCALAPPDATA%\Programs\heroic\resources\app.asar.unpacked\build\bin\x64\win32` with its settings in `%APPDATA%\heroic\legendaryConfig`
+If it fails: Installed Epic games work without this. Say where Legendary is installed, and export diagnostics
+Code:        src/Stores/Epic/Legendary.cs
+
+### WV-064: Xbox app and Game Pass games show up, start, and keep the shell
+Status:      UNVERIFIED-LIVE (VERIFIED-CI: the family name worked out from name and publisher, and starting a packaged app by its id; VERIFIED-LOCAL against made-up `MicrosoftGame.config` files. No Xbox game was ever on a test machine)
+Risk:        High
+Steps:       1. Have a game installed through the Xbox app. 2. Look at the library. 3. Start it in a full session and look at Task Manager for `explorer.exe`. 4. Close the game. 5. On the game's page, Collections and settings: look at "Keep the Windows shell running".
+Expected:    2. The game is there, marked Xbox, with its logo. 3. It starts; Explorer keeps running with the taskbar hidden. 4. GameBase comes back, and in a full session Explorer is closed again for the next game. 5. It is "On" without having been switched on
+Assumption:  The user's packages are listed under `HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages` with their folder, or the game is under `<drive>:\XboxGames\<name>\Content`; the folder holds `MicrosoftGame.config`
+If it fails: A missing game: try `xbox.find` = `folders` or `registry` in config.json, and send the diagnostics. A game that does not start: say what happened on screen
+Code:        src/Stores/Xbox/XboxFiles.cs, src/Stores/Xbox/XboxStore.cs, src/Platform.Windows/StoreServices.cs (PackagedApps)
+
+### WV-065: EA games show up and start through their own program
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against made-up `installerdata.xml` files)
+Risk:        High (the game's program restarts itself through the EA app)
+Steps:       1. Have an EA game installed with the EA app, and the EA app signed in. 2. Look at the library. 3. Start the game in a full session.
+Expected:    2. The game is there, marked EA. Games installed through Steam are not listed twice. 3. The EA app comes up in the background if it was not running, and the game starts; the session follows the game by its folder
+Assumption:  An installed EA game has `__Installer\installerdata.xml` in its folder, which names the program to start
+If it fails: Say whether the EA app showed, and whether GameBase came back to its own screen while the game was still starting. Export diagnostics with the focus timeline
+Code:        src/Stores/Ea/EaStore.cs
+
+### WV-066: Ubisoft Connect games show up and start
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against made-up registry entries)
+Risk:        Medium
+Steps:       1. Have a Ubisoft game installed through Ubisoft Connect. 2. Look at the library. 3. Start it in a full session.
+Expected:    2. The game is there, marked Ubisoft Connect, under its real name. 3. Ubisoft Connect starts the game
+Assumption:  `HKLM\SOFTWARE\WOW6432Node\ubisoft\Launcher\Installs\<id>\InstallDir`, the name from the uninstall entry `Uplay Install <id>`, and `uplay://launch/<id>` to start
+If it fails: A game named by its folder instead of its title: say which. A game that does not start: export diagnostics
+Code:        src/Stores/Ubisoft/UbisoftStore.cs
+
+### WV-067: Battle.net games show up and start
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against made-up uninstall entries)
+Risk:        High (the launcher has to be running and signed in before it takes a start request)
+Steps:       1. Have a Blizzard game installed, and Battle.net signed in with "keep me logged in". 2. Look at the library. 3. Start the game in a full session with Battle.net closed. 4. The same with Battle.net already running.
+Expected:    2. The game is there, marked Battle.net. 3. Battle.net starts, then the game about 12 seconds later. 4. The game starts right away
+Assumption:  The uninstall command names the product (`--uid=<code>`), the code is in our table, and `Battle.net.exe --exec="launch <code>"` starts a game once the launcher runs
+If it fails: A game that is missing is probably newer than the table: the log line `battlenet.unknown-product` names its code; send it. A game that does not start: say what Battle.net showed
+Code:        src/Stores/BattleNet/BattleNetStore.cs
+
+### WV-068: A program from the Start menu becomes a game
+Status:      UNVERIFIED-LIVE (VERIFIED-CI: Start menu shortcuts read from their files name the same programs as the shell's own reader; a listed program starts as a job with its arguments; a program starts through the shell. Windows' question for a program that needs administrator rights never appeared on a test machine)
+Risk:        Medium
+Steps:       1. Settings, Stores and accounts, Add a program from this PC. 2. Choose a game that no store lists. 3. Start it from the library. 4. Add a launcher that asks for administrator rights, and start it in a full session. 5. On a game's page choose "Take off my list".
+Expected:    1. The Start menu's programs, without uninstallers and Windows' own tools. 3. It starts and the session follows it. 4. Windows' question appears and can be answered; the launcher and then the game come up. 5. It leaves the library and stays on the PC
+Assumption:  Windows shows its question in front of a session. A program with administrator rights cannot be clicked by the controller's pointer, because Windows does not let a normal program send input to it
+If it fails: For step 4 say what was on screen. Use the mouse for such a launcher's own window; switching "Keep the Windows shell running" on for it may help
+Code:        src/Core/Stores/Shortcuts.cs, src/Stores/Manual/ManualStore.cs, src/Core/Stores/StoreSupport.cs (StorePlaces.Start)
+
+### WV-069: Emulators and the folders of their games
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL: the file, the titles and the arguments)
+Risk:        Low
+Steps:       1. Add an emulator to `manual.json` as [OWN-GAMES.md](OWN-GAMES.md) shows. 2. Look at the library without restarting GameBase (a refresh comes within half a minute). 3. Start one of the games.
+Expected:    2. Every game file is a game, named without region tags. 3. The emulator starts with that game
+Assumption:  The emulator takes the game file on its command line
+If it fails: Send `manual.json` and say which emulator
+Code:        src/Stores/Manual/ManualList.cs
+
+### WV-070: The same game from several stores is one entry
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL; VERIFIED-CI for the screens against the simulator's stores)
+Risk:        Medium (real titles differ between stores in ways made-up ones do not)
+Steps:       1. Own a game in two stores, for example on Steam and GOG. 2. Look for it in the library. 3. On its page choose "Store" and pick the other copy. 4. Under Collections and settings choose "Not the same game", then on one of the two entries "Same game as another entry".
+Expected:    2. One entry; its page names both stores, and its time played is the sum. 3. The page now shows that store's copy, and Start starts it. 4. Two entries, then one again
+Assumption:  Titles that are equal as letters and digits are the same game
+If it fails: Say which two titles were wrongly joined, or were not joined. Both corrections are in `games.json`
+Code:        src/Core/Stores/StoreSupport.cs (GameMatcher), src/Library/MergedLibrary.cs, src/Ui/GamePage.cs
+
+### WV-071: Time played is counted for games outside Steam
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL)
+Risk:        Low
+Steps:       1. Play a game from another store, or one you added, for a few minutes. 2. Look at its page afterwards. 3. For a GOG game with Galaxy installed, compare with Galaxy after a day of playing both ways.
+Expected:    2. The minutes were added and "last played" is now. 3. The numbers stay close; a session is not counted twice
+Assumption:  The game's first window marks the start
+If it fails: `playtime.count` = `off` in config.json stops the counting
+Code:        src/Library/MergedLibrary.cs (PlayClock), src/Host/Program.cs
+
+### WV-072: Covers for GOG and Epic games
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against a stand-in web server; `api.gog.com` and Epic's servers were never asked)
+Risk:        Low
+Steps:       1. With Galaxy signed in, or Legendary, look at the GOG and Epic games in the library. 2. Switch "Fetch covers for GOG and Epic games" off, delete `cache\art\gog` in the data folder, start again.
+Expected:    1. Real covers after a moment, upright ones for GOG, and a background on the game's page. 2. Drawn covers, and nothing is fetched
+Assumption:  The addresses in Galaxy's database and Legendary's list point to pictures on the stores' own hosts
+If it fails: Drawn covers are the fallback and nothing else depends on this
+Code:        src/Core/Stores/ArtCache.cs
 
 ## Everything else
 

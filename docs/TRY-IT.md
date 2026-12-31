@@ -2,11 +2,11 @@
 
 There are three ways to look at the program today. None of them needs a game.
 
-> **Nothing here has run on a real Windows PC or a real Mac in someone's hands yet.** The packages were built and run on GitHub's runners (Windows Server 2025, macOS 15 on Apple Silicon, Ubuntu). [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md) says what that covers and what it does not.
+> **Barely tested on a real PC.** The packages are built and run on GitHub's runners (Windows Server 2025, macOS 15 on Apple Silicon, Ubuntu). The owner has been trying previews on a real Windows 11 PC since 2026-12-30; [FIXES.md](FIXES.md) holds what that showed. [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md) says what the runners cover and what they do not.
 
 ## The demo on macOS (Apple Silicon) and Linux (x64)
 
-The demo is the real UI and the real Host over a simulated Windows with 240 made-up games. Nothing real is started or changed.
+The demo is the real UI and the real Host over a simulated Windows with 240 made-up games, a few of them in a second or third made-up store. Nothing real is started or changed.
 
 1. Download `GameBase-demo-macos-arm64-<version>.zip` or `GameBase-demo-linux-x64-<version>.zip` from the [releases page](https://github.com/TheRoben-Dev/GameBase/releases) and unpack it.
 2. **macOS only:** the programs are not signed by an Apple developer account, so macOS blocks them after a download. In Terminal, take the download mark off the unpacked folder:
@@ -45,6 +45,8 @@ What a preview does today:
 - It starts in **safe mode**: the UI covers the desktop, and Explorer and your system's settings are left alone. "SAFE MODE" stands next to the name. Leave with **Esc** or **B**, then **Enter** or **A**. From anywhere: **Ctrl+Alt+Backspace**, or hold **Back+Start** on the controller for three seconds.
 - The first start shows a short setup: what this is, how to get back to the desktop, whether to look for new versions, and Steam. **B** goes one step back. It comes once; "Show the first-time setup again" in the settings brings it back.
 - The home screen shows your installed Steam games, read from Steam's own files. Without Steam, or without an installed game, it says so, and **Enter** or **A** opens the demo described above.
+- Games from **GOG, Epic, the Xbox app and Game Pass, EA, Ubisoft Connect and Battle.net** that are installed on the PC are in the library too, with no sign-in and no network. A game you have in more than one store is one entry; its page has a "Store" row that chooses which copy is started, and "Collections and settings" takes a wrong match apart ("Not the same game") or joins two entries by hand ("Same game as another entry"). Settings, Stores and accounts shows what each store's program reported. GOG games you own but have not installed are read from GOG Galaxy's files if Galaxy is installed; Epic's are listed by [Legendary](https://github.com/derrod/legendary) if you have it and are signed in to it. Neither is shipped with GameBase.
+- **Any program** can be put in the library: Settings, Stores and accounts, "Add a program from this PC" lists the Start menu. Emulators and folders of games go into a file; [OWN-GAMES.md](OWN-GAMES.md) shows how.
 - **LB** and **RB** move between Home, Library, Friends, Downloads and Settings. **Start** on the home screen opens the menu with the volume, the way to the desktop and power.
 - With your own Steam Web API key the library also lists what you own but have not installed, with playtime, achievements and friends. Get the key at https://steamcommunity.com/dev/apikey, copy it, and in GameBase choose Settings, Stores and accounts, "Enter your Steam Web API key", then Paste and Done. The key is encrypted for your Windows user and goes to Steam only.
 - With a yes to updates, it asks GitHub at each start, downloads a newer version in the background and installs it after you leave. With a no, it asks nobody. The answer can be changed in the settings; it is the flag `update.check` in `%LOCALAPPDATA%\GameBase\config.json`.

@@ -37,6 +37,11 @@
 | `setSetting` (feature `settings`) | `name`, `value` | `settings`, or `failure` `invalid` for a name or value that is not offered |
 | `setGameCollection` (feature `choices`) | `gameId`, `collection`, `member` | `ack`, then `library` |
 | `setGameOption` (feature `choices`) | `gameId`, `option`: `keepShell`, `on` | `ack`, then `library` |
+| `chooseCopy` (feature `copies`) | `gameId`: the copy to show and start | `ack`, then `library` |
+| `setGameMatch` (feature `copies`) | `gameId`, `sameAs`: another entry's id or null, `separate` | `ack`, then `library` |
+| `getPrograms` (feature `programs`) | | `programs` |
+| `addProgram` (feature `programs`) | `programId` from `programs` | `gameAdded` with `gameId`, then `library` |
+| `removeGame` | `gameId` of a game the user added | `ack`, then `library` |
 | `getSystem` (feature `system`) | | `system` |
 | `setVolume` (feature `system`) | `level` (0 to 1) | `system` |
 | `powerOff` (feature `system`) | `action`: `sleep`, `restart`, `shutDown` | `ack` |
@@ -55,6 +60,10 @@
 **Features:** `welcome` carries `features`, the list of things this Host can do beyond the basics. `demo`: the Host can end its session and open the simulator demo (`startDemo`); the UI offers that on an empty home screen and closes when the session reaches `desktop`. `updates`: this is an installed copy that can update itself. `settings`, `choices`, `system`: see below.
 
 **Settings:** `settings` lists the flags a user may change from the UI, each with `name`, `value` and the `allowed` values in the order the screen steps through them. `setSetting` writes one of them to `config.json`; it holds from the Host's next start. Nothing but these names and values is accepted. The UI's own settings are not the Host's business: the UI keeps them in `ui.json` in the data folder it was started with.
+
+**One game, several stores:** the Host puts the same game from several stores into one entry (D-063). Such an entry carries `copies`, each with `id`, `store`, `installed` and `state`; the entry's own fields describe the copy that is shown, and `playtimeMinutes` and `lastPlayed` cover all copies. Every copy's id is a game id for every request, so `launchGame` with a copy's id starts that copy. `chooseCopy` makes a copy the shown one. `setGameMatch` with `separate` takes a copy out of its entry; with `sameAs` it joins two entries, which is refused when both have a copy from the same store; with neither it lets the titles decide again. A game's `keepShell` is the user's choice, or the store's own default where they made none.
+
+**The user's own games:** `getPrograms` lists the programs in the Start menu as `id`, `name`, `gameId` and `added`. `addProgram` takes only an id from that list as it is now; a path or command line is never sent, and anything else is answered with `not-found`. `removeGame` takes a game off the user's list and removes nothing from the PC. Stores whose list the user keeps name the feature `userList`.
 
 **Collections and a game's own settings:** each game in `library` carries `collections` (null when it is in none) and `keepShell`. A collection exists for as long as a game is in it. Names are tidied by the Host (trimmed, single spaces, at most 40 characters, no control characters); the same name in other letters is the same collection.
 
