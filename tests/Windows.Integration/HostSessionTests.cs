@@ -86,7 +86,16 @@ public sealed class HostSessionTests : IDisposable
         Assert.IsType<Ack>(await client.SendAsync(new LaunchGame(gameId!), Ct));
         await Reach("inGame", before);
         // The mistake ended the Host one second after the first change of state. Three seconds in, it must be there.
+        // What the Host costs while a game has the screen: its focus poll, process tracking and controller polling.
+        host.Refresh();
+        var (cpuBefore, clock) = (host.TotalProcessorTime, System.Diagnostics.Stopwatch.StartNew());
         Assert.False(host.WaitForExit(3_000), "The Host ended while the game was running.");
+        host.Refresh();
+        var used = (host.TotalProcessorTime - cpuBefore).TotalMilliseconds;
+        var share = used / clock.ElapsedMilliseconds * 100;
+        Support.Report(FormattableString.Invariant($"Host while a game runs: {used:0} ms of processor time in {clock.ElapsedMilliseconds} ms, {share:0.0} % of one core (focus poll, process tracking and controller polling included)"));
+        // A wide limit: it is there to catch a loop that never sleeps, not to describe a gaming PC.
+        Assert.True(share < 25, $"The Host used {share:0.0} % of one core while a game ran");
         var running = Count();
         await Reach("home", running);
         Assert.False(host.WaitForExit(2_000), "The Host ended when the game did.");

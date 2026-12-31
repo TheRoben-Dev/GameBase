@@ -60,7 +60,7 @@ Display mode changes made by a session are temporary for Windows, so a restart u
 GameBase.Host.exe --safe-mode
 ```
 
-In safe mode a session never closes Explorer and never changes a system setting. Use it for a first try on a new PC. **Preview versions (below 1.0) start in safe mode by themselves**; `--full` asks for the full session once. Either can be set for good in `config.json`, with `on` or `off`:
+In safe mode a session never closes Explorer and never changes a system setting. **Every installation runs in safe mode until the full session is chosen**, in the first-time setup or under Settings, Safety and recovery. `--full` asks for the full session once, `--safe-mode` for safe mode once. The choice is the flag `session.safeMode` in `config.json`, with `on` or `off`:
 
 ```json
 { "flags": { "session.safeMode": "on" } }

@@ -12,7 +12,7 @@ Milestones run in order. Each ends with passing tests, updated docs and a commit
 | 6 | **Full UI:** sections, library, game page, friends, downloads, settings, first-time setup, quick menu, on-screen keyboard | Done, apart from what moved to milestones 7 and 8 (see below) |
 | 7 | **Other stores:** GOG, Epic, your own games and emulators, Xbox and Game Pass, EA, Ubisoft Connect, Battle.net; one entry per game across stores with a store picker and corrections | Done, apart from what is carried forward (see below) |
 | 8 | **Optional features and strict mode:** strict mode on its own desktop (experimental, off), a game's own display settings, brightness, radios and power plan in the quick menu, frame rate through PresentMon, processor limit for handhelds (off), writing into launchers with the controller, the list of programs that may interrupt | Done. No FPS limit of our own and no Xbox mode registration, each for a recorded reason ([EXTRAS.md](EXTRAS.md)) |
-| 9 | **Release:** installer, uninstall, docs, performance pass, 1.0 | |
+| 9 | **Release:** installer, portable package, clean uninstall, docs, performance pass, 1.0 | Done. Unsigned, because a certificate is the owner's to buy ([DECISIONS.md](DECISIONS.md)) |
 
 ## Pinned versions (checked 2026-12-30)
 
@@ -34,10 +34,10 @@ The **session engine** in `src/Core` owns all decisions and runs on one thread. 
 - Later: more settings for a single game. There are two kinds so far: keep the Windows shell running, and the display while it runs (resolution, refresh rate, HDR).
 - Later: friends' pictures. The Host knows their addresses; fetching and caching them is not built.
 - Later: emulators and game folders are set up in a file ([OWN-GAMES.md](OWN-GAMES.md)); programs from the Start menu are added on screen. An on-screen editor for emulators and for programs outside the Start menu is not built.
-- Milestone 9, with a certificate: the controller pointer cannot click or write into a window that runs with administrator rights (Windows does not let a normal program send input to it). Launchers that ask for those rights need a mouse until the signed focus helper exists.
+- With a certificate: the controller pointer cannot click or write into a window that runs with administrator rights (Windows does not let a normal program send input to it). Launchers that ask for those rights need a mouse until the release is signed and the focus helper can be installed.
 - Later: pictures for EA, Ubisoft Connect, Battle.net, Xbox and your own games. GOG and Epic covers are fetched; the others show their title on a plain card.
-- Milestone 9: decide whether Legendary is offered as a download from inside the app. It is GPL-3.0 and is only used when the user has it ([DECISIONS.md](DECISIONS.md), D-057).
-- Milestone 9: sign the release if the owner provides a certificate, so the focus helper can run, SmartScreen stays quiet and updates are tied to a publisher.
-- Milestone 9: measure the cost of process polling while a game runs.
-- Milestone 9, for 1.0: the full session becomes the default (previews start in safe mode), the installer no longer needs to start the program by itself, and the release workflow fetches the last stable release instead of the last preview.
-- After the first preview is out: a CI check that an installed older version updates itself from the real GitHub release.
+- Decided for 1.0: Legendary is not offered as a download from inside the app ([DECISIONS.md](DECISIONS.md), D-077). It is used when the user has it.
+- Open, for the owner: a code-signing certificate. With one, the focus helper can run, SmartScreen stays quiet and updates are tied to a publisher. 1.0 is unsigned.
+- Done: what the Host costs while a game runs is measured on the Windows runner in every CI run (`HostSessionTests`), and the UI's side is in [PERFORMANCE.md](PERFORMANCE.md).
+- Decided differently for 1.0: the full session is not the default. Every installation is in safe mode until the user chooses the full session in the setup ([DECISIONS.md](DECISIONS.md), D-075).
+- Later: a CI check that an installed older version updates itself from the real GitHub release. Today the update is tested against a feed built in the same run.

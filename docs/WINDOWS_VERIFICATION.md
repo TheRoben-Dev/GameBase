@@ -1,6 +1,6 @@
 # Windows verification
 
-What still needs a real Windows 11 PC. Ordered by risk: desktop recovery, then focus, then stores.
+What still needs a real Windows 11 PC. Ordered by risk: desktop recovery, then focus, then the stores, then everything else. Within a section the entries with the higher risk come first.
 
 Labels: `VERIFIED-LOCAL` ran on macOS or Linux, `VERIFIED-CI` ran on a Windows CI runner, `UNVERIFIED-LIVE` is complete but needs a real PC, `VERIFIED-LIVE` was confirmed on one.
 
@@ -10,15 +10,16 @@ Do these in order on a real Windows 11 PC and stop at the first step that fails.
 `GameBase.Host.exe` is in `%LOCALAPPDATA%\GameBase.App\current` after installing; open a terminal there for the commands.
 
 1. **Know the way out.** Read [RECOVERY.md](RECOVERY.md). Try the manual way once: Ctrl+Shift+Esc, **Run new task**, `explorer.exe`. A second Explorer window opens. Close it.
-2. **Install.** Run the installer from the releases page ([TRY-IT.md](TRY-IT.md) has the steps). Expected: after the SmartScreen warning it installs without an administrator prompt and the UI opens, with "safe mode" next to the name (WV-026).
+2. **Install.** Run the installer from the releases page ([TRY-IT.md](TRY-IT.md) has the steps). Expected: after the SmartScreen warning it installs without an administrator prompt and the UI opens, with "safe mode" next to the name (WV-026). The setup asks how a session should run. Choose **Safe mode** for now (WV-094).
 3. **Safe mode session.** Move around, answer the update question either way, open the demo and start a few of its games. Leave with Esc, Enter. Expected: your desktop was never changed, and the taskbar is where it was (WV-021, WV-023).
 4. **The way out by keyboard and controller.** Start GameBase again and press Ctrl+Alt+Backspace. Start it again and hold Back+Start for 3 seconds. Expected: the desktop is back both times (WV-010, WV-011).
 5. **Restore command, with nothing to restore.** Run `GameBase.Host.exe --restore`. Expected: it reports `Desktop: ok` and nothing visible changes. If nothing is printed at all, see WV-029 and go on.
 6. **Self-test without changes.** Run `GameBase.Host.exe --self-test`. Expected: no line says `fail`. `Focus helper (optional)` says `skipped`. Keep the output.
 7. **Explorer, guarded.** Open two folder windows. Run `GameBase.Host.exe --self-test --with-explorer`. Expected: the taskbar disappears and returns within about 10 seconds, and the last check passes (WV-001).
-8. **The full session.** Run `GameBase.Host.exe --full`. Expected: the taskbar is gone behind the UI and nothing of the desktop shows. Leave. Expected: the desktop is back as it was (WV-001, WV-002).
+8. **The full session, once.** Run `GameBase.Host.exe --full`. Expected: the taskbar is gone behind the UI and nothing of the desktop shows. Leave. Expected: the desktop is back as it was (WV-001, WV-002).
 9. **Crash recovery.** Run `GameBase.Host.exe --full` again, then end `GameBase.Host.exe` in Task Manager (Ctrl+Shift+Esc still works). Expected: the taskbar returns within about 5 seconds (WV-006).
-10. **Send the diagnostics.** Run `GameBase.Host.exe --export-diagnostics`. It writes one zip file into `%LOCALAPPDATA%\GameBase\exports` and lists what is inside. Names and secrets are removed; look inside before sharing it (WV-018). The file also holds the UI's frame numbers from your PC (WV-021).
+10. **Make it the rule.** If steps 7 to 9 went well: Settings, Safety and recovery, switch **Safe mode** off. From the next start every session is a full one (WV-094).
+11. **Send the diagnostics.** Run `GameBase.Host.exe --export-diagnostics`. It writes one zip file into `%LOCALAPPDATA%\GameBase\exports` and lists what is inside. Names and secrets are removed; look inside before sharing it (WV-018). The file also holds the UI's frame numbers from your PC (WV-021).
 
 ## Verified on Windows CI
 
@@ -30,12 +31,16 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 |---|---|---|
 | The installer installs silently for the current user: program, Watchdog, UI, Start menu entry, uninstall entry, no administrator prompt | VERIFIED-CI | `tools/test-installed.ps1` |
 | The installed copy passes `--self-test --with-explorer`: Explorer closed and restored by the installed Watchdog | VERIFIED-CI | `tools/test-installed.ps1` |
-| The installed Host starts the installed UI, which draws (without a graphics card) and saves screenshots; a preview starts in safe mode | VERIFIED-CI | `tools/test-installed.ps1` |
+| The installed Host starts the installed UI, which draws (without a graphics card) and saves screenshots; a copy whose user has not chosen the full session starts in safe mode | VERIFIED-CI | `tools/test-installed.ps1` |
 | The answer "no" to the update question is saved and nothing is looked up | VERIFIED-CI | `tools/test-installed.ps1` |
 | The demo opens from the installed copy and runs the whole scripted tour, launch transition and quick menu included | VERIFIED-CI | `tools/test-installed.ps1` |
 | An update whose content does not match its checksum is refused and the installed version stays | VERIFIED-CI | `tools/test-installed.ps1` |
 | A good update is found, downloaded, checked, installed only after the Host ended, keeps the settings and does not start the program | VERIFIED-CI | `tools/test-installed.ps1` |
-| Uninstalling removes the program, its settings and logs, the UI's folder, the Start menu entry and the uninstall entry | VERIFIED-CI | `tools/test-installed.ps1` |
+| Uninstalling removes the program, its settings and logs, the UI's folder, the Start menu entry and the uninstall entry; a tool still running out of the data folder is ended, and a leftover copy of a power plan from the processor limit is removed from Windows' list | VERIFIED-CI | `tools/test-installed.ps1` |
+| The portable package is unpacked, runs the demo with its UI, keeps settings and logs in the `data` folder beside it, adds nothing to Windows' list of apps or the Start menu, and is deleted as a whole. The UI engine's own folder with compiled shaders in the roaming application data is the one thing it leaves | VERIFIED-CI | `tools/test-installed.ps1` |
+| The real Host with nothing chosen runs its session in safe mode: Explorer stays, no snapshot is written | VERIFIED-CI | `SafetyProcessTests.A_copy_whose_user_has_not_chosen_starts_in_safe_mode` |
+| What the Host costs while a game runs (focus poll, process tracking, controller polling) is measured in every run and reported; the test fails above a quarter of one core | VERIFIED-CI | `HostSessionTests.A_session_goes_on_while_a_game_starts_runs_and_ends` |
+| The packaged Linux build's scripted performance run stays within its limits: the UI's own work per frame while scrolling with a cold picture cache, moving through sections and launching ([PERFORMANCE.md](PERFORMANCE.md)). This is the UI's code, not a frame rate on a graphics card | VERIFIED-CI (Linux runner) | CI job `package` (script `perf`) |
 | The Host restarts a UI that ends early and gives up after five starts in a minute | VERIFIED-CI | `UiSupervisorTests` |
 | A job object follows the game after its launcher exits | VERIFIED-CI | `ProcessTrackerTests.Job_follows_the_game_after_its_launcher_exits` |
 | A game that restarts itself is not declared closed | VERIFIED-CI | `ProcessTrackerTests.A_self_restarting_game_is_not_declared_closed` |
@@ -64,7 +69,7 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | Installing over the first preview under its former name (GameMode 0.1.0, the real installer): its settings are taken over and the former program is removed | VERIFIED-CI | `tools/test-installed.ps1` |
 | Controller buttons sent through the engine's input path do their jobs in the installed UI: D-pad, A, B, Start (no controller on the runner; a real one is WV-031) | VERIFIED-CI | `tools/test-installed.ps1` (script `pad`) |
 | The installed UI walks through every screen against the simulator's store: library with filters, sorting and search, a game's page, collections, friends, downloads, settings, button capture, the menu from home | VERIFIED-CI | `tools/test-installed.ps1` (script `screens`, 24 screenshots) |
-| A first start of the installed demo shows the setup, takes the answers on updates and the Steam key, and does not show it again | VERIFIED-CI | `tools/test-installed.ps1` (script `setup`) |
+| A first start of the installed demo shows the setup, takes the answers on the full session, on updates and the Steam key, and does not show it again | VERIFIED-CI | `tools/test-installed.ps1` (script `setup`) |
 | On a PC without a sound device the volume answers "none" and refuses to be set, without an error (the runner has no device; with one it is WV-054) | VERIFIED-CI | `ServiceTests.The_volume_is_read_and_setting_it_to_itself_changes_nothing` |
 | Windows' list of installed programs is read from all three places (this user, and both views of the whole PC), which is where the stores' games are found | VERIFIED-CI | `StoreTests.The_registry_is_read_in_both_views_and_what_is_missing_is_simply_not_there` |
 | Start menu shortcuts read from their files by this program's own reader name the same program and arguments as the shell's own reader (53 of 53 on the runner) | VERIFIED-CI | `StoreTests.Start_menu_shortcuts_are_read_like_the_shell_reads_them` |
@@ -255,100 +260,6 @@ Assumption:  The controller is an XInput device, and the launcher runs with norm
 If it fails: Set `input.pointerMove` to `relative`. An elevated launcher can't be reached at all (see Known limits in FOCUS.md)
 Code:        src/Core/Input/PadPointer.cs, src/Platform.Windows/InputGuard.cs
 
-## The UI
-
-### WV-021: The UI holds the screen's refresh rate
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL and VERIFIED-CI for the UI's own work per frame; no machine it ran on had a graphics card)
-Risk:        High
-Steps:       1. Open the demo. 2. Hold right until the row ends, then left. 3. Start a game and close it from the quick menu, three times. 4. Leave, then run `GameBase.Host.exe --export-diagnostics` and look for `ui.frames` in the newest `host` log inside the zip file.
-Expected:    Nothing stutters to the eye. In the log, `missed` is 0 in the `idle` and `leaving` lines, `refreshHz` is your screen's rate, and `worstWorkMs` stays under 2
-Assumption:  With a graphics card, drawing a frame takes far less than the UI's own work. Here every frame was drawn by the processor, so only the UI's own work could be measured: 0.2 ms on average, under 5 ms at worst after the first frames
-If it fails: Send the diagnostics file. The `startup` line shows whether the first frames are the problem, the others whether scrolling or the launch is
-Code:        src/Ui/Main.cs (Mark, ReportFrames), src/Ui.Logic/FrameStats.cs
-
-### WV-022: The UI costs next to nothing while a game runs
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL on Linux: drawing stops, under 2% of one core)
-Risk:        Medium
-Steps:       1. With `--full` or in safe mode, start any real game from a second monitor or beforehand so that it covers the UI, or wait for Steam support. 2. Open Task Manager's Details tab on a second screen and watch `GameBase.Ui.exe` for a minute.
-Expected:    Processor 0 to 1%, graphics card 0%, memory steady
-Assumption:  Windows does not keep a hidden fullscreen window of ours drawing, and Godot's idle loop behaves on Windows as on Linux
-If it fails: Note the three numbers and export diagnostics
-Code:        src/Ui/Main.cs (SetIdle)
-
-### WV-023: A controller drives the UI, and only while the UI is in front
-Status:      UNVERIFIED-LIVE (0.1.0 on the owner's PC, 8BitDo Ultimate on its 2.4 GHz stick: the D-pad moved, A and B did nothing; fixed in 0.1.1, see FIXES.md, and not yet tried again)
-Risk:        High
-Steps:       1. In the demo, move with the D-pad and with the left stick, start a game with A, open the quick menu with Start. 2. Check that the hints at the bottom name controller buttons after a button press and keys after a key press. 3. Press Alt+Tab is blocked, so in safe mode click another window on a second monitor, then move the stick.
-Expected:    1. Every input answers at once, with a short rumble on moves and a stronger one at the row's end and on launch. 2. The hints follow the device. 3. The UI does not move while another window has the focus
-Assumption:  Godot reports XInput controllers on Windows as it does on other systems, and rumble reaches the controller that was used last
-If it fails: Say which controller, and whether it is connected by cable, Bluetooth or a dongle
-Code:        src/Ui/Main.cs (ReadInput, Rumble)
-
-### WV-024: A UI that crashes comes back
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL with the real UI on Linux; VERIFIED-CI for the restart rule with real programs on Windows)
-Risk:        Medium
-Steps:       1. In a session, end `GameBase.Ui.exe` in Task Manager. 2. Do it five times within a minute.
-Expected:    1. The UI is back within about a second, on the home screen. 2. After the fifth time the session ends, the desktop is as it was, and a message window says that the screen could not be shown
-Assumption:  None beyond what CI covers
-If it fails: Export diagnostics; `ui.started` and `ui.ended-early` tell the story
-Code:        src/Host/UiSupervisor.cs, src/Core/Session/UiRestartPolicy.cs
-
-## Installing and updating
-
-### WV-026: The installer on a real PC
-Status:      UNVERIFIED-LIVE (VERIFIED-CI for a silent install on Windows Server 2025)
-Risk:        Medium
-Steps:       1. Download the installer with a browser and run it. 2. Look at the Start menu and at **Settings, Apps, Installed apps**.
-Expected:    1. SmartScreen warns once because the file is not signed; after **More info** and **Run anyway** it installs with no administrator prompt and the UI opens in safe mode. 2. GameBase is in both places, with its icon
-Assumption:  SmartScreen offers **Run anyway** for an unsigned installer. A managed PC can forbid that, and some antivirus programs hold back unsigned installers
-If it fails: Say what Windows or the antivirus program reported, word for word
-Code:        tools/package.sh, src/Host/Installed.cs
-
-### WV-027: An update arrives from GitHub
-Status:      UNVERIFIED-LIVE (VERIFIED-CI with a folder as the source: found, downloaded, checked, installed after leaving; a tampered package was refused)
-Risk:        Medium
-Steps:       1. With a preview installed and a newer one published, start GameBase and answer the update question with yes. 2. Wait for the line "Version … is ready". 3. Leave. 4. A minute later run `GameBase.Host.exe --version`.
-Expected:    The newer version's number. The program was not started again by the update
-Assumption:  GitHub's release list answers without signing in (60 requests an hour per address), and nothing on the PC blocks the download
-If it fails: Export diagnostics; the `update.` lines say whether the look, the download or the installation failed
-Code:        src/Core/Updates/Updates.cs, src/Host/Installed.cs
-
-### WV-028: Uninstalling leaves nothing behind
-Status:      UNVERIFIED-LIVE (VERIFIED-CI: program, settings, logs, Start menu entry and uninstall entry gone)
-Risk:        Low
-Steps:       1. Uninstall under **Settings, Apps, Installed apps**. 2. Look for `%LOCALAPPDATA%\GameBase.App`, `%LOCALAPPDATA%\GameBase` and `%APPDATA%\GameBase`.
-Expected:    None of the three folders exists, and the Start menu entry is gone
-Assumption:  Nothing else, such as an antivirus scan, holds a file in those folders open at that moment
-If it fails: Say what was left
-Code:        src/Host/Installed.cs (Uninstall), src/Core/AppInfo.cs (Owned)
-
-### WV-031: A controller that is not an XInput device opens the menu, leaves, and moves the pointer
-Status:      UNVERIFIED-LIVE (the path from engine input to the Host's signal is VERIFIED-CI with events handed to the engine; no such controller was ever connected)
-Risk:        High
-Steps:       1. Connect a PlayStation or Switch Pro controller (cable, then Bluetooth), with Steam closed so that nothing translates it. 2. In the demo, move and press A. 3. Start a real game, hold Back+Start (Share+Options, Minus+Plus) for 1 second, then for 3 seconds. 4. Start a game with a launcher and use the stick as a mouse on it.
-Expected:    2. The UI answers as with any controller. 3. The quick menu opens after 0.6 s; the session ends after 3 s. 4. The pointer moves and A clicks
-Assumption:  Godot (SDL 3) keeps reading such controllers while another window has the focus and while the UI idles at 20 looks a second, and a game reading the same controller does not shut the UI out
-If it fails: Use Ctrl+Alt+Backspace. Say which controller and how it is connected, and export diagnostics. `input.reportedPads` = `off` switches this path off. The fallback is to read such controllers in the Host with Raw Input (D-044)
-Code:        src/Ui/PadRelay.cs, src/Ui.Logic/PadRelayPolicy.cs, src/Core/Input/Input.cs (ReportedPad), src/Platform.Windows/InputGuard.cs
-
-### WV-029: The installed Host prints into the terminal it was started from
-Status:      UNVERIFIED-LIVE (CI reads its output through a file, which works)
-Risk:        Low
-Steps:       1. In Windows Terminal or cmd, run `GameBase.Host.exe --version`, then `GameBase.Host.exe --self-test`.
-Expected:    The text appears in that terminal. The prompt may return before the text does, because the installed Host is built without a console window of its own
-Assumption:  A program without a console can attach to the one it was started from and write to it
-If it fails: Add `> out.txt 2>&1` to the command and read the file. That path is the one CI uses
-Code:        src/Platform.Windows/UserNotice.cs (UseParentConsole)
-
-### WV-030: The demo package on a real Mac
-Status:      UNVERIFIED-LIVE (VERIFIED-CI on GitHub's macOS 15 runner, Apple Silicon, where nothing is downloaded through a browser)
-Risk:        Low
-Steps:       1. Download the macOS demo with a browser, unpack it, run `xattr -dr com.apple.quarantine GameBase-demo`, then `GameBase-demo/run-demo.sh`.
-Expected:    The demo opens fullscreen and reacts to keyboard and controller
-Assumption:  Removing the download mark is enough for programs with an ad-hoc signature on current macOS
-If it fails: Say what macOS reported. Building from source ([TRY-IT.md](TRY-IT.md)) avoids the question
-Code:        tools/package.sh
-
 ## Stores
 
 Everything Steam was built against a stand-in Steam folder written in Steam's own file formats, and against a stand-in web server. No part of it has met a real Steam client.
@@ -406,71 +317,6 @@ Expected:    2. Only the last four characters of the key are readable while typi
 Assumption:  The Web API answers as documented at https://partner.steamgames.com/doc/webapi; the installed Host can read piped input (see WV-029 for its output)
 If it fails: Quote the sentence it printed. "Nothing for this account" means the profile's game details are private
 Code:        src/Host/StoreCommand.cs, src/Stores/Steam/SteamWebApi.cs, src/Stores/Steam/SteamKeySignIn.cs
-
-## The screens of milestone 6
-
-### WV-050: The library, a game's page, friends and downloads with a real Steam account
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against the simulator's store with 240 games, by the scripted run `screens`)
-Risk:        Medium
-Steps:       1. With a Steam key entered (WV-045), go through the sections with LB and RB. 2. In the library: scroll fast to the end, press the triggers, X to sort, Y to search for a word, choose the filters above the grid. 3. Open a game that is not installed and choose Install. 4. Open an installed game, look at Achievements, then Store page and Community hub. 5. Look at Friends and Downloads.
-Expected:    1. Sections change without a pause. 2. Scrolling stays smooth with covers appearing as they load; the triggers jump by letter; search and filters narrow the grid at once. 3. Steam opens its install dialog; afterwards the download shows in Downloads and on the cover. 4. Achievements as Steam shows them; Steam opens the pages. 5. Friends with what they play, the ones in a game first
-Assumption:  Steam's install dialog comes to the front like a launcher's window does; the Web API answers within a few seconds
-If it fails: Say which step and what the screen said, and export diagnostics. For stutter, say how many games the library has
-Code:        src/Ui/LibraryScreen.cs, src/Ui/GamePage.cs, src/Ui/ListScreens.cs, src/Ui/Pages.cs
-
-### WV-051: Settings act at once, or from the next start as they say
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL; the Host's part is covered by `IpcTests.Settings_are_read_and_only_offered_values_are_stored`)
-Risk:        Low
-Steps:       1. Settings, Display and sound: change the text size, the size of everything, reduced motion, the volume of the sounds, vibration. 2. Focus and interruptions: switch "Block the Windows key and Alt+Tab" off, leave, start GameBase again and press the Windows key. 3. Open `%LOCALAPPDATA%\GameBase\ui.json` and `config.json`.
-Expected:    1. Each acts in the same moment. 2. In the next session the Windows key opens Start again. 3. Both files hold what was chosen
-Assumption:  The data folder is writable for the user
-If it fails: "The settings could not be written" names the case. Send both files
-Code:        src/Ui/SettingsScreen.cs, src/Ui.Logic/SettingsModel.cs, src/Core/Config/UserSettings.cs
-
-### WV-052: A controller button gets another job
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL with the choice handed to the screen by the scripted run; no real controller pressed it)
-Risk:        Medium
-Steps:       1. Settings, Controller, Confirm: press A on the row, then press B. 2. Use the UI. 3. Try to assign the D-pad or the middle button. 4. Choose "Use the usual buttons again" (with B, which now confirms).
-Expected:    1. Confirm shows B, Back shows A, and the hints at the bottom say so. 2. B confirms and A goes back, everywhere. 3. Refused with a sentence. 4. A confirms again
-Assumption:  The engine numbers the buttons of your controller by position, as it does for the built-in names
-If it fails: Delete `"buttons"` from `ui.json`, or the whole file, to get the usual buttons back. Say which controller
-Code:        src/Ui/Controls.cs, src/Ui.Logic/ButtonMap.cs, src/Ui/SettingsScreen.cs
-
-### WV-053: The first-time setup
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL by the scripted run `setup`)
-Risk:        Low
-Steps:       1. Delete `ui.json` from the data folder, or choose "Show the first-time setup again" in the settings. 2. Go through it with the controller only. 3. Start GameBase again.
-Expected:    2. Welcome, how to leave (with the real hold time), updates only if never answered, Steam only if Steam is installed and no key is kept. B goes one step back and never out. 3. It does not come again
-Assumption:  None beyond the settings file being writable
-If it fails: Say at which step it stopped. Ctrl+Alt+Backspace leaves from anywhere
-Code:        src/Ui/SetupScreen.cs, src/Ui.Logic/SetupModel.cs
-
-### WV-054: The volume in the quick menu is the PC's volume
-Status:      UNVERIFIED-LIVE (the interop is generated from Microsoft's metadata; on Windows CI it asked for the playback device and got "none", because the runner has no sound device. Reading and setting a real device's volume has never run)
-Risk:        Medium
-Steps:       1. On the home screen press Start, or in a game hold Back+Start for 0.6 s. 2. On Volume press right and left. 3. Compare with the volume in the taskbar after leaving. 4. Mute the PC with the keyboard, open the menu again, press right. 5. Plug in a headset and repeat step 2.
-Expected:    2. It moves in steps of 5 and the sound changes with it. 3. The same value. 4. "Muted", then the mute is off. 5. It changes the headset's volume, the device that plays now
-Assumption:  The default playback device offers an endpoint volume (some HDMI and USB devices have a fixed volume and may refuse)
-If it fails: Without a row "Volume" the device could not be asked. Say which device plays the sound, and export diagnostics (`system.volume-failed`)
-Code:        src/Platform.Windows/SmallServices.cs (AudioControl), src/Ui.Logic/QuickMenuModel.cs
-
-### WV-055: Windows that wait behind a game can be brought forward from the quick menu
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL in the simulator; the guard and its list are VERIFIED-CI, the menu row is new)
-Risk:        Medium
-Steps:       1. In a full session, start a game. 2. Let another program open a window (for example a chat program's call window). 3. Open the quick menu.
-Expected:    3. The window is listed as "Show: <its title>". Choosing it brings it in front of the game
-Assumption:  The window is one the guard sent behind the game and listed, not one it let through
-If it fails: Say which program, and export diagnostics with the focus timeline
-Code:        src/Ui.Logic/QuickMenuModel.cs, src/Core/Session/SessionEngine.cs (ResolveAttention)
-
-### WV-056: Collections and "keep the Windows shell running"
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL; the Host's part is covered by `IpcTests.Collections_and_a_games_own_setting_are_kept_by_the_host_and_sent_with_the_library`)
-Risk:        Low
-Steps:       1. On a game's page choose Collections and settings, put it into Favorites and into a new collection with a name of your own. 2. Look at the filters in the library. 3. Switch "Keep the Windows shell running" on for a game, start it in a full session, and look at the Task Manager for `explorer.exe`. 4. Start GameBase again.
-Expected:    2. Both collections are filters, with their games. 3. Explorer keeps running for this game, with the taskbar hidden, and is closed again afterwards. 4. Everything is still there (`games.json`)
-Assumption:  As WV-002 for Explorer
-If it fails: Send `games.json` and the diagnostics
-Code:        src/Core/Config/GameChoices.cs, src/Ui/GamePage.cs, src/Core/Session/SessionEngine.cs (KeepExplorer)
 
 ## The other stores
 
@@ -592,6 +438,183 @@ Expected:    1. Real covers after a moment, upright ones for GOG, and a backgrou
 Assumption:  The addresses in Galaxy's database and Legendary's list point to pictures on the stores' own hosts
 If it fails: Drawn covers are the fallback and nothing else depends on this
 Code:        src/Core/Stores/ArtCache.cs
+
+## The UI
+
+### WV-021: The UI holds the screen's refresh rate
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL and VERIFIED-CI for the UI's own work per frame; no machine it ran on had a graphics card)
+Risk:        High
+Steps:       1. Open the demo. 2. Hold right until the row ends, then left. 3. Start a game and close it from the quick menu, three times. 4. Leave, then run `GameBase.Host.exe --export-diagnostics` and look for `ui.frames` in the newest `host` log inside the zip file.
+Expected:    Nothing stutters to the eye. In the log, `missed` is 0 in the `idle` and `leaving` lines, `refreshHz` is your screen's rate, and `worstWorkMs` stays under 2
+Assumption:  With a graphics card, drawing a frame takes far less than the UI's own work. Here every frame was drawn by the processor, so only the UI's own work could be measured: 0.2 ms on average, under 5 ms at worst after the first frames
+If it fails: Send the diagnostics file. The `startup` line shows whether the first frames are the problem, the others whether scrolling or the launch is
+Code:        src/Ui/Main.cs (Mark, ReportFrames), src/Ui.Logic/FrameStats.cs
+
+### WV-022: The UI costs next to nothing while a game runs
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL on Linux: drawing stops, under 2% of one core)
+Risk:        Medium
+Steps:       1. With `--full` or in safe mode, start any real game from a second monitor or beforehand so that it covers the UI, or wait for Steam support. 2. Open Task Manager's Details tab on a second screen and watch `GameBase.Ui.exe` for a minute.
+Expected:    Processor 0 to 1%, graphics card 0%, memory steady
+Assumption:  Windows does not keep a hidden fullscreen window of ours drawing, and Godot's idle loop behaves on Windows as on Linux
+If it fails: Note the three numbers and export diagnostics
+Code:        src/Ui/Main.cs (SetIdle)
+
+### WV-023: A controller drives the UI, and only while the UI is in front
+Status:      UNVERIFIED-LIVE (0.1.0 on the owner's PC, 8BitDo Ultimate on its 2.4 GHz stick: the D-pad moved, A and B did nothing; fixed in 0.1.1, see FIXES.md, and not yet tried again)
+Risk:        High
+Steps:       1. In the demo, move with the D-pad and with the left stick, start a game with A, open the quick menu with Start. 2. Check that the hints at the bottom name controller buttons after a button press and keys after a key press. 3. Press Alt+Tab is blocked, so in safe mode click another window on a second monitor, then move the stick.
+Expected:    1. Every input answers at once, with a short rumble on moves and a stronger one at the row's end and on launch. 2. The hints follow the device. 3. The UI does not move while another window has the focus
+Assumption:  Godot reports XInput controllers on Windows as it does on other systems, and rumble reaches the controller that was used last
+If it fails: Say which controller, and whether it is connected by cable, Bluetooth or a dongle
+Code:        src/Ui/Main.cs (ReadInput, Rumble)
+
+### WV-024: A UI that crashes comes back
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL with the real UI on Linux; VERIFIED-CI for the restart rule with real programs on Windows)
+Risk:        Medium
+Steps:       1. In a session, end `GameBase.Ui.exe` in Task Manager. 2. Do it five times within a minute.
+Expected:    1. The UI is back within about a second, on the home screen. 2. After the fifth time the session ends, the desktop is as it was, and a message window says that the screen could not be shown
+Assumption:  None beyond what CI covers
+If it fails: Export diagnostics; `ui.started` and `ui.ended-early` tell the story
+Code:        src/Host/UiSupervisor.cs, src/Core/Session/UiRestartPolicy.cs
+
+## The screens of milestone 6
+
+### WV-050: The library, a game's page, friends and downloads with a real Steam account
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against the simulator's store with 240 games, by the scripted run `screens`)
+Risk:        Medium
+Steps:       1. With a Steam key entered (WV-045), go through the sections with LB and RB. 2. In the library: scroll fast to the end, press the triggers, X to sort, Y to search for a word, choose the filters above the grid. 3. Open a game that is not installed and choose Install. 4. Open an installed game, look at Achievements, then Store page and Community hub. 5. Look at Friends and Downloads.
+Expected:    1. Sections change without a pause. 2. Scrolling stays smooth with covers appearing as they load; the triggers jump by letter; search and filters narrow the grid at once. 3. Steam opens its install dialog; afterwards the download shows in Downloads and on the cover. 4. Achievements as Steam shows them; Steam opens the pages. 5. Friends with what they play, the ones in a game first
+Assumption:  Steam's install dialog comes to the front like a launcher's window does; the Web API answers within a few seconds
+If it fails: Say which step and what the screen said, and export diagnostics. For stutter, say how many games the library has
+Code:        src/Ui/LibraryScreen.cs, src/Ui/GamePage.cs, src/Ui/ListScreens.cs, src/Ui/Pages.cs
+
+### WV-051: Settings act at once, or from the next start as they say
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL; the Host's part is covered by `IpcTests.Settings_are_read_and_only_offered_values_are_stored`)
+Risk:        Low
+Steps:       1. Settings, Display and sound: change the text size, the size of everything, reduced motion, the volume of the sounds, vibration. 2. Focus and interruptions: switch "Block the Windows key and Alt+Tab" off, leave, start GameBase again and press the Windows key. 3. Open `%LOCALAPPDATA%\GameBase\ui.json` and `config.json`.
+Expected:    1. Each acts in the same moment. 2. In the next session the Windows key opens Start again. 3. Both files hold what was chosen
+Assumption:  The data folder is writable for the user
+If it fails: "The settings could not be written" names the case. Send both files
+Code:        src/Ui/SettingsScreen.cs, src/Ui.Logic/SettingsModel.cs, src/Core/Config/UserSettings.cs
+
+### WV-052: A controller button gets another job
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL with the choice handed to the screen by the scripted run; no real controller pressed it)
+Risk:        Medium
+Steps:       1. Settings, Controller, Confirm: press A on the row, then press B. 2. Use the UI. 3. Try to assign the D-pad or the middle button. 4. Choose "Use the usual buttons again" (with B, which now confirms).
+Expected:    1. Confirm shows B, Back shows A, and the hints at the bottom say so. 2. B confirms and A goes back, everywhere. 3. Refused with a sentence. 4. A confirms again
+Assumption:  The engine numbers the buttons of your controller by position, as it does for the built-in names
+If it fails: Delete `"buttons"` from `ui.json`, or the whole file, to get the usual buttons back. Say which controller
+Code:        src/Ui/Controls.cs, src/Ui.Logic/ButtonMap.cs, src/Ui/SettingsScreen.cs
+
+### WV-053: The first-time setup
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL by the scripted run `setup`)
+Risk:        Low
+Steps:       1. Delete `ui.json` from the data folder, or choose "Show the first-time setup again" in the settings. 2. Go through it with the controller only. 3. Start GameBase again.
+Expected:    2. Welcome, how to leave (with the real hold time), updates only if never answered, Steam only if Steam is installed and no key is kept. B goes one step back and never out. 3. It does not come again
+Assumption:  None beyond the settings file being writable
+If it fails: Say at which step it stopped. Ctrl+Alt+Backspace leaves from anywhere
+Code:        src/Ui/SetupScreen.cs, src/Ui.Logic/SetupModel.cs
+
+### WV-054: The volume in the quick menu is the PC's volume
+Status:      UNVERIFIED-LIVE (the interop is generated from Microsoft's metadata; on Windows CI it asked for the playback device and got "none", because the runner has no sound device. Reading and setting a real device's volume has never run)
+Risk:        Medium
+Steps:       1. On the home screen press Start, or in a game hold Back+Start for 0.6 s. 2. On Volume press right and left. 3. Compare with the volume in the taskbar after leaving. 4. Mute the PC with the keyboard, open the menu again, press right. 5. Plug in a headset and repeat step 2.
+Expected:    2. It moves in steps of 5 and the sound changes with it. 3. The same value. 4. "Muted", then the mute is off. 5. It changes the headset's volume, the device that plays now
+Assumption:  The default playback device offers an endpoint volume (some HDMI and USB devices have a fixed volume and may refuse)
+If it fails: Without a row "Volume" the device could not be asked. Say which device plays the sound, and export diagnostics (`system.volume-failed`)
+Code:        src/Platform.Windows/SmallServices.cs (AudioControl), src/Ui.Logic/QuickMenuModel.cs
+
+### WV-055: Windows that wait behind a game can be brought forward from the quick menu
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL in the simulator; the guard and its list are VERIFIED-CI, the menu row is new)
+Risk:        Medium
+Steps:       1. In a full session, start a game. 2. Let another program open a window (for example a chat program's call window). 3. Open the quick menu.
+Expected:    3. The window is listed as "Show: <its title>". Choosing it brings it in front of the game
+Assumption:  The window is one the guard sent behind the game and listed, not one it let through
+If it fails: Say which program, and export diagnostics with the focus timeline
+Code:        src/Ui.Logic/QuickMenuModel.cs, src/Core/Session/SessionEngine.cs (ResolveAttention)
+
+### WV-056: Collections and "keep the Windows shell running"
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL; the Host's part is covered by `IpcTests.Collections_and_a_games_own_setting_are_kept_by_the_host_and_sent_with_the_library`)
+Risk:        Low
+Steps:       1. On a game's page choose Collections and settings, put it into Favorites and into a new collection with a name of your own. 2. Look at the filters in the library. 3. Switch "Keep the Windows shell running" on for a game, start it in a full session, and look at the Task Manager for `explorer.exe`. 4. Start GameBase again.
+Expected:    2. Both collections are filters, with their games. 3. Explorer keeps running for this game, with the taskbar hidden, and is closed again afterwards. 4. Everything is still there (`games.json`)
+Assumption:  As WV-002 for Explorer
+If it fails: Send `games.json` and the diagnostics
+Code:        src/Core/Config/GameChoices.cs, src/Ui/GamePage.cs, src/Core/Session/SessionEngine.cs (KeepExplorer)
+
+## Installing and updating
+
+### WV-026: The installer on a real PC
+Status:      UNVERIFIED-LIVE (VERIFIED-CI for a silent install on Windows Server 2025)
+Risk:        Medium
+Steps:       1. Download the installer with a browser and run it. 2. Look at the Start menu and at **Settings, Apps, Installed apps**.
+Expected:    1. SmartScreen warns once because the file is not signed; after **More info** and **Run anyway** it installs with no administrator prompt and the UI opens in safe mode. 2. GameBase is in both places, with its icon
+Assumption:  SmartScreen offers **Run anyway** for an unsigned installer. A managed PC can forbid that, and some antivirus programs hold back unsigned installers
+If it fails: Say what Windows or the antivirus program reported, word for word
+Code:        tools/package.sh, src/Host/Installed.cs
+
+### WV-027: An update arrives from GitHub
+Status:      UNVERIFIED-LIVE (VERIFIED-CI with a folder as the source: found, downloaded, checked, installed after leaving; a tampered package was refused)
+Risk:        Medium
+Steps:       1. With a preview installed and a newer one published, start GameBase and answer the update question with yes. 2. Wait for the line "Version … is ready". 3. Leave. 4. A minute later run `GameBase.Host.exe --version`.
+Expected:    The newer version's number. The program was not started again by the update
+Assumption:  GitHub's release list answers without signing in (60 requests an hour per address), and nothing on the PC blocks the download
+If it fails: Export diagnostics; the `update.` lines say whether the look, the download or the installation failed
+Code:        src/Core/Updates/Updates.cs, src/Host/Installed.cs
+
+### WV-028: Uninstalling leaves nothing behind
+Status:      UNVERIFIED-LIVE (VERIFIED-CI: program, settings, logs, Start menu entry and uninstall entry gone; a running tool from the data folder ended; the processor limit's plan copy removed)
+Risk:        Low
+Steps:       1. Uninstall under **Settings, Apps, Installed apps**. 2. Look for `%LOCALAPPDATA%\GameBase.App`, `%LOCALAPPDATA%\GameBase` and `%APPDATA%\GameBase`. 3. Run `powercfg /list`.
+Expected:    None of the three folders exists, the Start menu entry is gone, and no plan named "GameBase: processor limited" is listed
+Assumption:  Nothing else, such as an antivirus scan, holds a file in those folders open at that moment
+If it fails: Say what was left
+Code:        src/Host/Installed.cs (Uninstall), src/Core/AppInfo.cs (Owned)
+
+### WV-094: The choice of the full session, in the setup and after an update from a preview
+Status:      UNVERIFIED-LIVE (the question, both answers and "from the next start" are VERIFIED-LOCAL in a scripted run of the UI and VERIFIED-CI in the installed demo; that the real Host with nothing chosen stays in safe mode is VERIFIED-CI)
+Risk:        High
+Steps:       1. On a PC that had a preview installed with the setup done, let it update to 1.0 and start it. 2. Answer "Safe mode", leave, start again. 3. Settings, Safety and recovery: switch Safe mode off, leave, start again. 4. On a fresh installation, go through the setup and choose "The full session", leave, start again.
+Expected:    1. "safe mode" next to the name, Explorer untouched, and one question: "How should a session run?". 2. Safe mode again, and no question. 3. The taskbar is gone behind the UI; leaving brings the desktop back as it was. 4. The first run is in safe mode whatever was chosen; the second is a full session
+Assumption:  Nobody is moved into the full session without having chosen it: `session.safeMode` is unset on every installation that never touched the setting
+If it fails: `GameBase.Host.exe --safe-mode` starts in safe mode whatever the setting says. Setting `session.safeMode` to `on` in `%LOCALAPPDATA%\GameBase\config.json` makes that the rule
+Code:        src/Host/Program.cs (safeMode), src/Ui.Logic/SetupModel.cs, src/Ui/Main.cs (ChooseSession), src/Core/Config/UserSettings.cs (SessionDecided)
+
+### WV-093: The portable package on a real PC
+Status:      UNVERIFIED-LIVE (VERIFIED-CI on the Windows runner: unpacked, ran the demo, kept its data beside itself, deleted as a whole)
+Risk:        Low
+Steps:       1. Download `GameBase.App-win-x64-Portable.zip`, unpack it into a folder of your own (not under Program Files), and start `GameBase.exe`. 2. Use it, leave. 3. Look into the folder, and for `%LOCALAPPDATA%\GameBase`. 4. Delete the folder.
+Expected:    1. Windows may warn about an unsigned program; then it starts like the installed one. 3. A `data` folder with `config.json`, `logs` and the library is inside the unpacked folder; `%LOCALAPPDATA%\GameBase` was not made (if GameBase is not also installed). 4. Everything is gone except `%APPDATA%\GameBase\ui`, where the UI engine keeps compiled shaders
+Assumption:  The stub `GameBase.exe` of the package starts the Host in `current` with the folder as it is; a portable copy and an installed one do not disturb each other apart from only one running at a time
+If it fails: Start `current\GameBase.Host.exe` directly. If the data went to `%LOCALAPPDATA%\GameBase` after all, the folder was not writable or the marker file `.portable` is missing; say which
+Code:        src/Core/AppInfo.cs (AppPaths.PortableData), src/Host/Program.cs, tools/package.sh
+
+### WV-031: A controller that is not an XInput device opens the menu, leaves, and moves the pointer
+Status:      UNVERIFIED-LIVE (the path from engine input to the Host's signal is VERIFIED-CI with events handed to the engine; no such controller was ever connected)
+Risk:        High
+Steps:       1. Connect a PlayStation or Switch Pro controller (cable, then Bluetooth), with Steam closed so that nothing translates it. 2. In the demo, move and press A. 3. Start a real game, hold Back+Start (Share+Options, Minus+Plus) for 1 second, then for 3 seconds. 4. Start a game with a launcher and use the stick as a mouse on it.
+Expected:    2. The UI answers as with any controller. 3. The quick menu opens after 0.6 s; the session ends after 3 s. 4. The pointer moves and A clicks
+Assumption:  Godot (SDL 3) keeps reading such controllers while another window has the focus and while the UI idles at 20 looks a second, and a game reading the same controller does not shut the UI out
+If it fails: Use Ctrl+Alt+Backspace. Say which controller and how it is connected, and export diagnostics. `input.reportedPads` = `off` switches this path off. The fallback is to read such controllers in the Host with Raw Input (D-044)
+Code:        src/Ui/PadRelay.cs, src/Ui.Logic/PadRelayPolicy.cs, src/Core/Input/Input.cs (ReportedPad), src/Platform.Windows/InputGuard.cs
+
+### WV-029: The installed Host prints into the terminal it was started from
+Status:      UNVERIFIED-LIVE (CI reads its output through a file, which works)
+Risk:        Low
+Steps:       1. In Windows Terminal or cmd, run `GameBase.Host.exe --version`, then `GameBase.Host.exe --self-test`.
+Expected:    The text appears in that terminal. The prompt may return before the text does, because the installed Host is built without a console window of its own
+Assumption:  A program without a console can attach to the one it was started from and write to it
+If it fails: Add `> out.txt 2>&1` to the command and read the file. That path is the one CI uses
+Code:        src/Platform.Windows/UserNotice.cs (UseParentConsole)
+
+### WV-030: The demo package on a real Mac
+Status:      UNVERIFIED-LIVE (VERIFIED-CI on GitHub's macOS 15 runner, Apple Silicon, where nothing is downloaded through a browser)
+Risk:        Low
+Steps:       1. Download the macOS demo with a browser, unpack it, run `xattr -dr com.apple.quarantine GameBase-demo`, then `GameBase-demo/run-demo.sh`.
+Expected:    The demo opens fullscreen and reacts to keyboard and controller
+Assumption:  Removing the download mark is enough for programs with an ad-hoc signature on current macOS
+If it fails: Say what macOS reported. Building from source ([TRY-IT.md](TRY-IT.md)) avoids the question
+Code:        tools/package.sh
 
 ## Strict mode and optional features
 

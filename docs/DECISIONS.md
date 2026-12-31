@@ -154,6 +154,10 @@ Newest last. Each entry says what was chosen and why.
 
 **D-076 · The portable build is the installer tool's own portable package, and it keeps its data beside itself.** The spec asks for an installer and a portable build from CI. Velopack's packaging makes both from the same files (`GameBase.App-win-x64-Portable.zip`: the program in `current`, its updater, and a marker file `.portable`), so the portable copy can update itself like the installed one. What Velopack leaves open is where the program's own data goes. A portable copy that writes into the user's folders is not portable, so the Host looks for the marker one level above its own folder and then keeps settings, library, cache and logs in `data` beside it (`AppPaths.PortableData`), handing that place to the UI and the Watchdog through the `GAMEBASE_HOME` variable they already understand. Unpacked where it may not write (under Program Files), it falls back to the user's folder. One thing stays outside: the UI engine keeps compiled shaders in `%APPDATA%\GameBase\ui`, a place Godot fixes at export time. Deleting the folder removes everything else; nothing is added to the Start menu or to Windows' list of apps.
 
+**D-077 · Legendary and PresentMon are not offered as downloads from inside the app.** Both are used only when the user has put them there (D-057, D-069). Fetching them for the user was weighed for 1.0 and left out. Legendary is GPL-3.0, its Windows build is an unsigned packed Python program that antivirus tools flag now and then, and it keeps the user's Epic sign-in in a plain file; an app that says "nothing leaves the PC unless you send it" should not fetch and run that on a button press. PresentMon is signed by Intel and MIT-licensed, so the case against it is weaker; it stays out for the same rule and because no reading was ever obtained on a test machine, so the app would be downloading something it cannot yet show to work. [EXTRAS.md](EXTRAS.md) and the stores' settings rows say where each goes.
+
+**D-078 · 1.0 is unsigned.** A code-signing certificate costs money and ties the releases to a legal name, which is the owner's decision and has not been made. Consequences, all stated in the release notes: SmartScreen warns at the installer; the optional focus helper, which Windows only honours signed and under Program Files, is built and tested on CI with a certificate made on the runner but is not in the package; updates are checked against the checksums in the release list, not against a publisher.
+
 ## Dependencies
 
 | Package | Used by | Why |
@@ -168,7 +172,7 @@ Newest last. Each entry says what was chosen and why.
 
 ## Open for the owner
 
-No license has been chosen for this repository yet. That matters before the first public release, not before.
+No license has been chosen for this repository yet. The owner was asked on 2026-12-31, before 1.0 (MIT recommended, since everything shipped with the program is MIT or similar). Until there is an answer the public code is all rights reserved: it can be read and the releases can be run, but nobody has the right to reuse it.
 
 A code-signing certificate costs money and is needed for three things: the optional focus helper only works from a signed release (D-022), unsigned installers trigger a SmartScreen warning ("Windows protected your PC", then **More info**, **Run anyway**), and signed releases would let the updater check who made an update, not only that it arrived intact (D-036). The app works without all three. Nothing is bought or assumed until you decide.
 

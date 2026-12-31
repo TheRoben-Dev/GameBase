@@ -31,6 +31,10 @@ Measured on the packaged Linux build, in a shared cloud container without a grap
 | A game's page, opened and closed | 0.23 to 0.25 ms | 1.4 to 2.1 ms | 1.8 KB a frame |
 | Launch transition, quick menu over a game, return | 0.21 ms | 0.8 ms | 1.3 KB a frame |
 
+The same run on GitHub's Linux runner, in CI (`VERIFIED-CI`, Linux): averages of 0.16 to 0.49 ms, 99 of 100 frames under 0.7 to 3.2 ms, every part within the limits.
+
+On the Windows runner, the Host's own cost while a game has the screen (its focus poll, process tracking and controller polling) is measured in every run and written into the run's report; the test fails above a quarter of one core.
+
 For scale: a frame is 16.7 ms at 60 Hz, 6.9 ms at 144 Hz and 4.2 ms at 240 Hz. The rarer slow frames in the first two rows are the ones in which a picture is handed to the graphics card or a row of cards gets its names; the highest single frames (8 to 10 ms) are the very first frames after the start, when everything is made.
 
 Behind a game (`--script idle`, packaged build, same machine): rendering off, 14 MB of pictures kept, 195 ms of processor time in 6 seconds, which is about 3 % of one core of that machine. `VERIFIED-LOCAL`.

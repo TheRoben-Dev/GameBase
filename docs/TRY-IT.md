@@ -2,7 +2,7 @@
 
 There are three ways to look at the program today. None of them needs a game.
 
-> **Barely tested on a real PC.** The packages are built and run on GitHub's runners (Windows Server 2025, macOS 15 on Apple Silicon, Ubuntu). The owner has been trying previews on a real Windows 11 PC since 2026-12-30; [FIXES.md](FIXES.md) holds what that showed. [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md) says what the runners cover and what they do not.
+> **Not yet tested on real Windows hardware.** The packages are built and run on GitHub's runners (Windows Server 2025, macOS 15 on Apple Silicon, Ubuntu). The owner has been trying versions on a real Windows 11 PC since 2026-12-30; [FIXES.md](FIXES.md) holds what that showed. [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md) says what the runners cover and what they do not.
 
 ## The demo on macOS (Apple Silicon) and Linux (x64)
 
@@ -34,15 +34,17 @@ The first games in the row each play out one situation: a launcher that waits fo
 
 What to look for: the row should follow the stick without a stumble, also when you hold a direction to the end; the launch should grow out of the cover in one motion and reverse when the game ends; sounds and controller rumble should come with the motion, not after it.
 
-## The preview on Windows 11
+## On Windows 11
 
 1. Download `GameBase.App-win-x64-Setup.exe` from the [releases page](https://github.com/TheRoben-Dev/GameBase/releases) and run it.
 2. Windows shows "Windows protected your PC", because the installer is not signed. Choose **More info**, then **Run anyway**.
 3. It installs for your user only, with no administrator prompt, adds **GameBase** to the Start menu, and starts.
 
-What a preview does today:
+There is also a **portable package**, `GameBase.App-win-x64-Portable.zip`: unpack it anywhere you may write, start `GameBase.exe`, and delete the folder to be rid of it. It installs nothing and keeps its settings, library and logs in a `data` folder inside its own (the UI engine alone keeps compiled shaders in `%APPDATA%\GameBase\ui`).
 
-- It starts in **safe mode**: the UI covers the desktop, and Explorer and your system's settings are left alone. "SAFE MODE" stands next to the name. Leave with **Esc** or **B**, then **Enter** or **A**. From anywhere: **Ctrl+Alt+Backspace**, or hold **Back+Start** on the controller for three seconds.
+What to expect:
+
+- It starts in **safe mode**: the UI covers the desktop, and Explorer and your system's settings are left alone. "SAFE MODE" stands next to the name. The first-time setup asks how a session should run; choose **The full session** there, or later under Settings, Safety and recovery, and from the next start Explorer is closed while you play and put back when you leave. Leave with **Esc** or **B**, then **Enter** or **A**. From anywhere: **Ctrl+Alt+Backspace**, or hold **Back+Start** on the controller for three seconds.
 - The first start shows a short setup: what this is, how to get back to the desktop, whether to look for new versions, and Steam. **B** goes one step back. It comes once; "Show the first-time setup again" in the settings brings it back.
 - The home screen shows your installed Steam games, read from Steam's own files. Without Steam, or without an installed game, it says so, and **Enter** or **A** opens the demo described above.
 - Games from **GOG, Epic, the Xbox app and Game Pass, EA, Ubisoft Connect and Battle.net** that are installed on the PC are in the library too, with no sign-in and no network. A game you have in more than one store is one entry; its page has a "Store" row that chooses which copy is started, and "Collections and settings" takes a wrong match apart ("Not the same game") or joins two entries by hand ("Same game as another entry"). Settings, Stores and accounts shows what each store's program reported. GOG games you own but have not installed are read from GOG Galaxy's files if Galaxy is installed; Epic's are listed by [Legendary](https://github.com/derrod/legendary) if you have it and are signed in to it. Neither is shipped with GameBase.
@@ -53,7 +55,7 @@ What a preview does today:
 - With a yes to updates, it asks GitHub at each start, downloads a newer version in the background and installs it after you leave. With a no, it asks nobody. The answer can be changed in the settings; it is the flag `update.check` in `%LOCALAPPDATA%\GameBase\config.json`.
 - To see the full session, the one that closes Explorer and brings it back, read [RECOVERY.md](RECOVERY.md) first and follow the first test in [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md). Then start `"%LOCALAPPDATA%\GameBase.App\current\GameBase.Host.exe" --full`.
 
-Uninstall under **Settings, Apps, Installed apps**. That removes the program, its settings and its logs.
+Uninstall under **Settings, Apps, Installed apps**. That removes the program, its settings, its library and its logs, and leaves nothing of it on the PC.
 
 If something looks wrong, `"%LOCALAPPDATA%\GameBase.App\current\GameBase.Host.exe" --export-diagnostics` writes one zip file with logs and a system summary, with names and secrets removed, and lists what is in it.
 
