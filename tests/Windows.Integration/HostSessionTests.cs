@@ -32,15 +32,19 @@ public sealed class HostSessionTests : IDisposable
     {
         using var guard = new ForegroundGuard();
         Support.RequireInteractiveDesktop(guard);
-        // The user's own list holds one program: the dummy game, told to close itself after eight seconds.
-        var game = Support.DummyApp("FakeGame");
-        Directory.CreateDirectory(_home);
+        // The user's own list holds one program: the dummy game, told to close itself after eight seconds. It runs
+        // from a folder of its own, because everything in a game's folder counts as the game, and the window that
+        // stands in for the UI below is the same dummy.
+        var standIn = Support.DummyApp("FakeGame");
+        var gameFolder = Directory.CreateDirectory(Path.Combine(_home, "Dummy Game")).FullName;
+        foreach (var file in Directory.GetFiles(Path.GetDirectoryName(standIn)!)) File.Copy(file, Path.Combine(gameFolder, Path.GetFileName(file)));
+        var game = Path.Combine(gameFolder, Path.GetFileName(standIn));
         File.WriteAllText(new AppPaths(_home).ManualGames, JsonSerializer.Serialize(new
         {
             games = new[] { new { title = "Dummy Game", program = game, arguments = "--lifetime 8000" } },
         }));
 
-        var ui = Start(game, "--lifetime", "600000"); // Any real fullscreen window can stand in for the UI.
+        var ui = Start(standIn, "--lifetime", "600000"); // Any real fullscreen window can stand in for the UI.
         var window = Support.WaitFor(() => guard.EnumerateWindows().FirstOrDefault(w => w.Pid == ui.Id && w.IsRealWindow));
         Assert.NotNull(window);
 
