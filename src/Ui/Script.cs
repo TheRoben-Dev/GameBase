@@ -178,7 +178,7 @@ public sealed class Script
         Tap(() => _y = true, 0.9);
         Expect("Y opens the focused game's page", () => pages.GameOpen && pages.Game.GameId == _main.Shelf.Focused?.Id);
         Shot("01-game-page-from-home");
-        Expect("an installed game can be started and removed", () => pages.Game.Offered.Select(a => a.Id).SequenceEqual(new[] { GameActions.Start, GameActions.Achievements, GameActions.Remove }));
+        Expect("an installed game can be started and removed", () => pages.Game.Offered.Select(a => a.Id).SequenceEqual(new[] { GameActions.Start, GameActions.Achievements, GameActions.Options, GameActions.Remove }));
         Tap(() => _vertical = 1, 0.05);
         Tap(() => _vertical = 0, 0.2);
         Tap(() => _accept = true);
@@ -187,6 +187,31 @@ public sealed class Script
         Shot("02-achievements");
         Tap(() => _cancel = true);
         Expect("back leaves the achievements first", () => pages.GameOpen && !pages.Game.InAchievements);
+
+        // Collections and the game's own settings: a favorite, a collection with a name of its own, and the shell.
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.2);
+        Tap(() => _accept = true, 0.5);
+        Expect("collections and settings open, with Favorites offered", () => pages.Game.InOptions && pages.Game.FocusedOption?.Id == "c:Favorites");
+        Tap(() => _accept = true, 0.3);
+        Expect("the game becomes a favorite, as the Host stores it", () => pages.Game.Options.FirstOrDefault()?.Value == "In it", realSeconds: 5);
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.2);
+        Expect("a new collection can be made", () => pages.Game.FocusedOption?.Id == GameOptions.New);
+        Tap(() => _accept = true, 0.6);
+        Expect("its name is written on the keyboard", () => pages.Typing);
+        Tap(() => _typed = "Co-op nights", 0.3);
+        Tap(() => _menu = true, 0.6);
+        Expect("the game is in the new collection", () => !pages.Typing && pages.Game.Options.Any(o => o is { Id: "c:Co-op nights", Value: "In it" }), realSeconds: 5);
+        Do(() => _vertical = 1);
+        When(() => pages.Game.FocusedOption?.Id == GameOptions.KeepShell, () => _vertical = 0);
+        Pause(0.3);
+        Tap(() => _accept = true, 0.3);
+        Expect("the game's own setting is stored", () => pages.Game.FocusedOption is { Id: GameOptions.KeepShell, Value: "On" }, realSeconds: 5);
+        Pause(0.3);
+        Shot("02b-collections-and-settings");
+        Tap(() => _cancel = true, 0.5);
+        Expect("back returns to the game's actions", () => pages.GameOpen && !pages.Game.InOptions && pages.Game.Offered.Any(a => a.Id == GameActions.Options && a.Label.Contains("Favorite")));
         Tap(() => _cancel = true, 0.9);
         Expect("and then the page", () => pages.AtHome);
 
@@ -194,6 +219,7 @@ public sealed class Script
         Shot("03-to-the-library-midway");
         Pause(1.0);
         Expect("the next section is the library, with every game", () => pages.Section == Section.Library && pages.Library.Count == 240);
+        Expect("the collections are filters there", () => pages.Library.Filters.Count(f => f is { Id: "c:Favorites" or "c:Co-op nights", Count: 1 }) == 2);
         Shot("04-library");
         Hold(() => _vertical = 1, () => _vertical = 0, 1.2, 0.7);
         Shot("05-library-further-down");

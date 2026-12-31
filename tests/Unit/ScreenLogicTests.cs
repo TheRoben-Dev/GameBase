@@ -636,3 +636,49 @@ public class QuickMenuModelTests
         Assert.DoesNotContain("power", Ids(menu));
     }
 }
+
+public class CollectionTests
+{
+    private static HomeGame Game(string id, string collections = "", bool installed = true, bool keepShell = false) =>
+        new(id, id, installed, 0, null, Collections: collections, KeepShell: keepShell);
+
+    [Fact]
+    public void Collections_become_filters_after_the_usual_ones()
+    {
+        HomeGame[] games = [Game("a", "Favorites\nCo-op"), Game("b", "Co-op"), Game("c", installed: false), Game("d", "Árcade")];
+        Assert.Equal(["Favorites", "Árcade", "Co-op"], LibraryView.Collections(games));
+        var filters = LibraryView.Filters(games);
+        Assert.Equal(["all", "installed", "notInstalled", "c:Favorites", "c:Árcade", "c:Co-op"], filters.Select(f => f.Id));
+        Assert.Equal(2, filters.Single(f => f.Id == "c:Co-op").Count);
+        Assert.Equal(["a", "b"], LibraryView.Pick(games, "c:Co-op", LibrarySort.Name).Select(g => g.Id));
+        Assert.Equal(["a"], LibraryView.Pick(games, "c:favorites", LibrarySort.Name).Select(g => g.Id));
+        Assert.Empty(LibraryView.Pick(games, "c:Nothing", LibrarySort.Name));
+    }
+
+    [Fact]
+    public void Games_with_the_same_facts_are_equal_whatever_list_they_came_from()
+    {
+        Assert.Equal(Game("a", "Favorites\nCo-op"), Game("a", "Favorites\nCo-op"));
+        Assert.NotEqual(Game("a", "Favorites"), Game("a"));
+        Assert.Empty(Game("a").InCollections);
+    }
+
+    [Fact]
+    public void A_games_options_offer_favorites_every_collection_a_new_one_and_its_setting()
+    {
+        var rows = GameOptions.For(Game("a", "Co-op", keepShell: true), ["Co-op", "Racing"]);
+        Assert.Equal(["c:Favorites", "c:Co-op", "c:Racing", "new", "keepShell"], rows.Select(r => r.Id));
+        Assert.Equal(["", "In it", "", "", "On"], rows.Select(r => r.Value));
+        Assert.All(rows, r => Assert.NotEmpty(r.About));
+        // Favorites is not listed twice once a game is in it, and a game that is not installed has no setting for running it.
+        Assert.Equal(["c:Favorites", "new"], GameOptions.For(Game("b", "Favorites", installed: false), ["Favorites"]).Select(r => r.Id));
+    }
+
+    [Fact]
+    public void The_game_page_offers_collections_only_where_the_host_keeps_them()
+    {
+        Assert.DoesNotContain(GameActions.For(Game("a"), []), a => a.Id == GameActions.Options);
+        Assert.Contains(GameActions.For(Game("a"), [], choices: true), a => a.Id == GameActions.Options);
+        Assert.Contains("Favorite", GameActions.For(Game("a", "Favorites"), [], choices: true).Single(a => a.Id == GameActions.Options).Label);
+    }
+}

@@ -32,7 +32,7 @@ public partial class Pages : Control
         _screens[Section.Downloads] = new DownloadsScreen(context, OpenGame);
         _screens[Section.Settings] = _settings = new(context, Write, () => _setup!.Show(true));
         foreach (var screen in _screens.Values) AddChild(screen);
-        AddChild(_game = new(context));
+        AddChild(_game = new(context, Write));
         AddChild(_game.Cover);
         _game.Cover.Visible = false;
         AddChild(_setup = new(context, setupState, Write, () => { _setup!.Show(false); setupDone(); }));

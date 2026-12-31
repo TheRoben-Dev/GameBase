@@ -21,6 +21,9 @@ public partial class ListView : Control
         public readonly ColorRect Fill = new() { MouseFilter = MouseFilterEnum.Ignore };
         public ListRow? Row;
         public int Index = -1, Seen;
+        /// <summary>How wide the value is when written out, measured when it is set.</summary>
+        public float ValueWidth;
+        public int MeasuredAt;
 
         private static Label New(LabelSettings settings) => new()
         {
@@ -126,11 +129,20 @@ public partial class ListView : Control
                 slot.Title.Text = row.Title;
                 slot.Detail.Text = row.Detail ?? "";
                 slot.Value.Text = row.Value ?? "";
+                slot.MeasuredAt = 0;
                 slot.Fill.Color = row.Paused ? new(0.75f, 0.75f, 0.78f, 0.9f) : new(1, 1, 1, 0.95f);
             }
             var y = (index - scroll) * rowHeight;
-            var valueWidth = string.IsNullOrEmpty(row.Value) ? 0 : Mathf.Min(area.Size.X * 0.45f, 520);
-            var textWidth = area.Size.X - pad * 2 - valueWidth;
+            // A value takes the room it needs and no more, so that the title beside it is cut as late as possible.
+            var fontSize = Styles.RowDetail.FontSize;
+            if (slot.MeasuredAt != fontSize)
+            {
+                slot.MeasuredAt = fontSize;
+                slot.ValueWidth = string.IsNullOrEmpty(row.Value) || Styles.RowDetail.Font is not { } font ? 0
+                    : font.GetStringSize(row.Value, HorizontalAlignment.Left, -1, fontSize).X + 10;
+            }
+            var valueWidth = string.IsNullOrEmpty(row.Value) ? 0 : Mathf.Min(area.Size.X * 0.6f, slot.ValueWidth > 0 ? slot.ValueWidth : 520);
+            var textWidth = area.Size.X - pad * 2 - valueWidth - (valueWidth > 0 ? 16 : 0);
             var twoLines = !string.IsNullOrEmpty(row.Detail);
             var barRoom = row.Progress is null ? 0 : 10;
             slot.Title.Position = new(pad, y + (twoLines ? (6 - barRoom * 0.5f) * scale : 0));

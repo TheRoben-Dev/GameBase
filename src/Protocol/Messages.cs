@@ -42,6 +42,8 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(SignOutStore), "signOutStore")]
 [JsonDerivedType(typeof(GetSettings), "getSettings")]
 [JsonDerivedType(typeof(SetSetting), "setSetting")]
+[JsonDerivedType(typeof(SetGameCollection), "setGameCollection")]
+[JsonDerivedType(typeof(SetGameOption), "setGameOption")]
 [JsonDerivedType(typeof(GetSystem), "getSystem")]
 [JsonDerivedType(typeof(SetVolume), "setVolume")]
 [JsonDerivedType(typeof(PowerOff), "powerOff")]
@@ -101,6 +103,12 @@ public sealed record SignOutStore(string Store) : Request;
 public sealed record GetSettings : Request;
 /// <summary>Changes one of them. Only offered names and values are taken. It is written to config.json and holds from the next start.</summary>
 public sealed record SetSetting(string Name, string Value) : Request;
+/// <summary>Puts a game into a collection or takes it out. A collection exists for as long as a game is in it. Only where welcome lists the feature "choices".</summary>
+/// <param name="Collection">Its name, at most 40 characters.</param>
+public sealed record SetGameCollection(string GameId, string Collection, bool Member) : Request;
+/// <summary>Changes one of a game's own settings.</summary>
+/// <param name="Option">keepShell: keep the Windows shell running while this game runs.</param>
+public sealed record SetGameOption(string GameId, string Option, bool On) : Request;
 /// <summary>Asks for what the quick menu shows about the PC. Only where welcome lists the feature "system".</summary>
 public sealed record GetSystem : Request;
 /// <summary>Sets the volume of the device that plays sound by default.</summary>
@@ -146,7 +154,8 @@ public sealed record LibraryData(IReadOnlyList<GameDto> Games, IReadOnlyList<Sto
 /// <param name="Cover">A picture file on this PC, upright (2:3); null when there is none yet.</param>
 /// <param name="Hero">A wide background picture file on this PC; null when there is none yet.</param>
 public sealed record GameDto(string Id, string Store, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
-    string State = "ready", double? Progress = null, bool Owned = false, long SizeBytes = 0, string? Cover = null, string? Hero = null);
+    string State = "ready", double? Progress = null, bool Owned = false, long SizeBytes = 0, string? Cover = null, string? Hero = null,
+    IReadOnlyList<string>? Collections = null, bool KeepShell = false);
 /// <param name="Features">ownedGames, install, playtime, achievements, friends.</param>
 /// <param name="ClientInstalled">The store's own program is on this PC.</param>
 /// <param name="Problem">Why account data could not be fetched last time: notSignedIn, keyRefused, private, offline, busy, dailyLimit or failed. Null when all is well.</param>

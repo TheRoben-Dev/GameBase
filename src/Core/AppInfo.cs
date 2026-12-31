@@ -41,6 +41,9 @@ public sealed class AppPaths(string root)
     /// <summary>Where the UI keeps its settings.</summary>
     public string UiSettings => Path.Combine(Root, "ui.json");
 
+    /// <summary>What the user decided about single games: collections and a game's own settings.</summary>
+    public string GameChoices => Path.Combine(Root, "games.json");
+
     /// <summary>
     /// Everything this program ever writes into its data folder. An uninstall removes exactly these, and the
     /// folder itself only when nothing else is left in it, so that a data folder someone pointed at a shared
@@ -48,7 +51,8 @@ public sealed class AppPaths(string root)
     /// </summary>
     public IReadOnlyList<string> Owned =>
     [
-        Config, Config + ".new", WindowRules, Snapshot, SimSnapshot, InstanceLock, InstanceLock + ".sim", UiSettings,
+        Config, Config + ".new", WindowRules, Snapshot, SimSnapshot, InstanceLock, InstanceLock + ".sim", UiSettings, UiSettings + ".new",
+        GameChoices, GameChoices + ".new",
         Path.Combine(Root, "self-test-snapshot.json"), Path.Combine(Root, "self-test.tmp"),
         Logs, Cache, Library, Path.Combine(Root, "exports"), Path.Combine(Root, "secrets"),
     ];

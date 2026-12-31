@@ -175,6 +175,7 @@ public partial class Main : Control
         if (welcome.Features.Contains("pads")) _pads = new();
         _canSystem = welcome.Features.Contains("system");
         _context.HostSettings = welcome.Features.Contains("settings");
+        _context.Choices = welcome.Features.Contains("choices");
         if (_context.HostSettings) _link.Send(new GetSettings(), reply => { if (reply is SettingsData data) _hostSettings = data; _factsAsked = true; }, _ => _factsAsked = true);
         else _factsAsked = true;
         RequestLibrary();
@@ -228,11 +229,13 @@ public partial class Main : Control
         _library.Clear();
         foreach (var g in data.Games)
         {
-            _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed, g.State, g.Progress, g.Store, g.Owned, g.SizeBytes);
+            _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed, g.State, g.Progress, g.Store, g.Owned, g.SizeBytes,
+                g.Collections is { Count: > 0 } collections ? string.Join('\n', collections) : "", g.KeepShell);
             _art.SetFile(Artwork.CoverKey(g.Id), g.Cover);
             _art.SetFile(Artwork.HeroKey(g.Id), g.Hero);
         }
         _context.Games = [.. _library.Values];
+        _context.Collections = LibraryView.Collections(_context.Games);
         _context.Stores = data.Stores ?? [];
         _context.LibraryVersion++;
         _pages.Bar.Offer(friends: _context.Stores.Any(s => s.Features.Contains("friends")), downloads: _context.Stores.Any(s => s.Features.Contains("install")));

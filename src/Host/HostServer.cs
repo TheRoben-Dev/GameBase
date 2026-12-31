@@ -16,7 +16,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     App.Library.LibraryService library, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null,
     Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
-    Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null)
+    Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
+    Core.Config.GameChoices? choices = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -162,7 +163,9 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 if (launch.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(launch.GameId) is not { } entry || library.StoreOf(entry) is not { } launcher)
                     return new Failure("not-found", "Unknown game");
                 if (!entry.Game.Installed) return new Failure("invalid", "The game is not installed");
-                engine.StartGame(entry.Game, ct => launcher.LaunchAsync(entry.Game, ct));
+                // The user's own setting for this game adds to what its store says about it.
+                var toStart = choices?.For(entry.Game.Id).KeepShell == true ? entry.Game with { KeepExplorer = true } : entry.Game;
+                engine.StartGame(toStart, ct => launcher.LaunchAsync(entry.Game, ct));
                 return new Ack();
             case ChooseLaunch choose:
                 LaunchChoice? choice = choose.Choice switch
@@ -231,6 +234,20 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 }
                 log.Info("settings.changed", ("name", set.Name), ("value", set.Value));
                 return Settings();
+            case SetGameCollection collection:
+                if (choices is null) return new Failure("unsupported", "No collections in this host");
+                if (collection.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(collection.GameId) is null) return new Failure("not-found", "Unknown game");
+                if (collection.Collection.Length > 200 || !choices.SetCollection(collection.GameId, collection.Collection, collection.Member))
+                    return new Failure("invalid", "Not a name for a collection, or no room for another one");
+                Send(ToMessage(library));
+                return new Ack();
+            case SetGameOption option:
+                if (choices is null) return new Failure("unsupported", "No game settings in this host");
+                if (option.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(option.GameId) is null) return new Failure("not-found", "Unknown game");
+                if (option.Option != "keepShell") return new Failure("invalid", "Unknown setting");
+                if (!choices.SetKeepShell(option.GameId, option.On)) return new Failure("failed", "The setting could not be saved");
+                Send(ToMessage(library));
+                return new Ack();
             case GetSystem:
                 return System();
             case SetVolume volume:
@@ -371,10 +388,11 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         _ = Task.Delay(due == 0 ? 0 : 1000, _stop).ContinueWith(_ => Send(ToMessage(library)), _stop, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
     }
 
-    private static LibraryData ToMessage(App.Library.LibraryService library) => new(
+    private LibraryData ToMessage(App.Library.LibraryService library) => new(
         [.. library.Games.OrderByDescending(g => g.Game.LastPlayed ?? DateTimeOffset.MinValue).ThenBy(g => g.Game.Title, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Id, StringComparer.Ordinal)
             .Select(g => new GameDto(g.Game.Id, g.Game.Store, g.Game.Title, g.Game.Installed, g.Game.PlaytimeMinutes, g.Game.LastPlayed,
-            Camel(g.Game.State), g.Game.Progress, g.Owned, g.Game.SizeBytes, g.Art.Cover ?? g.Art.Header, g.Art.Hero))],
+            Camel(g.Game.State), g.Game.Progress, g.Owned, g.Game.SizeBytes, g.Art.Cover ?? g.Art.Header, g.Art.Hero,
+            choices?.For(g.Game.Id) is { Collections.Count: > 0 } chosen ? chosen.Collections : null, choices?.For(g.Game.Id).KeepShell ?? false))],
         [.. library.Stores.Select(s => new StoreDto(s.Id, [.. Enum.GetValues<StoreFeatures>().Where(f => f != StoreFeatures.None && s.Features.HasFlag(f)).Select(Camel)],
             s is not App.Stores.Steam.SteamStore steam || steam.ClientInstalled, s is not IStoreSignIn account || account.SignedIn,
             library.Problems.TryGetValue(s.Id, out var problem) ? Name(problem) : null))]);
@@ -382,7 +400,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     private static string? Name(StoreProblem problem) => problem == StoreProblem.None ? null : Camel(problem);
 
     private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores",
-        reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null, "system" }.OfType<string>()];
+        reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null, "system", choices is not null ? "choices" : null }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

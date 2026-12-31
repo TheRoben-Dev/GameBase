@@ -10,7 +10,13 @@ public sealed record LibraryFilter(string Id, string Label, int Count);
 /// <summary>What the library screen shows: which games, in which order, and where a jump lands.</summary>
 public static class LibraryView
 {
-    public const string All = "all", Installed = "installed", NotInstalled = "notInstalled";
+    public const string All = "all", Installed = "installed", NotInstalled = "notInstalled", Favorites = "Favorites";
+    /// <summary>What a collection's filter id starts with. The rest is the collection's name.</summary>
+    public const string CollectionPrefix = "c:";
+
+    /// <summary>Every collection that has a game in it: Favorites first, the others by name.</summary>
+    public static IReadOnlyList<string> Collections(IEnumerable<HomeGame> games) =>
+        [.. games.SelectMany(g => g.InCollections).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n == Favorites ? 0 : 1).ThenBy(Fold, StringComparer.Ordinal)];
 
     /// <summary>The filters worth offering for these games, each with how many games it would show.</summary>
     public static IReadOnlyList<LibraryFilter> Filters(IReadOnlyCollection<HomeGame> games)
@@ -18,6 +24,7 @@ public static class LibraryView
         var installed = games.Count(g => g.Installed);
         var filters = new List<LibraryFilter> { new(All, "All", games.Count), new(Installed, "Installed", installed) };
         if (installed < games.Count) filters.Add(new(NotInstalled, "Not installed", games.Count - installed));
+        foreach (var collection in Collections(games)) filters.Add(new(CollectionPrefix + collection, collection, games.Count(g => g.In(collection))));
         return filters;
     }
 
@@ -29,6 +36,7 @@ public static class LibraryView
         {
             Installed => g.Installed,
             NotInstalled => !g.Installed,
+            _ when filter.StartsWith(CollectionPrefix, StringComparison.Ordinal) => g.In(filter[CollectionPrefix.Length..]),
             _ => true,
         }).Select(g => (Game: g, Name: Fold(g.Title))).Where(g => terms.All(t => g.Name.Contains(t, StringComparison.Ordinal)));
         var ordered = sort switch
@@ -116,10 +124,11 @@ public sealed record GameAction(string Id, string Label);
 public static class GameActions
 {
     public const string Start = "start", Install = "install", Downloads = "downloads", Achievements = "achievements",
-        StorePage = "storePage", Hub = "hub", Remove = "remove";
+        StorePage = "storePage", Hub = "hub", Remove = "remove", Options = "options";
 
     /// <param name="storeFeatures">What the game's store can do, as the Host names it: install, achievements and so on.</param>
-    public static IReadOnlyList<GameAction> For(HomeGame game, IReadOnlyCollection<string> storeFeatures)
+    /// <param name="choices">The Host keeps collections and a game's own settings.</param>
+    public static IReadOnlyList<GameAction> For(HomeGame game, IReadOnlyCollection<string> storeFeatures, bool choices = false)
     {
         var store = Texts.StoreName(game.Store);
         var actions = new List<GameAction>();
@@ -133,8 +142,31 @@ public static class GameActions
             actions.Add(new(StorePage, $"Store page in {store}"));
             actions.Add(new(Hub, $"Community hub in {store}"));
         }
+        if (choices) actions.Add(new(Options, game.In(LibraryView.Favorites) ? "Collections and settings  ·  Favorite" : "Collections and settings"));
         if (game.Installed && canInstall && game.State != "uninstalling") actions.Add(new(Remove, "Remove from this PC"));
         return actions;
+    }
+}
+
+/// <param name="Id">c:NAME for a collection, new for the row that makes one, keepShell for the game's own setting.</param>
+public sealed record GameOption(string Id, string Label, string Value, string About);
+
+/// <summary>The rows of a game's "collections and settings".</summary>
+public static class GameOptions
+{
+    public const string New = "new", KeepShell = "keepShell";
+
+    public static IReadOnlyList<GameOption> For(HomeGame game, IReadOnlyList<string> collections)
+    {
+        var rows = new List<GameOption>();
+        // Favorites is always offered, also before any game is in it.
+        foreach (var name in collections.Prepend(LibraryView.Favorites).Distinct(StringComparer.OrdinalIgnoreCase))
+            rows.Add(new(LibraryView.CollectionPrefix + name, name, game.In(name) ? "In it" : "", game.In(name) ? "Takes the game out of this collection." : "Puts the game into this collection. Collections are filters in the library."));
+        rows.Add(new(New, "New collection", "", "Names a new collection and puts this game into it. A collection lasts for as long as a game is in it."));
+        if (game.Installed)
+            rows.Add(new(KeepShell, "Keep the Windows shell running", game.KeepShell ? "On" : "Off",
+                "For a game or launcher that does not start, or shows no window, while Explorer is closed. The taskbar stays hidden. It has no effect in safe mode, where Explorer runs anyway."));
+        return rows;
     }
 }
 

@@ -4,7 +4,12 @@ namespace App.Ui.Logic;
 /// <param name="State">ready, updateWaiting, working, paused, needsRepair, uninstalling or notInstalled, as the Host says it.</param>
 /// <param name="Progress">0 to 1 while the store downloads or installs, when it is known.</param>
 public sealed record HomeGame(string Id, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
-    string State = "ready", double? Progress = null, string Store = "", bool Owned = false, long SizeBytes = 0);
+    string State = "ready", double? Progress = null, string Store = "", bool Owned = false, long SizeBytes = 0, string Collections = "", bool KeepShell = false)
+{
+    /// <summary>The collections the user put it in. Kept as one text, a line each, so that two games with the same facts compare as equal.</summary>
+    public string[] InCollections => Collections.Length == 0 ? [] : Collections.Split('\n');
+    public bool In(string collection) => Collections.Length > 0 && InCollections.Contains(collection, StringComparer.OrdinalIgnoreCase);
+}
 
 public static class HomeRow
 {

@@ -10,24 +10,29 @@ namespace App.Ui;
 /// </summary>
 public partial class GamePage : Screen
 {
-    private enum Mode { Actions, Achievements, Removing }
+    private enum Mode { Actions, Achievements, Removing, Options }
 
     private readonly Card _cover = new();
     private readonly Label _title = Text(Styles.Title), _status = Text(Styles.Meta), _facts = Text(Styles.Small), _note = Text(Styles.Meta, wrap: true);
     private readonly ListView _actions = new() { RowHeight = 64 }, _achievements = new() { RowHeight = 84 };
     private readonly NavRepeat _nav = new();
     private IReadOnlyList<GameAction> _offered = [];
+    private IReadOnlyList<GameOption> _options = [];
+    private readonly Func<string, string, Action<string?>, bool> _write;
     private Func<(Vector2 Center, Vector2 Size)?> _from = () => null;
     private (Vector2 Center, Vector2 Size) _lastFrom;
     private HomeGame? _game;
     private AchievementsData? _earned;
     private Mode _mode;
+    private Mode? _shownMode;
     private Spring _open, _loaded, _listAlpha;
     private string _key = "";
     private int _asked;
 
-    public GamePage(Context context) : base(context)
+    /// <param name="write">Opens the keyboard: title, starting text, and what to do with the answer.</param>
+    public GamePage(Context context, Func<string, string, Action<string?>, bool> write) : base(context)
     {
+        _write = write;
         AddChild(_title);
         AddChild(_status);
         AddChild(_facts);
@@ -44,6 +49,9 @@ public partial class GamePage : Screen
     public bool InAchievements => _mode == Mode.Achievements;
     public int AchievementCount => _earned?.Achievements.Count ?? -1;
     public IReadOnlyList<GameAction> Offered => _offered;
+    public bool InOptions => _mode == Mode.Options;
+    public IReadOnlyList<GameOption> Options => _options;
+    public GameOption? FocusedOption => _mode == Mode.Options && _actions.Focus < _options.Count ? _options[_actions.Focus] : null;
     /// <summary>0 while the cover is where it came from, 1 when it stands on the page.</summary>
     public float Progress => Mathf.Clamp(_open.Value, 0, 1);
     /// <summary>Where the cover is right now. The launch transition starts from here.</summary>
@@ -83,12 +91,23 @@ public partial class GamePage : Screen
         if (_game is null) return;
         // The library may have newer facts: a download that moved on, or a game that is installed now.
         _game = Context.Game(_game.Id) ?? _game;
-        var offered = GameActions.For(_game, Context.FeaturesOf(_game.Store));
-        if (!offered.SequenceEqual(_offered) || _actions.Count != (_mode == Mode.Removing ? 2 : offered.Count))
+        var offered = GameActions.For(_game, Context.FeaturesOf(_game.Store), Context.Choices);
+        if (_mode == Mode.Options)
+        {
+            var options = GameOptions.For(_game, Context.Collections);
+            if (!options.SequenceEqual(_options) || _shownMode != _mode)
+            {
+                _options = options;
+                _actions.SetRows([.. options.Select(o => new ListRow(o.Label, null, o.Value))]);
+            }
+            _offered = offered;
+        }
+        else if (!offered.SequenceEqual(_offered) || _shownMode != _mode || _actions.Count != (_mode == Mode.Removing ? 2 : offered.Count))
         {
             _offered = offered;
             _actions.SetRows(_mode == Mode.Removing ? [new("Keep it"), new("Remove it from this PC")] : [.. offered.Select(a => new ListRow(a.Label))]);
         }
+        _shownMode = _mode;
         _title.Text = _game.Title;
         _status.Text = HomeRow.Describe(_game, DateTimeOffset.Now);
         var facts = new List<string> { Texts.StoreLabel(_game.Store) };
@@ -135,6 +154,7 @@ public partial class GamePage : Screen
         }
         if (pressed.Cancel && _mode != Mode.Actions)
         {
+            if (_mode is Mode.Options or Mode.Removing) _actions.Reset();
             _mode = Mode.Actions;
             _asked++;
             Context.Play(UiSound.Back);
@@ -142,6 +162,11 @@ public partial class GamePage : Screen
             return true;
         }
         if (!pressed.Accept || _mode == Mode.Achievements) return false;
+        if (_mode == Mode.Options)
+        {
+            if (FocusedOption is { } option) Choose(game, option);
+            return false;
+        }
         if (_mode == Mode.Removing)
         {
             var remove = _actions.Focus == 1;
@@ -178,6 +203,12 @@ public partial class GamePage : Screen
                 Context.Play(UiSound.MenuOpen);
                 AskAchievements();
                 break;
+            case GameActions.Options:
+                _mode = Mode.Options;
+                Context.Play(UiSound.MenuOpen);
+                _actions.Reset();
+                Fill();
+                break;
             case GameActions.Remove:
                 _mode = Mode.Removing;
                 Context.Play(UiSound.MenuOpen);
@@ -188,12 +219,33 @@ public partial class GamePage : Screen
         return false;
     }
 
+    private void Choose(HomeGame game, GameOption option)
+    {
+        Context.Play(UiSound.Move);
+        void Failed(string _) => Context.Toast("That could not be saved.");
+        if (option.Id == GameOptions.KeepShell) Context.Link.Send(new SetGameOption(game.Id, "keepShell", !game.KeepShell), failed: Failed);
+        else if (option.Id == GameOptions.New)
+        {
+            _write("Name of the new collection", "", name =>
+            {
+                if (string.IsNullOrWhiteSpace(name)) return;
+                Context.Link.Send(new SetGameCollection(game.Id, name.Trim(), true), failed: _ => Context.Toast("That name can't be used. It may have up to 40 letters."));
+            });
+        }
+        else if (option.Id.StartsWith(LibraryView.CollectionPrefix, StringComparison.Ordinal))
+        {
+            var name = option.Id[LibraryView.CollectionPrefix.Length..];
+            Context.Link.Send(new SetGameCollection(game.Id, name, !game.In(name)), failed: Failed);
+        }
+    }
+
     private static string Capital(string text) => text.Length == 0 ? text : char.ToUpperInvariant(text[0]) + text[1..];
 
     public override (string Button, string Does)[] Hints(Controls.Names names) => _mode switch
     {
         Mode.Achievements => [(names.B, "Back")],
         Mode.Removing => [(names.A, "Choose"), (names.B, "Keep it")],
+        Mode.Options => [(names.A, FocusedOption?.Id == GameOptions.New ? "Name it" : "Change"), (names.B, "Back")],
         _ => [(names.A, "Choose"), (names.B, "Back")],
     };
 
@@ -244,8 +296,20 @@ public partial class GamePage : Screen
         _actions.Modulate = new(1, 1, 1, 1 - mix);
         _actions.Visible = mix < 0.99f;
         if (_actions.Visible) _actions.Step(dt, room, reducedMotion);
-        _note.Visible = _achievements.Visible = mix > 0.01f;
-        _note.Modulate = _achievements.Modulate = new(1, 1, 1, mix);
+        _achievements.Visible = mix > 0.01f;
+        _achievements.Modulate = new(1, 1, 1, mix);
+        var explaining = _mode == Mode.Options && !showAchievements;
+        _note.Visible = _achievements.Visible || explaining;
+        _note.Modulate = new(1, 1, 1, explaining ? 1 - mix : mix);
+        if (explaining)
+        {
+            // What the focused row does, under the rows.
+            var about = FocusedOption?.About ?? "";
+            if (_note.Text != about) _note.Text = about;
+            var rowHeight = _actions.RowHeight * Styles.TextScale;
+            _note.Position = new(x + 2, top + Mathf.Min(_options.Count, Mathf.Floor(room.Size.Y / rowHeight)) * rowHeight + 18);
+            _note.Size = new(Mathf.Min(width2, 760), 0);
+        }
         if (_achievements.Visible)
         {
             _note.Position = new(x + 2, top);

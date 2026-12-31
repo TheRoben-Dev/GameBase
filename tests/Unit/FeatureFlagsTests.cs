@@ -82,3 +82,93 @@ public class FeatureFlagsTests
         Assert.Contains("focus.typo", Assert.Single(warnings));
     }
 }
+
+public class GameChoicesTests : IDisposable
+{
+    private readonly string _folder = Path.Combine(Path.GetTempPath(), $"choices-{Guid.NewGuid():N}");
+    private string File1 => Path.Combine(_folder, "games.json");
+    public void Dispose() { if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true); }
+
+    [Fact]
+    public void Choices_are_kept_between_starts()
+    {
+        var choices = new GameChoices(File1);
+        Assert.Equal(GameChoice.None, choices.For("steam:620"));
+        Assert.Empty(choices.Collections);
+        Assert.True(choices.SetCollection("steam:620", "Co-op", true));
+        Assert.True(choices.SetCollection("steam:620", GameChoices.Favorites, true));
+        Assert.True(choices.SetCollection("steam:440", "Shooters", true));
+        Assert.True(choices.SetKeepShell("steam:440", true));
+
+        var again = new GameChoices(File1);
+        Assert.Equal(["Co-op", "Favorites"], again.For("steam:620").Collections);
+        Assert.False(again.For("steam:620").KeepShell);
+        Assert.True(again.For("steam:440").KeepShell);
+        Assert.Equal(["Favorites", "Co-op", "Shooters"], again.Collections);
+        Assert.False(File.Exists(File1 + ".new"));
+    }
+
+    [Fact]
+    public void A_collection_lasts_for_as_long_as_a_game_is_in_it()
+    {
+        var choices = new GameChoices(File1);
+        choices.SetCollection("a", "Racing", true);
+        choices.SetCollection("b", "racing", true);
+        // The same name in other letters is the same collection.
+        Assert.Equal(["Racing"], choices.Collections);
+        Assert.Equal(["Racing"], choices.For("b").Collections);
+        choices.SetCollection("a", "RACING", false);
+        choices.SetCollection("b", "Racing", false);
+        Assert.Empty(choices.Collections);
+        Assert.Equal(GameChoice.None, new GameChoices(File1).For("a"));
+        Assert.DoesNotContain("\"a\"", File.ReadAllText(File1));
+    }
+
+    [Theory]
+    [InlineData("  Two   words ", "Two words"), InlineData("Co-op", "Co-op"), InlineData("Zürich 2", "Zürich 2")]
+    public void Names_are_tidied(string given, string kept) => Assert.Equal(kept, GameChoices.CleanName(given));
+
+    [Theory]
+    [InlineData(""), InlineData("   "), InlineData("a\nb"), InlineData("tab\there"), InlineData("\u0000"), InlineData("0123456789012345678901234567890123456789x")]
+    public void Names_that_cannot_be_names_are_refused(string name)
+    {
+        Assert.Null(GameChoices.CleanName(name));
+        var choices = new GameChoices(File1);
+        Assert.False(choices.SetCollection("a", name, true));
+        Assert.False(File.Exists(File1));
+    }
+
+    [Fact]
+    public void There_is_room_for_many_collections_but_not_without_end()
+    {
+        var choices = new GameChoices(File1);
+        for (var i = 0; i < GameChoices.MaxCollections; i++) Assert.True(choices.SetCollection("a", $"Collection {i}", true));
+        Assert.False(choices.SetCollection("a", "One too many", true));
+        Assert.False(choices.SetCollection("b", "One too many", true));
+        // An existing one can still take another game.
+        Assert.True(choices.SetCollection("b", "Collection 3", true));
+        Assert.False(choices.SetCollection("", "Racing", true));
+        Assert.False(choices.SetCollection(new string('g', GameChoices.MaxGameIdLength + 1), "Racing", true));
+    }
+
+    [Theory]
+    [InlineData("not json"), InlineData("[1]"), InlineData("""{ "games": 3 }"""), InlineData("""{ "games": { "a": { "collections": "x", "keepShell": "yes" }, "b": 4 } }""")]
+    public void A_broken_file_counts_as_empty(string text)
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(File1, text);
+        var choices = new GameChoices(File1);
+        Assert.Empty(choices.Collections);
+        Assert.Equal(GameChoice.None, choices.For("a"));
+    }
+
+    [Fact]
+    public void What_was_written_by_hand_is_read_and_tidied()
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(File1, """{ "games": { "a": { "collections": ["  Racing ", "bad\nname", 7, "Racing"], "keepShell": true } } }""");
+        var choice = new GameChoices(File1).For("a");
+        Assert.Equal(["Racing"], choice.Collections);
+        Assert.True(choice.KeepShell);
+    }
+}

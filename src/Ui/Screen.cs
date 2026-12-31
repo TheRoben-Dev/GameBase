@@ -30,6 +30,9 @@ public sealed class Context
     /// <summary>True when a controller spoke last, false for a keyboard.</summary>
     public required Func<bool> Pad { get; init; }
     public bool HostSettings { get; set; }
+    /// <summary>The Host keeps collections and a game's own settings.</summary>
+    public bool Choices { get; set; }
+    public IReadOnlyList<string> Collections { get; set; } = [];
 
     public IReadOnlyList<HomeGame> Games { get; set; } = [];
     public IReadOnlyList<StoreDto> Stores { get; set; } = [];

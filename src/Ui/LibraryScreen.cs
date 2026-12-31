@@ -71,6 +71,7 @@ public partial class LibraryScreen : Screen
     public HomeGame? Focused => _shown.Count > 0 ? _shown[_grid.Focus] : null;
     public int Count => _shown.Count;
     public string Filter => _filter;
+    public IReadOnlyList<LibraryFilter> Filters => _filters;
     public bool OnFilters => _onFilters;
     public string Search => _search;
     /// <summary>The game whose cover is drawn by the game page for now.</summary>

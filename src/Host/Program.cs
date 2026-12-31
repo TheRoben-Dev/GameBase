@@ -239,7 +239,8 @@ var powerRequests = new PowerRequests(os.Power, () =>
 var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, mapUi, world is null ? null : world.Signal, diagnostics, updater, startDemo, hostLibrary.RefreshSoon,
     flags.Get(FeatureFlags.ReportedPads) == "on" ? os.Input.Report : null,
     // The simulator has settings of its own, so that trying them in the demo changes nothing about the real thing.
-    world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask);
+    world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask,
+    new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")));
 
 var entered = false;
 engine.Changed += view =>

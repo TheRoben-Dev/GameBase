@@ -48,7 +48,8 @@ public sealed class IpcTests : IAsyncLifetime
         }, world.Signal, new DiagnosticsExport(new(_home), platform, new(), TimeProvider.System),
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
             () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"),
-            platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; });
+            platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; },
+            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")));
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -64,6 +65,44 @@ public sealed class IpcTests : IAsyncLifetime
 
     private Task<HostClient> Connect(Action<HostMessage>? received = null) =>
         HostClient.ConnectAsync(_pipe, "test", 1, TimeSpan.FromSeconds(10), Ct, received);
+
+    [Fact]
+    public async Task Collections_and_a_games_own_setting_are_kept_by_the_host_and_sent_with_the_library()
+    {
+        var libraries = new List<LibraryData>();
+        await using var client = await Connect(m => { if (m is LibraryData l) lock (libraries) libraries.Add(l); });
+        var before = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
+        Assert.All(before.Games, g => Assert.Null(g.Collections));
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameCollection("sim:5001", "  Co-op   nights ", true), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameOption("sim:5001", "keepShell", true), Ct));
+        var after = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
+        var game = after.Games.Single(g => g.Id == "sim:5001");
+        Assert.Equal(["Co-op nights"], game.Collections);
+        Assert.True(game.KeepShell);
+        Assert.All(after.Games.Where(g => g.Id != "sim:5001"), g => Assert.True(g.Collections is null && !g.KeepShell));
+        // Everyone who is connected hears about it.
+        for (var i = 0; i < 200; i++)
+        {
+            lock (libraries) if (libraries.Any(l => l.Games.Any(g => g is { Id: "sim:5001", KeepShell: true }))) break;
+            await Task.Delay(25, Ct);
+        }
+        lock (libraries) Assert.Contains(libraries, l => l.Games.Any(g => g is { Id: "sim:5001", KeepShell: true }));
+
+        foreach (var request in new Request[]
+                 {
+                     new SetGameCollection("sim:99999", "Racing", true), new SetGameOption("no:game", "keepShell", true), new SetGameCollection(new string('x', 500), "Racing", true),
+                 })
+            Assert.StartsWith("not-found", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(request, Ct))).Message);
+        foreach (var request in new Request[]
+                 {
+                     new SetGameCollection("sim:5001", "", true), new SetGameCollection("sim:5001", "line\nbreak", true), new SetGameCollection("sim:5001", new string('n', 41), true),
+                     new SetGameCollection("sim:5001", new string('n', 5000), true), new SetGameOption("sim:5001", "runAsAdmin", true), new SetGameOption("sim:5001", "", true),
+                 })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(request, Ct))).Message);
+
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameCollection("sim:5001", "co-op NIGHTS", false), Ct));
+        Assert.Null(Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct)).Games.Single(g => g.Id == "sim:5001").Collections);
+    }
 
     [Fact]
     public async Task The_volume_is_read_and_set_within_its_range()
@@ -171,7 +210,7 @@ public sealed class IpcTests : IAsyncLifetime
             lock (seen) seen.Add(u);
             if (u.Ready) ready.TrySetResult();
         });
-        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system"], client.Welcome.Features);
+        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system", "choices"], client.Welcome.Features);
         var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
         Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
         // Nothing was asked of anyone yet. Give it time to prove that.
