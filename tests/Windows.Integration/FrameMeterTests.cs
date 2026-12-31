@@ -32,11 +32,47 @@ public class FrameMeterTests
     }
 
     /// <summary>
+    /// PresentMon by itself, listening to the whole machine for a few seconds and writing a file: what does it see
+    /// here at all? Nothing is required of it. What it did is written down, so that a meter that reads nothing can be
+    /// told apart from a machine where nothing can be read.
+    /// </summary>
+    [Fact]
+    public async Task What_PresentMon_sees_on_this_machine_is_written_down()
+    {
+        var tool = Environment.GetEnvironmentVariable("PRESENTMON_EXE");
+        Assert.SkipWhen(string.IsNullOrEmpty(tool) || !File.Exists(tool), "PresentMon was not fetched on this runner");
+        var folder = Directory.CreateTempSubdirectory("gm-probe-").FullName;
+        var file = Path.Combine(folder, "all.csv");
+        try
+        {
+            var info = new ProcessStartInfo(tool!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var argument in new[] { "--output_file", file, "--no_console_stats", "--v1_metrics", "--timed", "6", "--terminate_after_timed", "--session_name", "GameBaseProbe", "--stop_existing_session" })
+                info.ArgumentList.Add(argument);
+            using var probe = Process.Start(info)!;
+            var output = probe.StandardOutput.ReadToEndAsync(TestContext.Current.CancellationToken);
+            var errors = probe.StandardError.ReadToEndAsync(TestContext.Current.CancellationToken);
+            var ended = probe.WaitForExit(40_000);
+            if (!ended) probe.Kill();
+            var text = ended ? (await output + " " + await errors).Trim() : "";
+            var lines = File.Exists(file) ? File.ReadAllLines(file) : [];
+            var programs = lines.Skip(1).Select(l => l.Split(',')[0]).Where(n => n.Length > 0).GroupBy(n => n, StringComparer.OrdinalIgnoreCase)
+                .Select(g => $"{g.Key} ({g.Count()})").Take(8).ToList();
+            var said = text;
+            Support.Report($"PresentMon listening to the whole machine for 6 s: {(ended ? $"ended with code {probe.ExitCode}" : "did not end by itself")}; " +
+                           $"file written: {File.Exists(file)}; lines: {lines.Length}; frames per program: {(programs.Count > 0 ? string.Join(", ", programs) : "none")}" +
+                           (said.Length > 0 ? $"; it said: {(said.Length > 300 ? said[..300] : said)}" : ""));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    /// <summary>
     /// The real PresentMon against a window of our own. Whether it sees frames depends on how that window draws,
     /// so this writes down what happened and proves only what it saw: that the tool starts, is read and is ended.
     /// </summary>
-    [Fact]
-    public void The_real_PresentMon_is_started_read_and_ended_again()
+    [Theory]
+    [InlineData("stdout")]
+    [InlineData("file")]
+    public void The_real_PresentMon_is_started_read_and_ended_again(string output)
     {
         var tool = Environment.GetEnvironmentVariable("PRESENTMON_EXE");
         Assert.SkipWhen(string.IsNullOrEmpty(tool) || !File.Exists(tool), "PresentMon was not fetched on this runner");
@@ -44,16 +80,19 @@ public class FrameMeterTests
         try
         {
             Assert.True(Support.WaitUntil(() => { game.Refresh(); return game.MainWindowHandle != IntPtr.Zero; }, 20));
-            using var meter = new PresentMonMeter(tool, NullLog.Instance);
+            var folder = Directory.CreateTempSubdirectory("gm-frames-").FullName;
+            using var meter = new PresentMonMeter(tool, NullLog.Instance, output, folder);
             meter.Watch(game.Id);
             var name = Path.GetFileNameWithoutExtension(tool!);
             var started = Support.WaitUntil(() => Process.GetProcessesByName(name).Length > 0, 15);
             var seen = Support.WaitFor(() => meter.Read(), 12);
-            Support.Report($"PresentMon as a program: started: {started}; frames of a plain window seen: {(seen is null ? "no" : $"{seen.Fps:0} fps")}; problem: {meter.Problem ?? "none"}; {meter.Detail}");
+            Support.Report($"PresentMon as a program, read from its {output}: started: {started}; frames of a plain window seen: {(seen is null ? "no" : $"{seen.Fps:0} fps")}; problem: {meter.Problem ?? "none"}; {meter.Detail}");
             Assert.True(started, "PresentMon did not start");
             meter.Watch(null);
             Assert.True(Support.WaitUntil(() => Process.GetProcessesByName(name).Length == 0, 20), "PresentMon was still running after the meter let go");
             Assert.Null(meter.Read());
+            // Nothing of it is left on disk.
+            Assert.Empty(Directory.GetFiles(folder));
         }
         finally
         {

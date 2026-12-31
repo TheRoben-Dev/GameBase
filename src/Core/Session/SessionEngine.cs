@@ -75,6 +75,15 @@ public sealed class SessionEngine : IDisposable
     private (WindowHandle Window, string Text, DateTimeOffset NotBefore, DateTimeOffset Until)? _typing;
     private static readonly TimeSpan TypeSettle = TimeSpan.FromMilliseconds(150), TypeWait = TimeSpan.FromSeconds(2);
 
+    private DateTimeOffset _welcomeUntil;
+    private static readonly TimeSpan WelcomeFor = TimeSpan.FromSeconds(15);
+
+    /// <summary>
+    /// The user just asked for something that opens a window of another program, such as a page of Windows' settings.
+    /// The next window nobody knows that comes to the front soon may stay there, as if the user had chosen to see it.
+    /// </summary>
+    public void WelcomeNextWindow() => Post(() => _welcomeUntil = Now + WelcomeFor);
+
     /// <summary>What the window is called that the user is writing for. Null when nobody is.</summary>
     public string? TypeTitle { get; private set; }
 
@@ -237,7 +246,7 @@ public sealed class SessionEngine : IDisposable
         _attention.Clear();
         _notices.Clear();
         (_pointerAuto, _pointerManual, _pointerDeclinedFor) = (false, false, default);
-        (_typeFor, _typeFromGame, _typing, TypeTitle) = (default, false, null, null);
+        (_typeFor, _typeFromGame, _typing, TypeTitle, _welcomeUntil) = (default, false, null, null, default);
         try { _os.Input.PointerMode = false; }
         catch (Exception e) { _log.Error("input.pointer-failed", ("error", e)); }
         try { _os.Foreground.Stop(); }
@@ -575,6 +584,12 @@ public sealed class SessionEngine : IDisposable
         if (_launch is { } launch && !own && !launch.Pids.Contains(window.Pid)) RefreshGame(launch);
         var classification = _classifier.Classify(window, new(_launch?.Game.Id, _launch?.Pids ?? [], _ownPids));
         if (classification.Class == WindowClass.Unknown && TryAdopt(window)) classification = new(WindowClass.Game, "adopted-fullscreen");
+        if (Now <= _welcomeUntil && !own && classification.Class == WindowClass.Unknown && window.IsRealWindow && _state is SessionState.Home or SessionState.Overlay)
+        {
+            _welcomeUntil = default;
+            _policy.Allow(window.Handle);
+            _log.Info("focus.welcomed", ("process", window.ProcessName));
+        }
         var decision = _policy.Decide(window, classification, Now);
         var overridden = classification.Class is not (WindowClass.Own or WindowClass.Game) && _policy.IsAllowed(window.Handle) ? "user-allowed" : null;
         if (_launch is { ShowWindows: true } && _state == SessionState.Launching)
@@ -776,6 +791,9 @@ public sealed class SessionEngine : IDisposable
         }
         if (_state == SessionState.InGame && Move(SessionTrigger.OpenUi)) Take(_uiWindow, "menu");
         else if (_state == SessionState.Overlay && GameWindow() is { } game && Move(SessionTrigger.ReturnToGame)) Take(game.Handle, "menu");
+        // At home with another program's window in front, such as Steam's or a page of Windows' settings the user
+        // asked for: the menu button is the way back to our own screen. The window stays open behind it.
+        else if (_state == SessionState.Home && _os.Foreground.Foreground != _uiWindow) Take(_uiWindow, "menu-home");
         Signal?.Invoke(signal);
     });
 

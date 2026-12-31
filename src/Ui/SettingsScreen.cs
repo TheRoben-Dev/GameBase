@@ -20,6 +20,7 @@ public partial class SettingsScreen : Screen
     private Dictionary<string, (string Value, IReadOnlyList<string> Allowed)>? _host;
     private IReadOnlyList<DiagnosticsEntryDto>? _preview;
     private List<ProgramDto>? _programs;
+    private IReadOnlyList<InterrupterDto>? _interrupters;
     private string? _capturing;
     private bool _inItems;
     private int _seen = -1;
@@ -43,15 +44,17 @@ public partial class SettingsScreen : Screen
     public int Previewing => _preview?.Count ?? 0;
     /// <summary>How many Start menu programs are listed, or 0 while the settings themselves show.</summary>
     public int Programs => _programs?.Count ?? 0;
+    public IReadOnlyList<InterrupterDto>? Interrupters => _interrupters;
+    public InterrupterDto? FocusedInterrupter => _interrupters is { } list && _items.Focus < list.Count ? list[_items.Focus] : null;
     public ProgramDto? FocusedProgram => _programs is { } list && _items.Focus < list.Count ? list[_items.Focus] : null;
     public IReadOnlyList<SettingsGroup> Shown => _shown;
     public int GroupFocus => _groups.Focus;
-    public SettingItem? Focused => !_inItems || _preview is not null || _programs is not null || Group is not { } group || _items.Focus >= group.Items.Count ? null : group.Items[_items.Focus];
+    public SettingItem? Focused => !_inItems || _preview is not null || _programs is not null || _interrupters is not null || Group is not { } group || _items.Focus >= group.Items.Count ? null : group.Items[_items.Focus];
     private SettingsGroup? Group => _groups.Focus < _shown.Count ? _shown[_groups.Focus] : null;
 
     protected override void Opened()
     {
-        (_preview, _capturing, _programs) = (null, null, null);
+        (_preview, _capturing, _programs, _interrupters) = (null, null, null, null);
         if (Context.HostSettings) Context.Link.Send(new GetSettings(), reply => { if (reply is SettingsData data) Take(data); });
         Fill();
     }
@@ -68,7 +71,7 @@ public partial class SettingsScreen : Screen
         var updates = Context.Updates();
         var welcome = Context.Link.Welcome;
         _shown = SettingsModel.Build(new(Context.Settings(), _host, [.. Context.Stores.Select(s => new StoreState(s.Id, s.ClientInstalled, s.SignedIn, s.Problem, Context.GamesOf(s.Id), s.Features))],
-            updates?.Choice, welcome?.Version ?? "", updates?.Available, updates?.Ready ?? false, CanExport: true, Context.Product, Context.Programs));
+            updates?.Choice, welcome?.Version ?? "", updates?.Available, updates?.Ready ?? false, CanExport: true, Context.Product, Context.Programs, Context.Interrupters));
         _groups.SetRows([.. _shown.Select(g => new ListRow(g.Title))]);
         // The parts of a diagnostics file have two lines each, and need the room.
         _items.RowHeight = _preview is null ? 62 : 84;
@@ -76,6 +79,8 @@ public partial class SettingsScreen : Screen
             _items.SetRows([.. preview.Select(e => new ListRow(e.Name, e.Contains, Texts.FileSize(e.Bytes)))]);
         else if (_programs is { } programs)
             _items.SetRows([.. programs.Select(p => new ListRow(p.Name, null, p.Added ? "In the library" : null))]);
+        else if (_interrupters is { } interrupters)
+            _items.SetRows([.. interrupters.Select(i => new ListRow(i.Name, null, i.Running ? "Running now" : "Part of Windows"))]);
         else
             _items.SetRows([.. (Group?.Items ?? []).Select(i => new ListRow(i.Title, null, i.Value, Faint: i.Kind == SettingKind.Info && i.Value.Length == 0))]);
     }
@@ -140,6 +145,26 @@ public partial class SettingsScreen : Screen
                     shown[at] = program with { Added = true };
                     Fill();
                 }, _ => Context.Toast($"{program.Name} could not be added."));
+            }
+            return false;
+        }
+        if (_interrupters is not null)
+        {
+            if (pressed.Cancel)
+            {
+                _interrupters = null;
+                _items.Reset();
+                Context.Play(UiSound.Back);
+                Fill();
+                return true;
+            }
+            if (pressed.Accept && FocusedInterrupter is { } program)
+            {
+                if (!program.CanOpen) { Context.Bump(); return false; }
+                Context.Play(UiSound.Move);
+                Context.Link.Send(new OpenInterrupterSettings(program.Id),
+                    _ => Context.Toast("Windows' settings are opening. The controller works as a mouse there; come back with the menu button.", 7),
+                    _ => Context.Toast("Windows did not open its settings."));
             }
             return false;
         }
@@ -219,6 +244,16 @@ public partial class SettingsScreen : Screen
                     if (_programs.Count == 0) Context.Toast("No programs were found in the Start menu.");
                 }, _ => Context.Toast("The programs could not be listed."));
                 break;
+            case "focus.interrupters":
+                Context.Play(UiSound.MenuOpen);
+                Context.Link.Send(new GetInterrupters(), reply =>
+                {
+                    if (reply is not InterruptersData data) return;
+                    _interrupters = data.Programs;
+                    _items.Reset();
+                    Fill();
+                }, _ => Context.Toast("The programs could not be listed."));
+                break;
             case "diag.preview":
                 Context.Play(UiSound.MenuOpen);
                 Context.Link.Send(new ExportDiagnostics(Preview: true), reply =>
@@ -253,6 +288,7 @@ public partial class SettingsScreen : Screen
         if (_capturing is not null) return names.Pad ? [] : [(names.B, "Leave it as it is")];
         if (_preview is not null) return [(names.B, "Back")];
         if (_programs is not null) return FocusedProgram is { Added: false } ? [(names.A, "Add to the library"), (names.B, "Back")] : [(names.B, "Back")];
+        if (_interrupters is not null) return FocusedInterrupter is { CanOpen: true } ? [(names.A, "Open its place in Windows' settings"), (names.B, "Back")] : [(names.B, "Back")];
         if (!_inItems) return [(names.A, "Open"), (names.B, "Home")];
         return Focused is { Kind: SettingKind.Info } ? [(names.B, "Back")] : [(names.A, Focused is { Kind: SettingKind.Choice } ? "Change" : "Choose"), (names.B, "Back")];
     }
@@ -273,6 +309,7 @@ public partial class SettingsScreen : Screen
         _items.Step(dt, new(itemsLeft, top, itemsWidth, listHeight), reducedMotion);
         _about.Text = _preview is not null ? "This is everything a diagnostics file would contain. Names of users and all keys are removed before it is written."
             : _programs is not null ? "The programs in this PC's Start menu. The one you choose becomes a game in the library. It can be taken off again on its own page."
+            : _interrupters is not null ? FocusedInterrupter is { } i ? $"{i.Does}\n{i.TurnOff}" : "Nothing known to interrupt games is running on this PC."
             : _inItems ? Focused?.About ?? "" : "";
         _about.Position = new(itemsLeft + 24, top + _items.Size.Y + 22);
         _about.Size = new(itemsWidth - 48, 0);

@@ -13,8 +13,17 @@ namespace App.Platform.Windows;
 /// Windows lets only administrators and members of the group "Performance Log Users" listen to those events. This
 /// program never asks for more rights, so without them there is simply no frame rate, and <see cref="Problem"/> says why.
 /// </summary>
-public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisposable
+/// <param name="output">
+/// How PresentMon's lines get here: "stdout" reads what it writes to its output, "file" lets it write a file in
+/// <paramref name="folder"/> and reads that as it grows. Two ways, because a program's piped output can sit in its
+/// own buffer for a long time, and which of the two delivers promptly is not documented.
+/// </param>
+public sealed class PresentMonMeter(string? tool, ILog log, string output = "stdout", string? folder = null) : IFrameMeter, IDisposable
 {
+    private readonly bool _toFile = output == "file" && folder is not null;
+    private CancellationTokenSource? _tail;
+    private string? _file;
+
     /// <summary>One trace session for this program, so that a leftover from a crash is found and ended by the next start.</summary>
     public static string SessionName => AppInfo.Name + ".Frames";
 
@@ -31,7 +40,7 @@ public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisp
     public string? Problem => _problem;
     /// <summary>How far PresentMon got: whether it named its columns, how many lines it wrote, how many were frames of the process, and what else it said.</summary>
     public string? Detail => tool is null ? null
-        : $"PresentMon named its columns: {(_columns is null ? "no" : "yes")}; lines: {_lines}; frames of the process: {_frames}; {_ended ?? "still running"}"
+        : $"read from its {(_toFile ? "file" : "output")}; PresentMon named its columns: {(_columns is null ? "no" : "yes")}; lines: {_lines}; frames of the process: {_frames}; {_ended ?? "still running"}"
           + (_columns is { } c ? $"; columns: {c}" : "") + (_said is { Length: > 0 } s ? $"; it said: {s}" : "");
     public FrameStats? Read() => _window.Read();
 
@@ -88,12 +97,21 @@ public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisp
     private void Start(int pid)
     {
         var info = new ProcessStartInfo(tool!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        string? file = null;
+        if (_toFile)
+        {
+            Directory.CreateDirectory(folder!);
+            file = Path.Combine(folder!, $"frames-{pid}.csv");
+            File.Delete(file);
+        }
         foreach (var argument in new[]
                  {
-                     "--process_id", pid.ToString(System.Globalization.CultureInfo.InvariantCulture), "--output_stdout", "--no_console_stats", "--v1_metrics",
+                     "--process_id", pid.ToString(System.Globalization.CultureInfo.InvariantCulture), "--no_console_stats", "--v1_metrics",
                      "--session_name", SessionName, "--stop_existing_session", "--terminate_on_proc_exit",
                  })
             info.ArgumentList.Add(argument);
+        if (file is null) info.ArgumentList.Add("--output_stdout");
+        else { info.ArgumentList.Add("--output_file"); info.ArgumentList.Add(file); }
         var csv = new PresentMonCsv();
         var said = new System.Text.StringBuilder();
         (_lines, _frames, _columns, _said, _ended) = (0, 0, null, null, null);
@@ -101,6 +119,11 @@ public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisp
         process.OutputDataReceived += (_, e) =>
         {
             if (e.Data is not { } line) return;
+            if (file is not null) { if (line.Length > 0) Note(line); }
+            else Take(line);
+        };
+        void Take(string line)
+        {
             Interlocked.Increment(ref _lines);
             var had = csv.HasHeader;
             if (csv.Line(line, pid) is { } ms)
@@ -110,7 +133,7 @@ public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisp
             }
             else if (!had && csv.HasHeader) _columns = line.Length > 400 ? line[..400] : line;
             else if (!csv.HasHeader) Note(line);
-        };
+        }
         process.ErrorDataReceived += (_, e) => { if (e.Data is { Length: > 0 } line) Note(line); };
         void Note(string line)
         {
@@ -135,6 +158,12 @@ public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisp
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+        if (file is not null)
+        {
+            var tail = new CancellationTokenSource();
+            (_tail, _file) = (tail, file);
+            _ = Task.Run(() => Follow(file, Take, tail.Token));
+        }
         _problem = null;
         log.Info("frames.started", ("pid", pid), ("tool", Path.GetFileName(tool)));
         lock (_gate)
@@ -145,9 +174,46 @@ public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisp
         Stop(process);
     }
 
+    /// <summary>Reads a file that another program is still writing, line by line as the lines are completed.</summary>
+    private static void Follow(string file, Action<string> line, CancellationToken stop)
+    {
+        var rest = new System.Text.StringBuilder();
+        var buffer = new char[8192];
+        try
+        {
+            while (!File.Exists(file))
+            {
+                if (stop.WaitHandle.WaitOne(200)) return;
+            }
+            using var stream = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var reader = new StreamReader(stream);
+            while (!stop.IsCancellationRequested)
+            {
+                var read = reader.Read(buffer, 0, buffer.Length);
+                if (read == 0)
+                {
+                    if (stop.WaitHandle.WaitOne(200)) return;
+                    continue;
+                }
+                rest.Append(buffer, 0, read);
+                // Only whole lines count: the last piece may still be on its way.
+                int end;
+                while ((end = rest.ToString().IndexOf('\n')) >= 0)
+                {
+                    line(rest.ToString(0, end).TrimEnd('\r'));
+                    rest.Remove(0, end + 1);
+                }
+            }
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ObjectDisposedException) { }
+    }
+
     /// <summary>Ends our own PresentMon, then asks a second one to end the trace session the first may have left running.</summary>
     private void Stop(Process process)
     {
+        var (tail, file) = (_tail, _file);
+        (_tail, _file) = (null, null);
+        tail?.Cancel();
         try
         {
             if (!process.HasExited)
@@ -166,6 +232,9 @@ public sealed class PresentMonMeter(string? tool, ILog log) : IFrameMeter, IDisp
             if (end is not null && !end.WaitForExit(5000)) end.Kill();
         }
         catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { }
+        try { if (file is not null) File.Delete(file); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        tail?.Dispose();
     }
 
     public void Dispose()

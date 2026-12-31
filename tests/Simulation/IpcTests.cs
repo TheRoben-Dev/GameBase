@@ -50,7 +50,7 @@ public sealed class IpcTests : IAsyncLifetime
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
             () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"),
             platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; },
-            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display, quick: platform.Quick, plans: new(platform.Power, NullLog.Instance), processorLimit: true);
+            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display, quick: platform.Quick, plans: new(platform.Power, NullLog.Instance), processorLimit: true, processes: platform.Processes);
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -416,7 +416,7 @@ public sealed class IpcTests : IAsyncLifetime
             lock (seen) seen.Add(u);
             if (u.Ready) ready.TrySetResult();
         });
-        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system", "choices", "copies", "programs", "gameDisplay"], client.Welcome.Features);
+        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system", "choices", "copies", "programs", "gameDisplay", "interrupters"], client.Welcome.Features);
         var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
         Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
         // Nothing was asked of anyone yet. Give it time to prove that.
@@ -675,6 +675,24 @@ public sealed class IpcTests : IAsyncLifetime
         await inGame.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);
         Assert.Equal("Pa$$w0rd ñ€", Assert.Single(_world.Typed).Text);
         await client.SendAsync(new ExitSession(), Ct);
+    }
+
+    [Fact]
+    public async Task Programs_that_may_interrupt_are_listed_and_only_windows_own_places_are_opened()
+    {
+        await using var client = await Connect();
+        Assert.Contains("interrupters", client.Welcome.Features);
+        _world.StartProcess("Discord", @"C:\Users\Player\AppData\Local\Discord\Discord.exe");
+        var listed = Assert.IsType<InterruptersData>(await client.SendAsync(new GetInterrupters(), Ct)).Programs;
+        Assert.Equal(["windows-notifications", "game-bar", "discord"], listed.Select(p => p.Id));
+        Assert.Equal([(false, true), (false, true), (true, false)], listed.Select(p => (p.Running, p.CanOpen)));
+
+        // Never an address from the request, and nothing for a program that is not part of Windows.
+        foreach (var id in new[] { "discord", "ms-settings:notifications", "https://example.com", "", "calc.exe" })
+            Assert.StartsWith("not-found", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new OpenInterrupterSettings(id), Ct))).Message);
+        lock (_world.OpenedUris) Assert.Empty(_world.OpenedUris);
+        Assert.IsType<Ack>(await client.SendAsync(new OpenInterrupterSettings("game-bar"), Ct));
+        lock (_world.OpenedUris) Assert.Equal(["ms-settings:gaming-gamebar"], _world.OpenedUris);
     }
 
     [Fact]

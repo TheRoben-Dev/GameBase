@@ -7,6 +7,31 @@ namespace App.Tests.Unit;
 
 public class FocusTests
 {
+    [Fact]
+    public void Known_interrupters_are_found_by_their_processes_and_windows_own_are_always_listed()
+    {
+        var none = Interrupters.On(["GameBase.Host", "steam", "explorer", "notepad"]);
+        Assert.Equal(["windows-notifications", "game-bar"], none.Select(i => i.Program.Id));
+        Assert.All(none, i => Assert.False(i.Running));
+
+        var some = Interrupters.On(["Discord.exe", "NVIDIA Overlay", "GameBar", "gamebarftserver", "RTSS", "ms-teams", "discordance"]);
+        Assert.Equal(["windows-notifications", "game-bar", "discord", "nvidia", "rtss", "chat"], some.Select(i => i.Program.Id));
+        Assert.Equal([false, true, true, true, true, true], some.Select(i => i.Running));
+    }
+
+    [Fact]
+    public void Only_documented_addresses_of_windows_settings_are_ever_opened()
+    {
+        Assert.All(Interrupters.Known, i =>
+        {
+            Assert.True(i.SettingsUri is null || (i.PartOfWindows && System.Text.RegularExpressions.Regex.IsMatch(i.SettingsUri, "^ms-settings:[a-z-]+$")), i.Id);
+            Assert.False(string.IsNullOrWhiteSpace(i.Does) || string.IsNullOrWhiteSpace(i.TurnOff));
+        });
+        Assert.Equal(Interrupters.Known.Count, Interrupters.Known.Select(i => i.Id).Distinct().Count());
+        Assert.Null(Interrupters.Find("ms-settings:notifications"));
+        Assert.Equal("ms-settings:gaming-gamebar", Interrupters.Find("game-bar")!.SettingsUri);
+    }
+
     private static readonly DateTimeOffset T0 = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
     private static readonly WindowClassifier BuiltIn = new(WindowClassifier.BuiltInRules());
     private static readonly ClassifierContext Context = new("steam:1", new HashSet<int> { 5 }, new HashSet<int> { 1 });

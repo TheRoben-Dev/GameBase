@@ -182,7 +182,9 @@ $framesOut = Join-Path $env:TEMP 'gm-frames.txt'
 if ($PresentMon) {
     $tools = New-Item -ItemType Directory -Force (Join-Path $data 'tools')
     Copy-Item $PresentMon $tools.FullName
-    $frames = Start-Process -FilePath $program -ArgumentList @('--frames', "$product.Ui.exe", '--for', '12') -PassThru -RedirectStandardOutput $framesOut -RedirectStandardError "$framesOut.err"
+    # Both ways of reading PresentMon, one after the other, each for eight seconds.
+    $both = "`"$program`" --frames $product.Ui.exe --for 8 --read stdout > `"$framesOut`" 2>&1 & `"$program`" --frames $product.Ui.exe --for 8 --read file >> `"$framesOut`" 2>&1"
+    $frames = Start-Process -FilePath $env:ComSpec -ArgumentList @('/d', '/s', '/c', "`"$both`"") -PassThru -WindowStyle Hidden
     $null = $frames.Handle
 }
 $screens = RunHost (@('--demo') + (UiArgs 'screens' 'screens')) 420
@@ -191,7 +193,7 @@ if ($frames) {
     $said = @(Get-Content $framesOut -ErrorAction SilentlyContinue)
     $said | Select-Object -Last 14 | Write-Host
     $measured = @($said | Where-Object { $_ -match '^frames: [0-9.]+ fps' })
-    if ($measured.Count -gt 0) { Say "Installed copy: PresentMon, found in the tools folder, measured the running UI: $($measured[-1]) (in $($measured.Count) of 12 seconds, exit code $($frames.ExitCode))" }
+    if ($measured.Count -gt 0) { Say "Installed copy: PresentMon, found in the tools folder, measured the running UI: $($measured[-1]) (in $($measured.Count) of 16 seconds; $((@($said | Where-Object { $_ -match '^frames: (measured in|nothing was measured)' })) -join ' / '))" }
     else { Say "Installed copy: the frame rate of the UI was NOT measured here: $(if ($said.Count) { (@($said | Where-Object { $_ -match 'PresentMon named' }) + $said[-1]) -join ' / ' } else { 'no output' })" }
     Remove-Item (Join-Path $data 'tools') -Recurse -Force -ErrorAction SilentlyContinue
 }

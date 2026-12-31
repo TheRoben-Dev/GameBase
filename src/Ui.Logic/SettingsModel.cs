@@ -25,7 +25,7 @@ public sealed record StoreState(string Id, bool ClientInstalled, bool SignedIn, 
 /// <param name="UpdateChoice">ask, on or off; null where this copy cannot update itself.</param>
 /// <param name="Programs">The Host can list the Start menu's programs, to add one as a game.</param>
 public sealed record SettingsState(UiSettings Ui, IReadOnlyDictionary<string, (string Value, IReadOnlyList<string> Allowed)>? Host, IReadOnlyList<StoreState> Stores,
-    string? UpdateChoice, string Version, string? UpdateAvailable, bool UpdateReady, bool CanExport, string Product, bool Programs = false);
+    string? UpdateChoice, string Version, string? UpdateAvailable, bool UpdateReady, bool CanExport, string Product, bool Programs = false, bool Interrupters = false);
 
 /// <summary>The settings screen's content. Pure, so every row and every step through its values is tested.</summary>
 public static class SettingsModel
@@ -68,6 +68,12 @@ public static class SettingsModel
         Host(focus, state, "focus.guard", "Keep the game in front", OnOffName, "Windows that push themselves in front of a running game are sent behind it. Nothing is closed, and each one is listed in the quick menu.");
         Host(focus, state, "input.blockKeys", "Block the Windows key and Alt+Tab", OnOffName, "Stops the two keys that most often throw a game out of full screen, for as long as the session lasts.");
         Host(focus, state, "launch.surfaceWindows", "Bring launchers to the front", OnOffName, "A launcher or dialog that keeps waiting while a game starts is shown, so a start can never hang behind the splash.");
+        if (state.Interrupters)
+        {
+            focus.Add(new("focus.interrupters", "Programs that may interrupt", "",
+                $"Lists the overlays, chat programs and Windows features on this PC that draw over games or pop up during them, and says where each one is turned off. {state.Product} changes none of their settings and closes none of them; what still pops up during a game is sent behind it.",
+                SettingKind.Action));
+        }
         if (focus.Count > 0) groups.Add(new("focus", "Focus and interruptions", focus));
 
         var stores = new List<SettingItem>();

@@ -118,6 +118,55 @@ public class LauncherTests
     }
 
     [Fact]
+    public void A_window_the_user_asked_for_at_home_stays_in_front_and_only_that_one()
+    {
+        using var rig = new SimRig();
+        // Unasked, a window nobody knows is sent behind our screen.
+        var unasked = Open(rig, "systemsettings", "Settings", activate: true);
+        rig.Run(200);
+        Assert.Equal("ui", rig.FrontProcess);
+        rig.World.CloseWindow(unasked.Handle);
+
+        rig.Engine.WelcomeNextWindow();
+        rig.Run(50);
+        var asked = Open(rig, "systemsettings", "Settings", activate: true);
+        rig.Run(200);
+        Assert.Equal((asked.Handle, true), (rig.World.Foreground, rig.World.PointerMode));
+        // The welcome is for one window, not for whatever comes next.
+        var other = Open(rig, "someotherprogram", "Hello", activate: true);
+        rig.Run(200);
+        Assert.NotEqual(other.Handle, rig.World.Foreground);
+        Assert.Contains(rig.View.Attention, a => a.Process == "someotherprogram");
+    }
+
+    [Fact]
+    public void At_home_the_menu_button_brings_our_screen_back_over_another_programs_window()
+    {
+        using var rig = new SimRig();
+        rig.Engine.WelcomeNextWindow();
+        rig.Run(50);
+        var settings = Open(rig, "systemsettings", "Settings", activate: true);
+        rig.Run(200);
+        Assert.Equal(settings.Handle, rig.World.Foreground);
+        rig.World.Signal(InputSignal.Menu);
+        rig.Run(100);
+        Assert.Equal((SessionState.Home, "ui", false), (rig.View.State, rig.FrontProcess, rig.World.PointerMode));
+        // The window is still there, behind.
+        Assert.Contains(rig.World.Windows, w => w.Handle == settings.Handle);
+    }
+
+    [Fact]
+    public void A_welcome_that_nobody_takes_runs_out()
+    {
+        using var rig = new SimRig();
+        rig.Engine.WelcomeNextWindow();
+        rig.Run(20_000);
+        Open(rig, "systemsettings", "Settings", activate: true);
+        rig.Run(200);
+        Assert.Equal("ui", rig.FrontProcess);
+    }
+
+    [Fact]
     public void A_required_dialog_that_opens_in_the_background_gets_the_screen_at_once()
     {
         using var rig = Launching();

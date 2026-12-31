@@ -72,6 +72,21 @@ public sealed class SimWorld(TimeProvider time)
     private bool _textButtonLive;
     /// <summary>What was typed, and which window was in front when it was.</summary>
     public List<(WindowHandle Window, string Text)> Typed { get; } = [];
+    /// <summary>Addresses that were handed to Windows to open.</summary>
+    public List<string> OpenedUris { get; } = [];
+
+    /// <summary>An address of Windows' settings opens the Settings app, as a window of its own that comes to the front.</summary>
+    public void OpenUri(string uri)
+    {
+        lock (OpenedUris) OpenedUris.Add(uri);
+        if (!uri.StartsWith("ms-settings:", StringComparison.Ordinal)) return;
+        After(300, () =>
+        {
+            var settings = Processes.FirstOrDefault(p => p.Name == "systemsettings") ?? StartProcess("systemsettings", @"C:\Windows\ImmersiveControlPanel\SystemSettings.exe");
+            OpenWindow(settings.Pid, "Settings", "ApplicationFrameWindow", activate: true, width: 1200, height: 800);
+        });
+    }
+
     /// <summary>A window that Windows will not bring to the front, whatever is tried.</summary>
     public WindowHandle RefuseFocusFor { get; set; }
     /// <summary>Windows takes no typed text, as with a window that runs as administrator.</summary>

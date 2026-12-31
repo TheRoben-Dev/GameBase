@@ -16,15 +16,16 @@ internal static class HostPlatform
         new App.Platform.Windows.QuickSettings(flags.Get(App.Core.Config.FeatureFlags.QuickBrightness), flags.Get(App.Core.Config.FeatureFlags.QuickRadios) == "on", log);
 
     /// <summary>PresentMon, where the user has it. Null when frame rates are switched off.</summary>
-    public static IFrameMeter? FrameMeter(App.Core.Config.FeatureFlags flags, AppPaths paths, App.Core.Diagnostics.ILog log)
+    public static IFrameMeter? FrameMeter(App.Core.Config.FeatureFlags flags, AppPaths paths, App.Core.Diagnostics.ILog log, string? output = null)
     {
         if (flags.Get(App.Core.Config.FeatureFlags.FrameRate) == "off") return null;
         var path = flags.Get(App.Core.Config.FeatureFlags.PresentMonPath);
-        return new App.Platform.Windows.PresentMonMeter(App.Platform.Windows.PresentMonMeter.Find(path.Length > 0 ? path : "auto", paths.Tools), log);
+        return new App.Platform.Windows.PresentMonMeter(App.Platform.Windows.PresentMonMeter.Find(path.Length > 0 ? path : "auto", paths.Tools), log,
+            output is "stdout" or "file" ? output : flags.Get(App.Core.Config.FeatureFlags.PresentMonOutput), paths.Cache);
     }
 #else
     public static IQuickSettings? QuickSettings(App.Core.Config.FeatureFlags flags, App.Core.Diagnostics.ILog log) => null;
-    public static IFrameMeter? FrameMeter(App.Core.Config.FeatureFlags flags, AppPaths paths, App.Core.Diagnostics.ILog log) => null;
+    public static IFrameMeter? FrameMeter(App.Core.Config.FeatureFlags flags, AppPaths paths, App.Core.Diagnostics.ILog log, string? output = null) => null;
     public static PlatformServices? Create(AppPaths paths) => null;
 #endif
 

@@ -58,6 +58,8 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(SetPowerPlan), "setPowerPlan")]
 [JsonDerivedType(typeof(SetProcessorLimit), "setProcessorLimit")]
 [JsonDerivedType(typeof(TypeText), "typeText")]
+[JsonDerivedType(typeof(GetInterrupters), "getInterrupters")]
+[JsonDerivedType(typeof(OpenInterrupterSettings), "openInterrupterSettings")]
 [JsonDerivedType(typeof(PowerOff), "powerOff")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
@@ -84,6 +86,10 @@ public sealed record ResolveAttention(string Id, bool Show) : Request;
 /// </summary>
 /// <param name="Text">One line, at most 256 characters, no control characters. Null when the user gave up: the window still comes back.</param>
 public sealed record TypeText(string? Text) : Request;
+/// <summary>Asks which programs known to draw over games or pop up during them are on this PC now. Only where welcome lists the feature "interrupters".</summary>
+public sealed record GetInterrupters : Request;
+/// <summary>Opens the place in Windows' settings where one of them is turned off. Only for an entry that says it can be opened.</summary>
+public sealed record OpenInterrupterSettings(string Id) : Request;
 /// <summary>Lists what a diagnostics export contains (preview), or writes the zip file into the data folder.</summary>
 public sealed record ExportDiagnostics(bool Preview) : Request;
 /// <summary>Ends the session and opens the demo: the simulator with its fake library. Only where welcome lists the feature "demo".</summary>
@@ -186,6 +192,7 @@ public sealed record SimControl(string? Scenario, string? Signal = null) : Reque
 [JsonDerivedType(typeof(SignedIn), "signedIn")]
 [JsonDerivedType(typeof(SettingsData), "settings")]
 [JsonDerivedType(typeof(SystemData), "system")]
+[JsonDerivedType(typeof(InterruptersData), "interrupters")]
 [JsonDerivedType(typeof(DisplayModes), "displayModes")]
 [JsonDerivedType(typeof(ProgramsData), "programs")]
 [JsonDerivedType(typeof(GameAdded), "gameAdded")]
@@ -278,6 +285,13 @@ public sealed record DiagnosticsEntryDto(string Name, long Bytes, string Contain
 /// <param name="Problem">Why the last look came to nothing: check-failed, download-failed or not-newer. Null when all is well.</param>
 public sealed record UpdatesChanged(string Choice, string Current, string? Available, bool Ready, string? Problem = null) : HostMessage;
 public sealed record AttentionDto(string Id, string Process, string Title, string Reason);
+public sealed record InterruptersData(IReadOnlyList<InterrupterDto> Programs) : HostMessage;
+/// <param name="Kind">overlay, chat, sync or windows.</param>
+/// <param name="Does">What it does during a game.</param>
+/// <param name="TurnOff">Where the user turns that off.</param>
+/// <param name="Running">It is running now. What is part of Windows is listed either way.</param>
+/// <param name="CanOpen">openInterrupterSettings opens the place.</param>
+public sealed record InterrupterDto(string Id, string Name, string Kind, string Does, string TurnOff, bool Running, bool CanOpen);
 
 [JsonSourceGenerationOptions(PropertyNamingPolicy = JsonKnownNamingPolicy.CamelCase,
     AllowOutOfOrderMetadataProperties = true, RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true)]

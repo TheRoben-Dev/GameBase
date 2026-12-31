@@ -65,7 +65,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
 
     public void StartThroughShell(ProcessLaunch launch) => world.StartProcess(Path.GetFileNameWithoutExtension(launch.FileName.Split('\\', '/')[^1]), launch.FileName);
 
-    public void OpenUri(string uri) { }
+    public void OpenUri(string uri) => world.OpenUri(uri);
 
     public void RequestClose(IReadOnlyCollection<ProcessKey> processes) =>
         world.After(300, () => Terminate(processes));

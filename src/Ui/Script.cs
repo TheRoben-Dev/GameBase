@@ -341,6 +341,20 @@ public sealed class Script
         Shot("18-settings-focus");
         Tap(() => _accept = true, 0.3);
         Expect("and stores it again when it is changed back", () => Value("host.focus.guard") == "On", realSeconds: 5);
+        Do(() => _vertical = 1);
+        When(() => settings.Focused?.Id == "focus.interrupters", () => _vertical = 0);
+        Pause(0.3);
+        Tap(() => _accept = true, 0.5);
+        Expect("the programs that may interrupt are listed: what is part of Windows, and what runs now", () => settings.Interrupters is { Count: 3 } list
+            && list.Any(i => i is { Id: "discord", Running: true, CanOpen: false }) && settings.FocusedInterrupter is { Id: "windows-notifications", CanOpen: true }, realSeconds: 8);
+        Shot("18b-settings-interrupters");
+        Tap(() => _accept = true, 0.5);
+        Expect("its place in Windows' settings opens in front, and the controller is its mouse", () => _main.Toasted.Contains("settings are opening") && _main.Session?.Notices.Contains("pointer") == true, realSeconds: 8);
+        Do(() => _main.Link.Send(new SimControl(null, "menu")));
+        Expect("the menu button comes back to this screen", () => _main.Session?.Notices.Contains("pointer") != true, realSeconds: 8);
+        Pause(0.5);
+        Tap(() => _cancel = true, 0.4);
+        Expect("back returns to the rows", () => settings.Interrupters is null && settings.InItems);
 
         // The last group: what a diagnostics file would contain, and the first-time setup once more.
         Tap(() => _cancel = true, 0.4);

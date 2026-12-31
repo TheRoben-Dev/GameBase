@@ -18,7 +18,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
     Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
     Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false, IDisplayController? display = null,
-    IQuickSettings? quick = null, SessionPower? plans = null, IFrameMeter? frames = null, bool processorLimit = false)
+    IQuickSettings? quick = null, SessionPower? plans = null, IFrameMeter? frames = null, bool processorLimit = false,
+    IProcessTracker? processes = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -187,6 +188,22 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             case ReturnToGame: engine.ReturnToGame(); return new Ack();
             case CloseGame close: engine.CloseGame(close.Force); return new Ack();
             case ResolveAttention resolve: engine.ResolveAttention(resolve.Id, resolve.Show); return new Ack();
+            case GetInterrupters:
+                if (processes is null) return new Failure("unsupported", "This host can't see what is running");
+                return new InterruptersData([.. Core.Focus.Interrupters.On(processes.Snapshot().Select(p => p.Name))
+                    .Select(i => new InterrupterDto(i.Program.Id, i.Program.Name, Camel(i.Program.Kind), i.Program.Does, i.Program.TurnOff, i.Running, i.Program.SettingsUri is not null))]);
+            case OpenInterrupterSettings open:
+                // The address comes from our own list and never from the request.
+                if (processes is null || Core.Focus.Interrupters.Find(open.Id) is not { SettingsUri: { } address }) return new Failure("not-found", "Nothing to open for that");
+                engine.WelcomeNextWindow();
+                try { processes.OpenUri(address); }
+                catch (Exception e) when (e is global::System.ComponentModel.Win32Exception or InvalidOperationException or IOException)
+                {
+                    log.Warn("interrupters.open-failed", ("id", open.Id), ("error", e.Message));
+                    return new Failure("failed", "Windows did not open its settings");
+                }
+                log.Info("interrupters.opened", ("id", open.Id));
+                return new Ack();
             case TypeText typed:
                 if (typed.Text is not null && !Core.Input.TypedText.IsValid(typed.Text)) return new Failure("invalid", "One line of at most 256 characters");
                 engine.TypeText(typed.Text);
@@ -584,7 +601,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores",
         reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null, "system", choices is not null ? "choices" : null, choices is not null ? "copies" : null,
         programs is not null && library.Stores.OfType<IStoreUserList>().Any() ? "programs" : null, strictDesktop ? "strict" : null,
-        display is not null && choices is not null ? "gameDisplay" : null }.OfType<string>()];
+        display is not null && choices is not null ? "gameDisplay" : null, processes is not null ? "interrupters" : null }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

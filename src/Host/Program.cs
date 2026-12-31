@@ -106,6 +106,8 @@ if (Option("--replay") is { } timelineFile)
 }
 
 var world = simulate ? new SimWorld(TimeProvider.System) : null;
+// Something for the list of programs that may interrupt, as most gaming PCs have it running.
+world?.StartProcess("Discord", @"C:\Users\Player\AppData\Local\Discord\app-1.0.9\Discord.exe");
 var os = world is not null ? SimPlatform.Create(world) : HostPlatform.Create(paths);
 if (os is null)
 {
@@ -117,7 +119,9 @@ using var frameMeter = os.Frames as IDisposable;
 if (Option("--frames") is { } measured)
 {
     // Measures one program's frame rate for a while and prints it: to see whether PresentMon works on this PC.
-    if (os.Frames is not { } meter) { Console.WriteLine("frames: switched off, or not available on this system"); return 2; }
+    // --read stdout|file tries one of the two ways of reading PresentMon, whatever the setting says.
+    var meter = Option("--read") is { } way && world is null ? HostPlatform.FrameMeter(flags, paths, log, way) : os.Frames;
+    if (meter is null) { Console.WriteLine("frames: switched off, or not available on this system"); return 2; }
     if (meter.Problem == "no-tool") { Console.WriteLine($"frames: PresentMon was not found. Put its console program (PresentMon-2.x-x64.exe) into {paths.Tools}"); return 2; }
     var seconds = int.TryParse(Option("--for"), out var asked) ? Math.Clamp(asked, 2, 120) : 10;
     int? target = int.TryParse(measured, out var number) ? number : null;
@@ -331,7 +335,7 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore,
     strictDesktop: os.SessionDesktop, display: os.Display, quick: os.Quick, plans: sessionPower, frames: os.Frames,
     // The simulator has it on, so that the demo and the scripted runs show the row.
-    processorLimit: world is not null || flags.IsOn(FeatureFlags.ProcessorLimit));
+    processorLimit: world is not null || flags.IsOn(FeatureFlags.ProcessorLimit), processes: os.Processes);
 // Asked once now, so that the quick menu has brightness and radios when it is first opened.
 _ = os.Quick?.Read();
 

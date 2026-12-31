@@ -188,6 +188,7 @@ public partial class Main : Control
         _context.Matching = welcome.Features.Contains("copies");
         _context.GameDisplay = welcome.Features.Contains("gameDisplay");
         _context.Programs = welcome.Features.Contains("programs");
+        _context.Interrupters = welcome.Features.Contains("interrupters");
         _strict = welcome.Features.Contains("strict");
         if (_context.HostSettings) _link.Send(new GetSettings(), reply => { if (reply is SettingsData data) _hostSettings = data; _factsAsked = true; }, _ => _factsAsked = true);
         else _factsAsked = true;

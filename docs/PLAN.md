@@ -37,7 +37,6 @@ The **session engine** in `src/Core` owns all decisions and runs on one thread. 
 - Milestone 8: the controller pointer cannot click a window that runs with administrator rights (Windows does not let a normal program send input to it). Launchers that ask for those rights need a mouse until the signed focus helper exists.
 - Later: pictures for EA, Ubisoft Connect, Battle.net, Xbox and your own games. GOG and Epic covers are fetched; the others show their title on a plain card.
 - Milestone 9: decide whether Legendary is offered as a download from inside the app. It is GPL-3.0 and is only used when the user has it ([DECISIONS.md](DECISIONS.md), D-057).
-- Milestone 8: offer to turn off known overlays and updaters.
 - Milestone 9: sign the release if the owner provides a certificate, so the focus helper can run, SmartScreen stays quiet and updates are tied to a publisher.
 - Milestone 9: measure the cost of process polling while a game runs.
 - Milestone 9, for 1.0: the full session becomes the default (previews start in safe mode), the installer no longer needs to start the program by itself, and the release workflow fetches the last stable release instead of the last preview.

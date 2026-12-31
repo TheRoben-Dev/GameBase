@@ -698,6 +698,15 @@ Assumption:  The launcher's sign-in page (usually a web page inside the launcher
 If it fails: Use a keyboard for that launcher, or sign in once on the desktop and let the launcher remember it. If the text lands in the wrong box, click into the right one first and try again. Tell which launcher it was: `docs/FIXES.md` collects them
 Code:        src/Core/Session/SessionEngine.cs (AskForText, TypeText, CheckTyping), src/Platform.Windows/InputGuard.cs (Type), src/Core/Input/PadPointer.cs (TextButton), src/Ui/Main.cs (AskText)
 
+### WV-092: The list of programs that may interrupt, and opening Windows' settings from it
+Status:      UNVERIFIED-LIVE (the list, the welcome for the window that opens and the way back are VERIFIED-LOCAL in the simulator and a scripted run of the UI)
+Risk:        Low
+Steps:       1. With Discord (or the NVIDIA app, OneDrive, Teams) running, open Settings, Focus and interruptions, "Programs that may interrupt". 2. Choose "Xbox Game Bar" and press A. 3. Use the left stick and A in the window that opens, then hold Back + Start. 4. Repeat step 2 in a full session (not safe mode).
+Expected:    1. The two Windows entries and each of those programs with "Running now", each with a text that says where it is turned off. 2. Windows' settings open on Gaming, Game Bar, in front of the app. 3. The controller works as a mouse there; Back + Start brings the app's screen back. 4. The same with Explorer closed
+Assumption:  The process names in the table are the ones these programs really use; `ms-settings:` pages open without Explorer running; the settings window is not classified as known noise before the welcome reaches it
+If it fails: The texts still say where each switch is; open Windows' settings from the desktop. A program that is missing or misnamed: tell which, the table is in `src/Core/Focus/Interrupters.cs`
+Code:        src/Core/Focus/Interrupters.cs, src/Host/HostServer.cs (GetInterrupters, OpenInterrupterSettings), src/Core/Session/SessionEngine.cs (WelcomeNextWindow)
+
 ## Everything else
 
 ### WV-005: Sleep, restart and shut down

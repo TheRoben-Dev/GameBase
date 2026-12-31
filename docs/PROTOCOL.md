@@ -27,6 +27,8 @@
 | `openUi`, `returnToGame` | | `ack` |
 | `closeGame` | `force` | `ack` |
 | `resolveAttention` | `id`, `show` | `ack` |
+| `getInterrupters` (feature `interrupters`) | | `interrupters`: `programs` with `id`, `name`, `kind` (`overlay`, `chat`, `sync`, `windows`), `does`, `turnOff`, `running`, `canOpen` |
+| `openInterrupterSettings` | `id` of an entry with `canOpen` | `ack` |
 | `typeText` (the answer to the `type` signal) | `text`: one line of at most 256 characters, or null for "gave up" | `ack` |
 | `exportDiagnostics` | `preview` | `diagnostics` |
 | `startDemo` (feature `demo`) | | `ack` |

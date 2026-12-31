@@ -46,6 +46,7 @@ public sealed class Context
     public bool GameDisplay { get; set; }
     /// <summary>The Host can list the Start menu's programs, to add one as a game.</summary>
     public bool Programs { get; set; }
+    public bool Interrupters { get; set; }
 
     /// <summary>The entry with this id, or the one that holds the copy with this id.</summary>
     public HomeGame? Game(string id) => Games.FirstOrDefault(g => g.Id == id) ?? Games.FirstOrDefault(g => g.Copies.Length > 0 && g.Is(id));
