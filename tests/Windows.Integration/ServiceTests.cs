@@ -60,6 +60,57 @@ public class ServiceTests
     }
 
     [Fact]
+    public void The_main_display_lists_its_modes_and_the_one_that_is_set_is_among_them()
+    {
+        var display = new DisplayController();
+        var all = display.Capture();
+        Assert.SkipWhen(all.Count == 0, "The runner has no display");
+        var main = Assert.Single(all, d => d.Primary);
+        var modes = display.Modes(main.Device);
+        Support.Report($"Display: {all.Count} attached, main one at {main.Width}x{main.Height} {main.RefreshHz} Hz, HDR {(main.Hdr is { } hdr ? hdr ? "on" : "off" : "not there")}, "
+            + $"{modes.Count} modes listed, from {modes[0].Width}x{modes[0].Height} to {modes[^1].Width}x{modes[^1].Height}");
+        Assert.Contains(new App.Core.Platform.DisplayMode(main.Width, main.Height, main.RefreshHz), modes);
+        Assert.Equal(modes.Count, modes.Distinct().Count());
+        Assert.All(modes, m => Assert.True(m is { Width: > 0, Height: > 0, RefreshHz: > 0 }));
+        Assert.Empty(display.Modes(@"\\.\NOSUCHDISPLAY"));
+    }
+
+    /// <summary>
+    /// What a game's own display setting does: another listed mode for a while, then the one from before. The
+    /// change is temporary by design (nothing is written to the registry), and this puts it back whatever happens.
+    /// </summary>
+    [Fact]
+    [Trait("Category", "Shell")]
+    public void Another_listed_mode_can_be_set_and_the_one_before_comes_back()
+    {
+        var display = new DisplayController();
+        var all = display.Capture();
+        Assert.SkipWhen(all.Count == 0, "The runner has no display");
+        var before = all.FirstOrDefault(d => d.Primary) ?? all[0];
+        var other = display.Modes(before.Device).Where(m => (m.Width, m.Height) != (before.Width, before.Height) && m.Width >= 800 && m.Height >= 600)
+            .OrderBy(m => Math.Abs(m.Width - before.Width)).ThenBy(m => Math.Abs(m.RefreshHz - before.RefreshHz)).FirstOrDefault();
+        Assert.SkipWhen(other is null, "The runner's display lists no other size");
+        var wanted = new App.Core.Platform.GameDisplay(other!.Width, other.Height, other.RefreshHz).On(before);
+        try
+        {
+            var applied = display.Apply(wanted);
+            if (!applied)
+            {
+                Support.Report($"Display: the runner refused {other.Width}x{other.Height} {other.RefreshHz} Hz, so setting a mode stays unproven here");
+                Assert.Skip("The runner's display driver refused another mode");
+            }
+            var now = display.Capture().Single(d => d.Device == before.Device);
+            Assert.Equal((other.Width, other.Height, other.RefreshHz), (now.Width, now.Height, now.RefreshHz));
+        }
+        finally
+        {
+            Assert.True(display.Apply(before));
+        }
+        Assert.Equal(before, display.Capture().Single(d => d.Device == before.Device));
+        Support.Report($"Display: set to {other.Width}x{other.Height} {other.RefreshHz} Hz and back to {before.Width}x{before.Height} {before.RefreshHz} Hz");
+    }
+
+    [Fact]
     public void System_summary_describes_this_windows()
     {
         var summary = new SystemInfo().Describe();

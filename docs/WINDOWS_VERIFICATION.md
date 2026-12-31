@@ -617,6 +617,24 @@ Assumption:  Windows returns to the desktop that was on screen before its own; i
 If it fails: If you end up on your normal desktop with the session still running in the background, start `GameBase.Host.exe --leave`
 Code:        src/Core/Session/SessionEngine.cs (CheckSafety), src/Platform.Windows/SessionDesktop.cs (SessionDesktopShell.State)
 
+### WV-084: A game's own resolution, refresh rate and HDR
+Status:      UNVERIFIED-LIVE (that the engine sets a wish at the start of a game and puts the display back at its end, at the end of the session and from the snapshot is VERIFIED-LOCAL in the simulator; no real game was ever started with one)
+Risk:        Medium
+Steps:       1. In a full session, open an installed game's page, "Collections and settings", and set "Resolution while it runs" to a size other than the desktop's, and "Refresh rate while it runs" to another rate. 2. Start the game. 3. Quit the game. 4. Start it again and leave the session with Ctrl+Alt+Backspace while it runs. 5. On an HDR screen, set "HDR while it runs" to the opposite of what Windows has, and repeat 2 and 3.
+Expected:    2. The screen goes black once, briefly, and the game opens at the chosen size and rate. 3. One more black moment, and Home is back at the desktop's own size and rate. 4. The desktop is back at its own size and rate. 5. HDR is switched for the game and back afterwards. Windows' own display settings show the old values at the end in every case
+Assumption:  A temporary mode change (without CDS_UPDATEREGISTRY) is enough for a game that starts afterwards, and the UI's borderless window follows the new size by itself
+If it fails: If the display stays in the game's mode, start `GameBase.Host.exe --restore`, or sign out and in again: the change is temporary and Windows drops it. Then set the game's rows back to "As it is"
+Code:        src/Core/Session/SessionEngine.cs (ApplyGameDisplay, RestoreGameDisplay), src/Platform.Windows/DisplayController.cs, src/Host/HostServer.cs (SetGameDisplay)
+
+### WV-085: The list of sizes and rates matches what the screen can really show
+Status:      UNVERIFIED-LIVE
+Risk:        Low
+Steps:       Open "Resolution while it runs" and "Refresh rate while it runs" for a game and compare with Windows Settings, System, Display, Advanced display.
+Expected:    The same sizes, and for the size that is set the same rates, rounded to whole Hz (59.94 shows as 59 or 60). No interlaced modes
+Assumption:  EnumDisplaySettings lists only what both the adapter and the monitor support, as its documentation says
+If it fails: Nothing is harmed: a mode Windows refuses leaves the display as it is and the game starts. Note which entry was wrong
+Code:        src/Platform.Windows/DisplayController.cs (Modes)
+
 ## Everything else
 
 ### WV-005: Sleep, restart and shut down

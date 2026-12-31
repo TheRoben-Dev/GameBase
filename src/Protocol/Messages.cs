@@ -46,6 +46,8 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(SetGameOption), "setGameOption")]
 [JsonDerivedType(typeof(ChooseCopy), "chooseCopy")]
 [JsonDerivedType(typeof(SetGameMatch), "setGameMatch")]
+[JsonDerivedType(typeof(GetDisplayModes), "getDisplayModes")]
+[JsonDerivedType(typeof(SetGameDisplay), "setGameDisplay")]
 [JsonDerivedType(typeof(GetPrograms), "getPrograms")]
 [JsonDerivedType(typeof(AddProgram), "addProgram")]
 [JsonDerivedType(typeof(RemoveGame), "removeGame")]
@@ -114,6 +116,14 @@ public sealed record SetGameCollection(string GameId, string Collection, bool Me
 /// <summary>Changes one of a game's own settings.</summary>
 /// <param name="Option">keepShell: keep the Windows shell running while this game runs.</param>
 public sealed record SetGameOption(string GameId, string Option, bool On) : Request;
+/// <summary>Asks what the main display can do and how it is set now. Only where welcome lists the feature "gameDisplay".</summary>
+public sealed record GetDisplayModes : Request;
+/// <summary>
+/// Says how the main display is to be set while this game runs: resolution (both or neither), refresh rate, HDR.
+/// Each part that is null is left as it is; all null leaves the display alone, which is the default. Only sizes
+/// and rates the display lists are taken. It is set when the game starts and put back when it ends.
+/// </summary>
+public sealed record SetGameDisplay(string GameId, int? Width = null, int? Height = null, int? RefreshHz = null, bool? Hdr = null) : Request;
 /// <summary>
 /// Of a game that several stores have, makes this copy the one that is shown and started. The library follows
 /// as an event. Only where welcome lists the feature "copies".
@@ -155,6 +165,7 @@ public sealed record SimControl(string? Scenario, string? Signal = null) : Reque
 [JsonDerivedType(typeof(SignedIn), "signedIn")]
 [JsonDerivedType(typeof(SettingsData), "settings")]
 [JsonDerivedType(typeof(SystemData), "system")]
+[JsonDerivedType(typeof(DisplayModes), "displayModes")]
 [JsonDerivedType(typeof(ProgramsData), "programs")]
 [JsonDerivedType(typeof(GameAdded), "gameAdded")]
 public abstract record HostMessage
@@ -179,7 +190,13 @@ public sealed record LibraryData(IReadOnlyList<GameDto> Games, IReadOnlyList<Sto
 /// <param name="Copies">Every store's copy of this game, when more than one store has it; null otherwise. The entry itself describes the copy that is shown.</param>
 public sealed record GameDto(string Id, string Store, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
     string State = "ready", double? Progress = null, bool Owned = false, long SizeBytes = 0, string? Cover = null, string? Hero = null,
-    IReadOnlyList<string>? Collections = null, bool KeepShell = false, IReadOnlyList<CopyDto>? Copies = null);
+    IReadOnlyList<string>? Collections = null, bool KeepShell = false, IReadOnlyList<CopyDto>? Copies = null, GameDisplayDto? Display = null);
+/// <summary>What a game asks of the display while it runs. Null parts are left as they are.</summary>
+public sealed record GameDisplayDto(int? Width = null, int? Height = null, int? RefreshHz = null, bool? Hdr = null);
+public sealed record DisplayModeDto(int Width, int Height, int RefreshHz);
+/// <param name="Modes">Every size and rate the main display lists, smallest first.</param>
+/// <param name="Hdr">How HDR is set now; null for a display without HDR.</param>
+public sealed record DisplayModes(IReadOnlyList<DisplayModeDto> Modes, int Width, int Height, int RefreshHz, bool? Hdr) : HostMessage;
 /// <summary>One store's copy of a game. Its id is a game id for every request that takes one.</summary>
 public sealed record CopyDto(string Id, string Store, bool Installed, string State);
 /// <param name="Features">ownedGames, install, playtime, achievements, friends, and userList for the store that holds what the user added.</param>

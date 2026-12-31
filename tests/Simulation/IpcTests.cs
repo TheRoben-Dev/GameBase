@@ -50,7 +50,7 @@ public sealed class IpcTests : IAsyncLifetime
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
             () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"),
             platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; },
-            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own);
+            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display);
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -114,6 +114,39 @@ public sealed class IpcTests : IAsyncLifetime
     private async Task<LibraryData> Library(HostClient client) => Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
 
     private static Task<ProtocolException> Refused(HostClient client, Request request) => Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(request, Ct));
+
+    [Fact]
+    public async Task A_games_display_can_be_set_to_what_the_display_lists_and_to_nothing_else()
+    {
+        await using var client = await Connect(_ => { });
+        Assert.Contains("gameDisplay", client.Welcome.Features);
+        var modes = Assert.IsType<DisplayModes>(await client.SendAsync(new GetDisplayModes(), Ct));
+        Assert.Equal((1920, 1080, 60, false), (modes.Width, modes.Height, modes.RefreshHz, modes.Hdr));
+        Assert.Contains(new DisplayModeDto(2560, 1440, 144), modes.Modes);
+        Assert.All((await Library(client)).Games, g => Assert.Null(g.Display));
+
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameDisplay("sim:5001", 2560, 1440, 144, true), Ct));
+        Assert.Equal(new GameDisplayDto(2560, 1440, 144, true), (await Library(client)).Games.Single(g => g.Id == "sim:5001").Display);
+        var other = (await Library(client)).Games.First(g => g.Id != "sim:5001").Id;
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameDisplay(other, RefreshHz: 120), Ct));
+        Assert.Equal(new GameDisplayDto(RefreshHz: 120), (await Library(client)).Games.Single(g => g.Id == other).Display);
+        Assert.Equal(new App.Core.Platform.GameDisplay(2560, 1440, 144, true), new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")).For("sim:5001").Display);
+
+        foreach (var request in new Request[]
+                 {
+                     // Not listed by this display: the size, the rate at that size, the rate at any size.
+                     new SetGameDisplay("sim:5001", 1600, 900), new SetGameDisplay("sim:5001", 3840, 2160, 144), new SetGameDisplay("sim:5001", RefreshHz: 75),
+                     // Never a display at all.
+                     new SetGameDisplay("sim:5001", Width: 1920), new SetGameDisplay("sim:5001", -1, -1), new SetGameDisplay("sim:5001", int.MaxValue, int.MaxValue, int.MaxValue),
+                 })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(request, Ct))).Message);
+        Assert.StartsWith("not-found", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetGameDisplay("no:game", 1920, 1080), Ct))).Message);
+        // What was refused changed nothing.
+        Assert.Equal(new GameDisplayDto(2560, 1440, 144, true), (await Library(client)).Games.Single(g => g.Id == "sim:5001").Display);
+
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameDisplay("sim:5001"), Ct));
+        Assert.Null((await Library(client)).Games.Single(g => g.Id == "sim:5001").Display);
+    }
 
     [Fact]
     public async Task A_game_that_several_stores_have_is_one_entry_and_the_user_picks_the_copy()
@@ -318,7 +351,7 @@ public sealed class IpcTests : IAsyncLifetime
             lock (seen) seen.Add(u);
             if (u.Ready) ready.TrySetResult();
         });
-        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system", "choices", "copies", "programs"], client.Welcome.Features);
+        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system", "choices", "copies", "programs", "gameDisplay"], client.Welcome.Features);
         var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
         Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
         // Nothing was asked of anyone yet. Give it time to prove that.

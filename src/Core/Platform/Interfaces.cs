@@ -140,12 +140,42 @@ public interface IShellController
     void SetTaskbarVisible(bool visible);
 }
 
-public sealed record DisplayState(string Device, int Width, int Height, int RefreshHz, bool? Hdr);
+/// <param name="Hdr">Null for a display that has no HDR to switch.</param>
+/// <param name="Primary">The display Windows calls the main one, where a game opens unless told otherwise.</param>
+public sealed record DisplayState(string Device, int Width, int Height, int RefreshHz, bool? Hdr, bool Primary = false);
+
+public sealed record DisplayMode(int Width, int Height, int RefreshHz);
 
 public interface IDisplayController
 {
     IReadOnlyList<DisplayState> Capture();
     bool Apply(DisplayState state);
+    /// <summary>The modes Windows lists for a display: what its adapter and the screen itself both say they can do.</summary>
+    IReadOnlyList<DisplayMode> Modes(string device);
+}
+
+/// <summary>
+/// What a single game wants of the display while it runs. Every part that is null is left as it is, and a game
+/// without any wish leaves the display alone altogether, which is the default: every change of mode blanks the screen.
+/// </summary>
+public sealed record GameDisplay(int? Width = null, int? Height = null, int? RefreshHz = null, bool? Hdr = null)
+{
+    public const int LeastSide = 480, MostSide = 16384, LeastHz = 24, MostHz = 1000;
+
+    public bool Empty => Width is null && Height is null && RefreshHz is null && Hdr is null;
+
+    /// <summary>Resolution comes whole or not at all, and nothing is outside what a display could ever be.</summary>
+    public bool Valid => (Width is null) == (Height is null)
+        && Width is null or (>= LeastSide and <= MostSide) && Height is null or (>= LeastSide and <= MostSide)
+        && RefreshHz is null or (>= LeastHz and <= MostHz);
+
+    /// <summary>The display as this game wants it, starting from how it is now.</summary>
+    public DisplayState On(DisplayState now) => now with
+    {
+        Width = Width ?? now.Width, Height = Height ?? now.Height, RefreshHz = RefreshHz ?? now.RefreshHz,
+        // A display without HDR has none to switch.
+        Hdr = now.Hdr is null ? null : Hdr ?? now.Hdr,
+    };
 }
 
 public enum PowerAction { Sleep, Restart, ShutDown }

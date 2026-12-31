@@ -6,7 +6,7 @@ namespace App.Ui.Logic;
 /// <param name="Copies">Every store's copy of the game when several stores have it, a line each: store, id, 1 or 0 for installed, state. Empty otherwise.</param>
 public sealed record HomeGame(string Id, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
     string State = "ready", double? Progress = null, string Store = "", bool Owned = false, long SizeBytes = 0, string Collections = "", bool KeepShell = false,
-    string Copies = "")
+    string Copies = "", GameWish? Display = null)
 {
     /// <summary>The copies as text, for <see cref="Copies"/>.</summary>
     public static string CopiesText(IEnumerable<GameCopy> copies) => string.Join('\n', copies.Select(c => $"{c.Store}\t{c.Id}\t{(c.Installed ? 1 : 0)}\t{c.State}"));
@@ -25,6 +25,16 @@ public sealed record HomeGame(string Id, string Title, bool Installed, int Playt
     public string[] InCollections => Collections.Length == 0 ? [] : Collections.Split('\n');
     public bool In(string collection) => Collections.Length > 0 && InCollections.Contains(collection, StringComparer.OrdinalIgnoreCase);
 }
+
+/// <summary>What a game asks of the display while it runs. Null parts are left as they are.</summary>
+public sealed record GameWish(int? Width = null, int? Height = null, int? RefreshHz = null, bool? Hdr = null)
+{
+    public bool Empty => Width is null && Height is null && RefreshHz is null && Hdr is null;
+}
+
+/// <summary>What the main display lists, and how it is set now.</summary>
+/// <param name="Hdr">Null for a display without HDR.</param>
+public sealed record DisplayFacts(IReadOnlyList<(int Width, int Height, int RefreshHz)> Modes, int Width, int Height, int RefreshHz, bool? Hdr);
 
 /// <summary>One store's copy of a game.</summary>
 public sealed record GameCopy(string Id, string Store, bool Installed, string State);

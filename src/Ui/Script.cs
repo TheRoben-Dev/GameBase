@@ -211,6 +211,26 @@ public sealed class Script
         Expect("the game's own setting is stored", () => pages.Game.FocusedOption is { Id: GameOptions.KeepShell, Value: "On" }, realSeconds: 5);
         Pause(0.3);
         Shot("02b-collections-and-settings");
+        Expect("the display can be set for this game alone", () => pages.Game.Options.Any(o => o is { Id: GameOptions.Resolution, Value: GameOptions.AsItIs }), realSeconds: 5);
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.2);
+        Expect("the next row is its resolution", () => pages.Game.FocusedOption?.Id == GameOptions.Resolution);
+        Tap(() => _accept = true, 0.4);
+        Expect("which opens the sizes this display lists, largest first", () => pages.Game.InPicking && pages.Game.Picks is [GameOptions.AsItIs, "3840 × 2160", "2560 × 1440", ..]);
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.2);
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.3);
+        Shot("02c-resolution-for-this-game");
+        Tap(() => _accept = true, 0.3);
+        Expect("the size is stored, and the list is back on the row it was opened from",
+            () => pages.Game.InOptions && pages.Game.FocusedOption is { Id: GameOptions.Resolution, Value: "2560 × 1440" }, realSeconds: 5);
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.2);
+        Tap(() => _accept = true, 0.4);
+        Expect("the rates are those of that size", () => pages.Game.InPicking && pages.Game.Picks is [GameOptions.AsItIs, "144 Hz", "120 Hz", "60 Hz"]);
+        Tap(() => _cancel = true, 0.4);
+        Expect("back leaves the rate as it is", () => pages.Game.InOptions && pages.Game.FocusedOption is { Id: GameOptions.Refresh, Value: GameOptions.AsItIs });
         Tap(() => _cancel = true, 0.5);
         Expect("back returns to the game's actions", () => pages.GameOpen && !pages.Game.InOptions && pages.Game.Offered.Any(a => a.Id == GameActions.Options && a.Label.Contains("Favorite")));
         Tap(() => _cancel = true, 0.9);

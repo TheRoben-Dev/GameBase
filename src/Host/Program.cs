@@ -290,7 +290,7 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     // The simulator has settings of its own, so that trying them in the demo changes nothing about the real thing.
     world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask,
     new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore,
-    strictDesktop: os.SessionDesktop);
+    strictDesktop: os.SessionDesktop, display: os.Display);
 
 // A real session is over when the desktop is back. The Host then ends, and the UI closes with it.
 var lifetime = new SessionLifetime(

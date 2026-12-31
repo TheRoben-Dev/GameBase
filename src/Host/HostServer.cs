@@ -17,7 +17,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
     Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
-    Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false)
+    Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false, IDisplayController? display = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -168,7 +168,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 // Windows starts a packaged app itself, on the user's own desktop. From a session desktop nobody would see it.
                 if (strictDesktop && entry.Game.Store == StoreIds.Xbox) return new Failure("strict", "Packaged apps can't run in strict mode");
                 // The user's own setting for this game adds to what its store says about it.
-                var toStart = entry.Game with { KeepExplorer = Choice(entry.Game.Id).KeepShell ?? entry.Game.KeepExplorer };
+                var toStart = entry.Game with { KeepExplorer = Choice(entry.Game.Id).KeepShell ?? entry.Game.KeepExplorer, Display = Choice(entry.Game.Id).Display };
                 engine.StartGame(toStart, ct => launcher.LaunchAsync(entry.Game, ct));
                 return new Ack();
             case ChooseLaunch choose:
@@ -287,6 +287,29 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 if (option.Option != "keepShell") return new Failure("invalid", "Unknown setting");
                 // What the store wants anyway is not written down as the user's wish, so that it follows the store if that changes.
                 if (!choices.SetKeepShell(option.GameId, option.On == library.Find(option.GameId)!.Game.KeepExplorer ? null : option.On)) return new Failure("failed", "The setting could not be saved");
+                Send(ToMessage(library));
+                return new Ack();
+            case GetDisplayModes:
+                if (display is null || choices is null) return new Failure("unsupported", "No display settings in this host");
+                if (MainDisplay() is not { } main) return new Failure("failed", "No display was found");
+                return new DisplayModes([.. display.Modes(main.Device).Select(m => new DisplayModeDto(m.Width, m.Height, m.RefreshHz))], main.Width, main.Height, main.RefreshHz, main.Hdr);
+            case SetGameDisplay wanted:
+                if (display is null || choices is null) return new Failure("unsupported", "No display settings in this host");
+                if (wanted.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(wanted.GameId) is null) return new Failure("not-found", "Unknown game");
+                var wish = new GameDisplay(wanted.Width, wanted.Height, wanted.RefreshHz, wanted.Hdr);
+                if (!wish.Valid) return new Failure("invalid", "Not a display setting");
+                if (!wish.Empty)
+                {
+                    if (MainDisplay() is not { } screen) return new Failure("failed", "No display was found");
+                    // Nothing is stored that this display does not list itself. What it lists when the game starts is asked again then.
+                    var offered = display.Modes(screen.Device);
+                    if (wish.Width is not null && !offered.Any(m => m.Width == wish.Width && m.Height == wish.Height && (wish.RefreshHz is null || m.RefreshHz == wish.RefreshHz))
+                        || wish.Width is null && wish.RefreshHz is not null && !offered.Any(m => m.RefreshHz == wish.RefreshHz))
+                        return new Failure("invalid", "The display does not list that");
+                    if (wish.Hdr is not null && screen.Hdr is null) return new Failure("invalid", "This display has no HDR");
+                }
+                if (!choices.SetDisplay(wanted.GameId, wish)) return new Failure("failed", "The setting could not be saved");
+                log.Info("game.display-set", ("game", wanted.GameId), ("width", wish.Width), ("height", wish.Height), ("hz", wish.RefreshHz), ("hdr", wish.Hdr));
                 Send(ToMessage(library));
                 return new Ack();
             case GetSystem:
@@ -471,13 +494,22 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         _ = Task.Delay(due == 0 ? 0 : 1000, _stop).ContinueWith(_ => Send(ToMessage(library)), _stop, TaskContinuationOptions.OnlyOnRanToCompletion, TaskScheduler.Default);
     }
 
+    private DisplayState? MainDisplay()
+    {
+        try { return display?.Capture() is { } all ? all.FirstOrDefault(d => d.Primary) ?? all.FirstOrDefault() : null; }
+        catch (Exception e) { log.Warn("display.read-failed", ("error", e.Message)); return null; }
+    }
+
+    private static GameDisplayDto? Dto(GameDisplay? wish) => wish is { Empty: false } ? new(wish.Width, wish.Height, wish.RefreshHz, wish.Hdr) : null;
+
     private LibraryData ToMessage(App.Library.LibraryService library) => new(
         [.. App.Library.MergedLibrary.Build(library.Games, Choice)
             .OrderByDescending(g => g.LastPlayed ?? DateTimeOffset.MinValue).ThenBy(g => g.Shown.Game.Title, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Id, StringComparer.Ordinal)
             .Select(g => new GameDto(g.Id, g.Shown.Game.Store, g.Shown.Game.Title, g.Shown.Game.Installed, g.PlaytimeMinutes, g.LastPlayed,
                 Camel(g.Shown.Game.State), g.Shown.Game.Progress, g.Shown.Owned, g.Shown.Game.SizeBytes, g.Cover, g.Hero,
                 g.Collections.Count > 0 ? g.Collections : null, Choice(g.Id).KeepShell ?? g.Shown.Game.KeepExplorer,
-                g.Copies.Count > 1 ? [.. g.Copies.Select(c => new CopyDto(c.Id, c.Game.Store, c.Game.Installed, Camel(c.Game.State)))] : null))],
+                g.Copies.Count > 1 ? [.. g.Copies.Select(c => new CopyDto(c.Id, c.Game.Store, c.Game.Installed, Camel(c.Game.State)))] : null,
+                Dto(Choice(g.Id).Display)))],
         [.. library.Stores.Select(s => new StoreDto(s.Id,
             [.. Enum.GetValues<StoreFeatures>().Where(f => f != StoreFeatures.None && s.Features.HasFlag(f)).Select(Camel), .. s is IStoreUserList ? ["userList"] : Array.Empty<string>()],
             s is not IStoreClient client || client.ClientInstalled, s is not IStoreSignIn account || account.SignedIn,
@@ -487,7 +519,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
 
     private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores",
         reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null, "system", choices is not null ? "choices" : null, choices is not null ? "copies" : null,
-        programs is not null && library.Stores.OfType<IStoreUserList>().Any() ? "programs" : null, strictDesktop ? "strict" : null }.OfType<string>()];
+        programs is not null && library.Stores.OfType<IStoreUserList>().Any() ? "programs" : null, strictDesktop ? "strict" : null,
+        display is not null && choices is not null ? "gameDisplay" : null }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

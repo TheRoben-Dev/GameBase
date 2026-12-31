@@ -46,6 +46,8 @@ public sealed class SimWorld(TimeProvider time)
     /// <summary>The shell refuses to go. On a session desktop this stands for a desktop that Windows would not show.</summary>
     public bool ShellStays { get; set; }
     public bool TaskbarVisible { get; set; } = true;
+    /// <summary>The display takes no change, as a driver does that refuses a mode.</summary>
+    public bool DisplayRefuses { get; set; }
     /// <summary>While true, window changes happen without any event, as if the guard had missed them.</summary>
     public bool MuteEvents { get; set; }
     public event Action<WindowEvent>? WindowChanged;

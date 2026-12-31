@@ -674,6 +674,54 @@ public class CollectionTests
         Assert.Equal(["c:Favorites", "new"], GameOptions.For(Game("b", "Favorites", installed: false), ["Favorites"]).Select(r => r.Id));
     }
 
+    private static readonly DisplayFacts Screen = new(
+        [(1280, 720, 60), (1920, 1080, 60), (1920, 1080, 120), (2560, 1440, 60), (2560, 1440, 144), (3840, 2160, 60), (1920, 1200, 60)], 1920, 1080, 60, false);
+
+    [Fact]
+    public void A_games_display_rows_show_what_it_asks_for_and_are_there_only_for_an_installed_game_on_a_host_that_sets_it()
+    {
+        Assert.DoesNotContain(GameOptions.For(Game("a", ""), []), r => r.Id is GameOptions.Resolution or GameOptions.Refresh or GameOptions.Hdr);
+        Assert.DoesNotContain(GameOptions.For(Game("a", "", installed: false), [], display: Screen), r => r.Id == GameOptions.Resolution);
+        var plain = GameOptions.For(Game("a", ""), [], display: Screen);
+        Assert.Equal(["c:Favorites", "new", "keepShell", "resolution", "refresh", "hdr"], plain.Select(r => r.Id));
+        Assert.All(plain.Where(r => r.Id is GameOptions.Resolution or GameOptions.Refresh or GameOptions.Hdr), r => Assert.Equal("As it is", r.Value));
+        var asked = GameOptions.For(Game("a", "") with { Display = new(2560, 1440, 144, false) }, [], display: Screen);
+        Assert.Equal(["2560 × 1440", "144 Hz", "Off"], asked.Where(r => r.Id is GameOptions.Resolution or GameOptions.Refresh or GameOptions.Hdr).Select(r => r.Value));
+        // A display without HDR has no row for it.
+        Assert.DoesNotContain(GameOptions.For(Game("a", ""), [], display: Screen with { Hdr = null }), r => r.Id == GameOptions.Hdr);
+    }
+
+    [Fact]
+    public void Sizes_come_largest_first_and_rates_are_those_of_the_size_the_game_will_run_at()
+    {
+        Assert.Equal([null, (3840, 2160), (2560, 1440), (1920, 1200), (1920, 1080), (1280, 720)], GameOptions.Sizes(Screen));
+        // No size asked for: the rates of the size that is set now.
+        Assert.Equal([null, 120, 60], GameOptions.Rates(Screen, null));
+        Assert.Equal([null, 144, 60], GameOptions.Rates(Screen, new(2560, 1440)));
+        Assert.Equal([null], GameOptions.Rates(Screen, new(800, 600)));
+    }
+
+    [Fact]
+    public void Another_size_keeps_the_rate_only_where_the_display_lists_it_there()
+    {
+        var wish = new GameWish(2560, 1440, 144, true);
+        Assert.Equal(new GameWish(3840, 2160, null, true), GameOptions.WithSize(wish, (3840, 2160), Screen));
+        Assert.Equal(new GameWish(2560, 1440, 60), GameOptions.WithSize(new(1920, 1080, 60), (2560, 1440), Screen));
+        // Back to the size as it is: 144 is not listed at 1920 x 1080.
+        Assert.Equal(new GameWish(Hdr: true), GameOptions.WithSize(wish, null, Screen));
+        Assert.Equal(new GameWish(1280, 720), GameOptions.WithSize(null, (1280, 720), Screen));
+    }
+
+    [Fact]
+    public void Hdr_goes_round_as_it_is_on_off()
+    {
+        var wish = GameOptions.WithNextHdr(null);
+        Assert.True(wish.Hdr);
+        Assert.False((wish = GameOptions.WithNextHdr(wish)).Hdr);
+        Assert.True((wish = GameOptions.WithNextHdr(wish)).Empty);
+        Assert.Equal(new GameWish(1920, 1080, 60, true), GameOptions.WithNextHdr(new(1920, 1080, 60)));
+    }
+
     [Fact]
     public void The_game_page_offers_collections_only_where_the_host_keeps_them()
     {

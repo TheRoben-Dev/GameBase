@@ -8,7 +8,10 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard, ISystemInfo, IAudioControl
 {
     private readonly Dictionary<string, string> _secrets = [];
-    private DisplayState _display = new("SIM-1", 1920, 1080, 60, false);
+    private DisplayState _display = new("SIM-1", 1920, 1080, 60, false, Primary: true);
+    /// <summary>How the simulated display is set right now, and every change that was made to it, in order.</summary>
+    public DisplayState DisplayNow => _display;
+    public List<DisplayState> DisplayChanges { get; } = [];
     private int _jobs;
 
     public static PlatformServices Create(SimWorld world)
@@ -99,7 +102,17 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public void SetTaskbarVisible(bool visible) => world.TaskbarVisible = visible;
 
     public IReadOnlyList<DisplayState> Capture() => [_display];
-    public bool Apply(DisplayState state) { _display = state; return true; }
+    public bool Apply(DisplayState state)
+    {
+        if (world.DisplayRefuses) return false;
+        DisplayChanges.Add(_display = state);
+        return true;
+    }
+    public IReadOnlyList<DisplayMode> Modes(string device) => device != _display.Device ? [] :
+    [
+        new(1280, 720, 60), new(1280, 720, 120), new(1920, 1080, 60), new(1920, 1080, 120), new(1920, 1080, 144),
+        new(2560, 1440, 60), new(2560, 1440, 120), new(2560, 1440, 144), new(3840, 2160, 60),
+    ];
 
     // Not the ID of any real Windows power plan.
     public Guid? ActivePlan { get; private set; } = new Guid("51000000-0000-4000-8000-000000000001");

@@ -182,6 +182,7 @@ public partial class Main : Control
         _context.HostSettings = welcome.Features.Contains("settings");
         _context.Choices = welcome.Features.Contains("choices");
         _context.Matching = welcome.Features.Contains("copies");
+        _context.GameDisplay = welcome.Features.Contains("gameDisplay");
         _context.Programs = welcome.Features.Contains("programs");
         _strict = welcome.Features.Contains("strict");
         if (_context.HostSettings) _link.Send(new GetSettings(), reply => { if (reply is SettingsData data) _hostSettings = data; _factsAsked = true; }, _ => _factsAsked = true);
@@ -239,7 +240,8 @@ public partial class Main : Control
         {
             _library[g.Id] = new(g.Id, g.Title, g.Installed, g.PlaytimeMinutes, g.LastPlayed, g.State, g.Progress, g.Store, g.Owned, g.SizeBytes,
                 g.Collections is { Count: > 0 } collections ? string.Join('\n', collections) : "", g.KeepShell,
-                g.Copies is { Count: > 1 } copies ? HomeGame.CopiesText(copies.Select(c => new GameCopy(c.Id, c.Store, c.Installed, c.State))) : "");
+                g.Copies is { Count: > 1 } copies ? HomeGame.CopiesText(copies.Select(c => new GameCopy(c.Id, c.Store, c.Installed, c.State))) : "",
+                g.Display is { } d ? new GameWish(d.Width, d.Height, d.RefreshHz, d.Hdr) : null);
             _art.SetFile(Artwork.CoverKey(g.Id), g.Cover);
             _art.SetFile(Artwork.HeroKey(g.Id), g.Hero);
         }
@@ -318,6 +320,8 @@ public partial class Main : Control
                 break;
         }
         if (before?.Notices.Contains("launcher-window") != true && session.Notices.Contains("launcher-window")) Play(UiSound.MenuOpen);
+        if (before?.Notices.Contains("display-not-set") != true && session.Notices.Contains("display-not-set"))
+            _context.Toast("The display could not be set the way this game asks. It stays as it is.");
     }
 
     private string TitleOf(string gameId) => _library.TryGetValue(gameId, out var game) ? game.Title : _context.Game(gameId)?.Title ?? "";

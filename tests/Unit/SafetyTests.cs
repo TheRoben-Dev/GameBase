@@ -32,6 +32,7 @@ public sealed class FakeSystem : IShellController, IDisplayController, IPowerCon
     }
     public void SetTaskbarVisible(bool visible) => TaskbarVisible = visible;
     public IReadOnlyList<DisplayState> Capture() => ThrowOnDisplay ? throw new InvalidOperationException("driver") : [.. Displays];
+    public IReadOnlyList<DisplayMode> Modes(string device) => [];
     public bool Apply(DisplayState state)
     {
         Calls.Add("display " + state.Device);

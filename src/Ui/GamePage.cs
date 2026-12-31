@@ -10,7 +10,7 @@ namespace App.Ui;
 /// </summary>
 public partial class GamePage : Screen
 {
-    private enum Mode { Actions, Achievements, Removing, Options, Copies, Matching, Forgetting }
+    private enum Mode { Actions, Achievements, Removing, Options, Copies, Matching, Forgetting, Picking }
 
     private readonly Card _cover = new();
     private readonly Label _title = Text(Styles.Title), _status = Text(Styles.Meta), _facts = Text(Styles.Small), _note = Text(Styles.Meta, wrap: true);
@@ -20,6 +20,11 @@ public partial class GamePage : Screen
     private IReadOnlyList<GameOption> _options = [];
     private IReadOnlyList<(GameCopy Copy, string Label, string Value)> _copies = [];
     private IReadOnlyList<HomeGame> _candidates = [];
+    // What the main display can do, asked once per visit of the settings. The picks are the rows of the list that chooses a size or a rate.
+    private DisplayFacts? _display;
+    private IReadOnlyList<(string Label, GameWish Wish)> _picks = [];
+    private string _picking = "";
+    private int _backTo;
     private readonly Action _close;
     private readonly Func<string, string, Action<string?>, bool> _write;
     private Func<(Vector2 Center, Vector2 Size)?> _from = () => null;
@@ -56,6 +61,8 @@ public partial class GamePage : Screen
     public bool InOptions => _mode == Mode.Options;
     public bool InCopies => _mode == Mode.Copies;
     public bool InMatching => _mode == Mode.Matching;
+    public bool InPicking => _mode == Mode.Picking;
+    public IReadOnlyList<string> Picks => [.. _picks.Select(p => p.Label)];
     public bool Forgetting => _mode == Mode.Forgetting;
     public IReadOnlyList<HomeGame> Candidates => _candidates;
     public int Focus => _actions.Focus;
@@ -109,11 +116,14 @@ public partial class GamePage : Screen
         var offered = GameActions.For(_game, Context.FeaturesOf(_game.Store), Context.Choices);
         if (_mode == Mode.Options)
         {
-            var options = GameOptions.For(_game, Context.Collections, Context.Matching);
+            var options = GameOptions.For(_game, Context.Collections, Context.Matching, _display);
             if (!options.SequenceEqual(_options) || _shownMode != _mode)
             {
                 _options = options;
                 _actions.SetRows([.. options.Select(o => new ListRow(o.Label, null, o.Value))]);
+                // Back from choosing a size or a rate, on the row that was left.
+                for (; _backTo > 0 && _actions.Focus < _backTo && _actions.Move(1);) { }
+                _backTo = 0;
             }
             _offered = offered;
         }
@@ -128,6 +138,19 @@ public partial class GamePage : Screen
             _offered = offered;
             // Taken apart from somewhere else, or the other store's copy is gone: nothing is left to pick from.
             if (copies.Count == 0) _mode = Mode.Actions;
+        }
+        else if (_mode == Mode.Picking)
+        {
+            if (_shownMode != _mode)
+            {
+                _actions.SetRows([.. _picks.Select(p => new ListRow(p.Label))]);
+                // The list opens on what is chosen now.
+                var chosen = _picking == GameOptions.Resolution
+                    ? _picks.ToList().FindIndex(p => (p.Wish.Width, p.Wish.Height) == (_game.Display?.Width, _game.Display?.Height))
+                    : _picks.ToList().FindIndex(p => p.Wish.RefreshHz == _game.Display?.RefreshHz);
+                for (var i = 0; i < chosen; i++) _actions.Move(1);
+            }
+            _offered = offered;
         }
         else if (_mode == Mode.Matching)
         {
@@ -193,7 +216,7 @@ public partial class GamePage : Screen
         {
             if (_mode != Mode.Achievements) _actions.Reset();
             // Looking for the same game was opened from the settings, and goes back there.
-            _mode = _mode == Mode.Matching ? Mode.Options : Mode.Actions;
+            _mode = _mode is Mode.Matching or Mode.Picking ? Mode.Options : Mode.Actions;
             _asked++;
             Context.Play(UiSound.Back);
             Fill();
@@ -213,6 +236,17 @@ public partial class GamePage : Screen
             _actions.Reset();
             Context.Play(UiSound.Move);
             if (copy.Id != game.Id) Context.Link.Send(new ChooseCopy(copy.Id), failed: _ => Context.Toast("That could not be saved."));
+            Fill();
+            return false;
+        }
+        if (_mode == Mode.Picking)
+        {
+            if (_actions.Focus >= _picks.Count) return false;
+            var wish = _picks[_actions.Focus].Wish;
+            _mode = Mode.Options;
+            _actions.Reset();
+            Context.Play(UiSound.Move);
+            SendDisplay(game, wish);
             Fill();
             return false;
         }
@@ -281,6 +315,7 @@ public partial class GamePage : Screen
                 break;
             case GameActions.Options:
                 _mode = Mode.Options;
+                AskDisplay();
                 Context.Play(UiSound.MenuOpen);
                 _actions.Reset();
                 Fill();
@@ -312,6 +347,17 @@ public partial class GamePage : Screen
         Context.Play(UiSound.Move);
         void Failed(string _) => Context.Toast("That could not be saved.");
         if (option.Id == GameOptions.KeepShell) Context.Link.Send(new SetGameOption(game.Id, "keepShell", !game.KeepShell), failed: Failed);
+        else if (option.Id == GameOptions.Hdr) SendDisplay(game, GameOptions.WithNextHdr(game.Display));
+        else if (option.Id is GameOptions.Resolution or GameOptions.Refresh && _display is { } display)
+        {
+            (_picking, _backTo) = (option.Id, _actions.Focus);
+            _picks = option.Id == GameOptions.Resolution
+                ? [.. GameOptions.Sizes(display).Select(size => (size is { } s ? GameOptions.Size(s.Width, s.Height) : GameOptions.AsItIs, GameOptions.WithSize(game.Display, size, display)))]
+                : [.. GameOptions.Rates(display, game.Display).Select(hz => (hz is { } rate ? GameOptions.Rate(rate) : GameOptions.AsItIs, (game.Display ?? new()) with { RefreshHz = hz }))];
+            _mode = Mode.Picking;
+            _actions.Reset();
+            Fill();
+        }
         else if (option.Id == GameOptions.Separate)
         {
             _mode = Mode.Actions;
@@ -340,8 +386,23 @@ public partial class GamePage : Screen
         }
     }
 
+    private void SendDisplay(HomeGame game, GameWish wish) =>
+        Context.Link.Send(new SetGameDisplay(game.Id, wish.Width, wish.Height, wish.RefreshHz, wish.Hdr), failed: _ => Context.Toast("The display does not offer that."));
+
+    /// <summary>Asks the Host what the main display can do. The rows for it appear when the answer is here.</summary>
+    private void AskDisplay()
+    {
+        if (!Context.GameDisplay) return;
+        Context.Link.Send(new GetDisplayModes(), reply =>
+        {
+            if (reply is DisplayModes modes)
+                _display = new([.. modes.Modes.Select(m => (m.Width, m.Height, m.RefreshHz))], modes.Width, modes.Height, modes.RefreshHz, modes.Hdr);
+        });
+    }
+
     public override (string Button, string Does)[] Hints(Controls.Names names) => _mode switch
     {
+        Mode.Picking => [(names.A, "Choose"), (names.B, "Back")],
         Mode.Achievements => [(names.B, "Back")],
         Mode.Removing or Mode.Forgetting => [(names.A, "Choose"), (names.B, "Keep it")],
         Mode.Copies => [(names.A, "Show this one"), (names.B, "Back")],
@@ -399,7 +460,7 @@ public partial class GamePage : Screen
         if (_actions.Visible) _actions.Step(dt, room, reducedMotion);
         _achievements.Visible = mix > 0.01f;
         _achievements.Modulate = new(1, 1, 1, mix);
-        var explaining = _mode is Mode.Options or Mode.Copies or Mode.Matching or Mode.Forgetting && !showAchievements;
+        var explaining = _mode is Mode.Options or Mode.Copies or Mode.Matching or Mode.Forgetting or Mode.Picking && !showAchievements;
         _note.Visible = _achievements.Visible || explaining;
         _note.Modulate = new(1, 1, 1, explaining ? 1 - mix : mix);
         if (explaining)
@@ -411,6 +472,8 @@ public partial class GamePage : Screen
                 Mode.Matching => _candidates.Count > 0 ? "Choose the entry that is the same game in another store. Both become one entry, and the store can be chosen on its page."
                     : "No entry of another store has a name like this one.",
                 Mode.Forgetting => "Takes the game out of the library. The program itself stays on the PC and can be added again.",
+                Mode.Picking => _picking == GameOptions.Resolution ? "The sizes this display lists. \"As it is\" leaves the size alone for this game."
+                    : "The rates this display lists at the size the game will run at. \"As it is\" leaves the rate alone for this game.",
                 _ => FocusedOption?.About ?? "",
             };
             if (_note.Text != about) _note.Text = about;

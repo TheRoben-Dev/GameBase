@@ -57,10 +57,13 @@ public sealed class SimRig : IDisposable
     public SessionView View => Engine.View;
     public string FrontProcess => World.Processes.FirstOrDefault(p => World.Windows.Any(w => w.Handle == World.Foreground && w.Pid == p.Pid))?.Name ?? "none";
 
-    public void Launch(string scenario, bool keepExplorer = false)
+    /// <summary>The simulated display, to see how it is set and what was changed about it.</summary>
+    public SimPlatform Screen => (SimPlatform)Os.Display;
+
+    public void Launch(string scenario, bool keepExplorer = false, GameDisplay? display = null)
     {
         Store.ForcedScenario = scenario;
-        var game = SimStore.Library[0] with { KeepExplorer = keepExplorer };
+        var game = SimStore.Library[0] with { KeepExplorer = keepExplorer, Display = display };
         // Completed synchronously on manual time, so that the test does not depend on the thread pool.
         Start(game, Store.LaunchAsync(game, default).Result);
     }

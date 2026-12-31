@@ -39,6 +39,8 @@ public sealed record Game
     public DateTimeOffset? LastPlayed { get; init; }
     /// <summary>Packaged apps need Explorer, so they default to keeping it.</summary>
     public bool KeepExplorer { get; init; }
+    /// <summary>What the user wants of the display while this game runs. Null leaves the display alone.</summary>
+    public App.Core.Platform.GameDisplay? Display { get; init; }
     public string Id => $"{Store}:{StoreGameId}";
 }
 

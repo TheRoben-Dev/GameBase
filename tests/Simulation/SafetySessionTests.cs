@@ -121,6 +121,113 @@ public class SafetySessionTests
         Assert.Equal((true, true), (rig.World.ShellRunning, rig.World.TaskbarVisible));
     }
 
+    // A game's own display settings.
+    private static readonly DisplayState Usual = new("SIM-1", 1920, 1080, 60, false, Primary: true);
+
+    [Fact]
+    public void A_game_that_asks_for_a_display_mode_gets_it_and_the_display_is_put_back_when_it_ends()
+    {
+        using var rig = new SimRig();
+        rig.Launch(SimScenarios.Crash, display: new(2560, 1440, 120, Hdr: true));
+        rig.Run(5000);
+        Assert.Equal((SessionState.InGame, Usual with { Width = 2560, Height = 1440, RefreshHz = 120, Hdr = true }), (rig.View.State, rig.Screen.DisplayNow));
+        rig.Run(6000);
+        // The game crashed. Home again, on the display as it was.
+        Assert.Equal((SessionState.Home, Usual), (rig.View.State, rig.Screen.DisplayNow));
+        Assert.Equal(2, rig.Screen.DisplayChanges.Count);
+        Assert.DoesNotContain("display-not-set", rig.History.SelectMany(v => v.Notices));
+    }
+
+    [Fact]
+    public void Only_the_part_a_game_asks_for_changes()
+    {
+        using var rig = new SimRig();
+        rig.Launch(SimScenarios.Normal, display: new(RefreshHz: 144));
+        rig.Run(5000);
+        Assert.Equal(Usual with { RefreshHz = 144 }, rig.Screen.DisplayNow);
+    }
+
+    [Fact]
+    public void A_game_without_a_wish_and_a_wish_for_what_is_set_already_leave_the_display_alone()
+    {
+        using var rig = new SimRig();
+        rig.Launch(SimScenarios.Crash);
+        rig.Run(12_000);
+        rig.Launch(SimScenarios.Crash, display: new(1920, 1080, 60, Hdr: false));
+        rig.Run(12_000);
+        Assert.Equal(SessionState.Home, rig.View.State);
+        Assert.Empty(rig.Screen.DisplayChanges);
+    }
+
+    [Fact]
+    public void Leaving_the_session_while_the_game_runs_puts_the_display_back_too()
+    {
+        using var rig = new SimRig();
+        rig.Launch(SimScenarios.Normal, display: new(1280, 720, 120));
+        rig.Run(5000);
+        Assert.Equal((1280, 720, 120), (rig.Screen.DisplayNow.Width, rig.Screen.DisplayNow.Height, rig.Screen.DisplayNow.RefreshHz));
+        rig.Engine.Exit("test");
+        rig.Run(100);
+        Assert.Equal((SessionState.Desktop, Usual, false), (rig.View.State, rig.Screen.DisplayNow, rig.Snapshot.Exists));
+    }
+
+    [Fact]
+    public void After_a_host_that_died_mid_game_the_snapshot_puts_the_display_back()
+    {
+        using var rig = new SimRig();
+        rig.Launch(SimScenarios.Normal, display: new(1280, 720, 120));
+        rig.Run(5000);
+        Assert.NotEqual(Usual, rig.Screen.DisplayNow);
+        // Nothing of the engine runs any more. This is what the Watchdog, or the next start, does.
+        Assert.True(SystemRestorer.RestoreAndClear(rig.Snapshot, rig.Os.Shell, rig.Os.Display, rig.Os.Power, NullLog.Instance).Complete);
+        Assert.Equal(Usual, rig.Screen.DisplayNow);
+    }
+
+    [Fact]
+    public void Safe_mode_never_touches_the_display()
+    {
+        using var rig = new SimRig(safeMode: true);
+        rig.Launch(SimScenarios.Normal, display: new(1280, 720, 120, Hdr: true));
+        rig.Run(5000);
+        Assert.Equal((SessionState.InGame, Usual), (rig.View.State, rig.Screen.DisplayNow));
+        Assert.Empty(rig.Screen.DisplayChanges);
+    }
+
+    [Fact]
+    public void A_mode_the_display_does_not_list_is_never_asked_for_and_the_game_starts_anyway()
+    {
+        using var rig = new SimRig();
+        // 3840 x 2160 is listed at 60 only.
+        rig.Launch(SimScenarios.Normal, display: new(3840, 2160, 144));
+        rig.Run(5000);
+        Assert.Equal((SessionState.InGame, Usual), (rig.View.State, rig.Screen.DisplayNow));
+        Assert.Empty(rig.Screen.DisplayChanges);
+        Assert.Contains("display-not-set", rig.View.Notices);
+    }
+
+    [Fact]
+    public void A_display_that_refuses_the_change_is_said_and_the_game_starts_anyway()
+    {
+        using var rig = new SimRig();
+        rig.World.DisplayRefuses = true;
+        rig.Launch(SimScenarios.Normal, display: new(1280, 720, 120));
+        rig.Run(5000);
+        Assert.Equal((SessionState.InGame, Usual), (rig.View.State, rig.Screen.DisplayNow));
+        Assert.Contains("display-not-set", rig.View.Notices);
+    }
+
+    [Fact]
+    public void A_display_without_hdr_is_not_asked_for_it()
+    {
+        using var rig = new SimRig();
+        rig.Screen.Apply(Usual with { Hdr = null });
+        rig.Screen.DisplayChanges.Clear();
+        rig.Launch(SimScenarios.Normal, display: new(Hdr: true));
+        rig.Run(5000);
+        Assert.Equal(SessionState.InGame, rig.View.State);
+        Assert.Empty(rig.Screen.DisplayChanges);
+    }
+
     // Strict mode: the Host lives on a desktop of its own. "The shell runs" then means that the user's own desktop
     // is the one on screen.
     [Fact]

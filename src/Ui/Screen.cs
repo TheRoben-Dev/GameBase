@@ -42,6 +42,8 @@ public sealed class Context
 
     /// <summary>The Host puts the same game from several stores together and takes corrections.</summary>
     public bool Matching { get; set; }
+    /// <summary>The Host sets the display per game, where the user asks for it.</summary>
+    public bool GameDisplay { get; set; }
     /// <summary>The Host can list the Start menu's programs, to add one as a game.</summary>
     public bool Programs { get; set; }
 

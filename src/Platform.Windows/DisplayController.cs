@@ -22,9 +22,27 @@ public sealed class DisplayController : IDisplayController
             var mode = new DEVMODEW { dmSize = (ushort)sizeof(DEVMODEW) };
             if (!PInvoke.EnumDisplaySettings(name, ENUM_DISPLAY_SETTINGS_MODE.ENUM_CURRENT_SETTINGS, ref mode)) continue;
             result.Add(new(name, (int)mode.dmPelsWidth, (int)mode.dmPelsHeight, (int)mode.dmDisplayFrequency,
-                hdr.TryGetValue(name, out var target) ? target.Enabled : null));
+                hdr.TryGetValue(name, out var target) ? target.Enabled : null,
+                device.StateFlags.HasFlag(DISPLAY_DEVICE_STATE_FLAGS.DISPLAY_DEVICE_PRIMARY_DEVICE)));
         }
         return result;
+    }
+
+    /// <summary>
+    /// EnumDisplaySettings with a rising mode number lists what the adapter and the monitor both support. The same
+    /// size and rate come several times (colour depth, scaling), so they are folded together; interlaced modes are left out.
+    /// </summary>
+    public unsafe IReadOnlyList<DisplayMode> Modes(string device)
+    {
+        const uint Interlaced = 0x2; // DM_INTERLACED in dmDisplayFlags
+        var result = new HashSet<DisplayMode>();
+        var mode = new DEVMODEW { dmSize = (ushort)sizeof(DEVMODEW) };
+        for (uint i = 0; i < 4096 && PInvoke.EnumDisplaySettings(device, (ENUM_DISPLAY_SETTINGS_MODE)i, ref mode); i++)
+        {
+            if (mode.dmBitsPerPel < 32 || ((uint)mode.Anonymous2.dmDisplayFlags & Interlaced) != 0) continue;
+            result.Add(new((int)mode.dmPelsWidth, (int)mode.dmPelsHeight, (int)mode.dmDisplayFrequency));
+        }
+        return [.. result.OrderBy(m => m.Width).ThenBy(m => m.Height).ThenBy(m => m.RefreshHz)];
     }
 
     /// <summary>Changes only what differs, because every mode change blanks the screen for a moment.</summary>

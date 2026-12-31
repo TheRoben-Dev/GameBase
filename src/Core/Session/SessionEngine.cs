@@ -47,6 +47,7 @@ public sealed class SessionEngine : IDisposable
     private readonly ISafetyNet _safety;
     private readonly SessionOptions _options;
     private readonly string _closeMethod;
+    private DisplayState? _displayBeforeGame;
     private readonly int _recloseLimit;
     private readonly FocusPolicy _policy;
     private readonly string[] _takeMethods;
@@ -232,6 +233,7 @@ public sealed class SessionEngine : IDisposable
         catch (Exception e) { _log.Error("guard.stop-failed", ("error", e)); }
         try { _os.Input.Stop(); }
         catch (Exception e) { _log.Error("input.stop-failed", ("error", e)); }
+        _displayBeforeGame = null; // The snapshot puts the display back, together with everything else.
         if (_guarded)
         {
             RestoreReport report;
@@ -314,6 +316,8 @@ public sealed class SessionEngine : IDisposable
             if (_os.Shell.State != ShellState.Running && !_safety.RestoreShell()) _log.Warn("shell.restore-for-game-failed");
             _os.Shell.SetTaskbarVisible(false);
         }
+        // Before the game starts, so that it opens on the display it is meant for. Never in safe mode, which changes nothing.
+        if (_guarded && game.Display is { Empty: false } wish) ApplyGameDisplay(wish);
         var cancel = new CancellationTokenSource();
         // Task.Run keeps a slow or throwing store away from the session thread.
         var task = Task.Run(() => launch(cancel.Token), cancel.Token);
@@ -479,9 +483,53 @@ public sealed class SessionEngine : IDisposable
         if (launch.Processes.Any(p => p.Key.StartedTicks == 0 && p.Path is null)) _notices.Add("game-elevated");
     }
 
+    /// <summary>
+    /// Sets the main display the way one game wants it. The state from before is kept and put back when the game
+    /// ends; the session's snapshot holds it too, for every way a session can end.
+    /// </summary>
+    private void ApplyGameDisplay(GameDisplay wish)
+    {
+        try
+        {
+            var displays = _os.Display.Capture();
+            if ((displays.FirstOrDefault(d => d.Primary) ?? displays.FirstOrDefault()) is not { } now) return;
+            var wanted = wish.On(now);
+            if (wanted == now) return;
+            // Only what Windows itself lists for this display is ever asked for.
+            if ((wanted.Width, wanted.Height, wanted.RefreshHz) != (now.Width, now.Height, now.RefreshHz)
+                && !_os.Display.Modes(now.Device).Contains(new(wanted.Width, wanted.Height, wanted.RefreshHz)))
+            {
+                _log.Warn("display.for-game", ("applied", false), ("reason", "not-listed"), ("width", wanted.Width), ("height", wanted.Height), ("hz", wanted.RefreshHz));
+                _notices.Add("display-not-set");
+                return;
+            }
+            _displayBeforeGame = now;
+            var ok = _os.Display.Apply(wanted);
+            _log.Write(ok ? LogLevel.Info : LogLevel.Warn, "display.for-game", ("applied", ok), ("width", wanted.Width), ("height", wanted.Height), ("hz", wanted.RefreshHz), ("hdr", wanted.Hdr));
+            if (ok) return;
+            // Whatever part of it Windows took is taken back, so that a half-set display does not stay.
+            _notices.Add("display-not-set");
+            RestoreGameDisplay();
+        }
+        catch (Exception e) { _log.Error("display.for-game-failed", ("error", e)); }
+    }
+
+    private void RestoreGameDisplay()
+    {
+        if (_displayBeforeGame is not { } before) return;
+        _displayBeforeGame = null;
+        try
+        {
+            var ok = _os.Display.Capture().FirstOrDefault(d => d.Device == before.Device) is not { } now || now == before || _os.Display.Apply(before);
+            _log.Write(ok ? LogLevel.Info : LogLevel.Warn, "display.after-game", ("restored", ok));
+        }
+        catch (Exception e) { _log.Error("display.after-game-failed", ("error", e)); }
+    }
+
     private void EndGame(string reason)
     {
         _log.Info("game.ended", ("game", _launch?.Game.Id), ("reason", reason));
+        RestoreGameDisplay();
         _launch = null;
         _notices.Clear();
         (_pointerManual, _pointerDeclinedFor) = (false, default);

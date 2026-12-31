@@ -162,10 +162,12 @@ public sealed record GameOption(string Id, string Label, string Value, string Ab
 /// <summary>The rows of a game's "collections and settings".</summary>
 public static class GameOptions
 {
-    public const string New = "new", KeepShell = "keepShell", Separate = "separate", SameAs = "sameAs";
+    public const string New = "new", KeepShell = "keepShell", Separate = "separate", SameAs = "sameAs", Resolution = "resolution", Refresh = "refresh", Hdr = "hdr";
+    public const string AsItIs = "As it is";
 
     /// <param name="matching">The Host puts the same game from several stores together and takes corrections.</param>
-    public static IReadOnlyList<GameOption> For(HomeGame game, IReadOnlyList<string> collections, bool matching = false)
+    /// <param name="display">What the main display can do, where the Host sets it per game; null leaves those rows out.</param>
+    public static IReadOnlyList<GameOption> For(HomeGame game, IReadOnlyList<string> collections, bool matching = false, DisplayFacts? display = null)
     {
         var rows = new List<GameOption>();
         // Favorites is always offered, also before any game is in it.
@@ -175,6 +177,18 @@ public static class GameOptions
         if (game.Installed)
             rows.Add(new(KeepShell, "Keep the Windows shell running", game.KeepShell ? "On" : "Off",
                 "For a game or launcher that does not start, or shows no window, while Explorer is closed. The taskbar stays hidden. It is on from the start for games of the Xbox app, which need the shell. It has no effect in safe mode, where Explorer runs anyway."));
+        if (game.Installed && display is not null)
+        {
+            const string restored = " The display is put back when the game ends. It is left alone in safe mode.";
+            var wish = game.Display ?? new();
+            rows.Add(new(Resolution, "Resolution while it runs", wish.Width is { } w && wish.Height is { } h ? Size(w, h) : AsItIs,
+                "Sets the display to this size before the game starts, for a game that runs better or looks right only at one size. The screen goes black for a moment when it changes." + restored));
+            rows.Add(new(Refresh, "Refresh rate while it runs", wish.RefreshHz is { } hz ? Rate(hz) : AsItIs,
+                "Sets how often the display draws while this game runs." + restored));
+            if (display.Hdr is not null)
+                rows.Add(new(Hdr, "HDR while it runs", wish.Hdr switch { true => "On", false => "Off", _ => AsItIs },
+                    "Turns Windows HDR on or off for this game." + restored));
+        }
         if (matching)
         {
             if (game.Copies.Length > 0)
@@ -183,6 +197,27 @@ public static class GameOptions
         }
         return rows;
     }
+
+    public static string Size(int width, int height) => $"{width} × {height}";
+    public static string Rate(int hz) => $"{hz} Hz";
+
+    /// <summary>The sizes to pick from, the largest first. The first choice, null, leaves the size as it is.</summary>
+    public static IReadOnlyList<(int Width, int Height)?> Sizes(DisplayFacts display) =>
+        [null, .. display.Modes.Select(m => (m.Width, m.Height)).Distinct().OrderByDescending(m => (long)m.Width * m.Height).ThenByDescending(m => m.Width).Select(m => ((int, int)?)m)];
+
+    /// <summary>The rates the display lists for the size the game will run at: the one it asks for, or the one that is set now.</summary>
+    public static IReadOnlyList<int?> Rates(DisplayFacts display, GameWish? wish) =>
+        [null, .. display.Modes.Where(m => (m.Width, m.Height) == (wish?.Width ?? display.Width, wish?.Height ?? display.Height)).Select(m => m.RefreshHz).Distinct().OrderByDescending(hz => hz).Select(hz => (int?)hz)];
+
+    /// <summary>The wish with another size. A rate that the display does not list for that size is dropped with it.</summary>
+    public static GameWish WithSize(GameWish? wish, (int Width, int Height)? size, DisplayFacts display)
+    {
+        var next = (wish ?? new()) with { Width = size?.Width, Height = size?.Height };
+        return next.RefreshHz is { } hz && !Rates(display, next).Contains(hz) ? next with { RefreshHz = null } : next;
+    }
+
+    /// <summary>HDR goes round: as it is, on, off.</summary>
+    public static GameWish WithNextHdr(GameWish? wish) => (wish ?? new()) with { Hdr = wish?.Hdr switch { null => true, true => false, false => null } };
 
     /// <summary>
     /// The entries this one could be the same game as: those of other stores whose title shares a word with it,

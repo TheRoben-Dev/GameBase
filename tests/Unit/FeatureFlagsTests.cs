@@ -109,6 +109,61 @@ public class GameChoicesTests : IDisposable
     }
 
     [Fact]
+    public void A_games_display_wish_is_kept_whole_and_only_when_it_could_be_a_display()
+    {
+        var choices = new GameChoices(File1);
+        Assert.True(choices.SetDisplay("steam:620", new(2560, 1440, 120, Hdr: true)));
+        Assert.True(choices.SetDisplay("steam:440", new(RefreshHz: 144)));
+        Assert.True(choices.SetDisplay("steam:10", new(Hdr: false)));
+        // Half a size, sizes and rates no display has: nothing of it is stored.
+        foreach (var wrong in new App.Core.Platform.GameDisplay[] { new(Width: 1920), new(Height: 1080), new(10, 10), new(1920, 1080, 5), new(100_000, 1080), new(RefreshHz: 5000), new(1920, -1080) })
+            Assert.False(choices.SetDisplay("steam:620", wrong));
+
+        var again = new GameChoices(File1);
+        Assert.Equal(new App.Core.Platform.GameDisplay(2560, 1440, 120, true), again.For("steam:620").Display);
+        Assert.Equal(new App.Core.Platform.GameDisplay(RefreshHz: 144), again.For("steam:440").Display);
+        Assert.Equal(new App.Core.Platform.GameDisplay(Hdr: false), again.For("steam:10").Display);
+
+        // Nothing asked for is the same as no wish, and the game leaves the file with it.
+        Assert.True(again.SetDisplay("steam:440", new()));
+        Assert.True(again.SetDisplay("steam:10", null));
+        Assert.Null(new GameChoices(File1).For("steam:440").Display);
+        Assert.DoesNotContain("steam:10", File.ReadAllText(File1));
+    }
+
+    [Fact]
+    public void A_display_wish_written_by_hand_that_makes_no_sense_is_not_read()
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(File1, """
+            {"version":1,"games":{
+              "a":{"display":{"width":1920}},
+              "b":{"display":{"width":"wide","height":1080,"refreshHz":120}},
+              "c":{"display":{"width":1920,"height":1080,"refreshHz":999999}},
+              "d":{"display":"big"},
+              "e":{"display":{"width":1920,"height":1080,"hdr":"yes"}}
+            }}
+            """);
+        var choices = new GameChoices(File1);
+        Assert.Null(choices.For("a").Display);
+        // A word where a number belongs is left out, and what is left is half a size.
+        Assert.Null(choices.For("b").Display);
+        Assert.Null(choices.For("c").Display);
+        Assert.Null(choices.For("d").Display);
+        Assert.Equal(new App.Core.Platform.GameDisplay(1920, 1080), choices.For("e").Display);
+    }
+
+    [Fact]
+    public void A_wish_changes_only_what_it_names_and_never_asks_a_display_for_hdr_it_does_not_have()
+    {
+        var now = new App.Core.Platform.DisplayState("D1", 1920, 1080, 60, false, Primary: true);
+        Assert.Equal(now with { RefreshHz = 144 }, new App.Core.Platform.GameDisplay(RefreshHz: 144).On(now));
+        Assert.Equal(now with { Width = 1280, Height = 720, Hdr = true }, new App.Core.Platform.GameDisplay(1280, 720, Hdr: true).On(now));
+        Assert.Equal(now with { Hdr = null }, new App.Core.Platform.GameDisplay(Hdr: true).On(now with { Hdr = null }));
+        Assert.Equal(now, new App.Core.Platform.GameDisplay().On(now));
+    }
+
+    [Fact]
     public void A_collection_lasts_for_as_long_as_a_game_is_in_it()
     {
         var choices = new GameChoices(File1);

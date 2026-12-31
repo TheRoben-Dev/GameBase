@@ -8,7 +8,9 @@ namespace App.Core.Config;
 /// <param name="SameAs">The user said this entry is the same game as the one with that id in another store.</param>
 /// <param name="Separate">The user said this entry is not the game its title put it together with.</param>
 /// <param name="Preferred">Of the copies of one game in several stores, this is the one the user wants to see and start.</param>
-public sealed record GameChoice(IReadOnlyList<string> Collections, bool? KeepShell, string? SameAs = null, bool Separate = false, bool Preferred = false)
+/// <param name="Display">Resolution, refresh rate and HDR for this game. Null leaves the display alone.</param>
+public sealed record GameChoice(IReadOnlyList<string> Collections, bool? KeepShell, string? SameAs = null, bool Separate = false, bool Preferred = false,
+    Platform.GameDisplay? Display = null)
 {
     public static GameChoice None { get; } = new([], null);
 }
@@ -32,7 +34,8 @@ public sealed class GameChoices
         public bool Separate, Preferred;
         public bool? KeepShell;
         public string? SameAs;
-        public bool Empty => Collections.Count == 0 && KeepShell is null && !Separate && !Preferred && SameAs is null;
+        public Platform.GameDisplay? Display;
+        public bool Empty => Collections.Count == 0 && KeepShell is null && !Separate && !Preferred && SameAs is null && Display is null;
     }
 
     public GameChoices(string path)
@@ -54,6 +57,13 @@ public sealed class GameChoices
                 entry.Separate = Flag(game, "separate");
                 entry.Preferred = Flag(game, "preferred");
                 if (game["sameAs"] is JsonValue same && same.TryGetValue<string>(out var other) && other.Length is > 0 and <= MaxGameIdLength && other != id) entry.SameAs = other;
+                if (game["display"] is JsonObject display)
+                {
+                    int? Number(string name) => display[name] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null;
+                    var wish = new Platform.GameDisplay(Number("width"), Number("height"), Number("refreshHz"),
+                        display["hdr"] is JsonValue h && h.TryGetValue<bool>(out var hdr) ? hdr : null);
+                    if (wish is { Empty: false, Valid: true }) entry.Display = wish;
+                }
                 if (!entry.Empty) _games[id] = entry;
             }
         }
@@ -65,7 +75,7 @@ public sealed class GameChoices
 
     public GameChoice For(string gameId)
     {
-        lock (_gate) return _games.TryGetValue(gameId, out var game) ? new([.. game.Collections], game.KeepShell, game.SameAs, game.Separate, game.Preferred) : GameChoice.None;
+        lock (_gate) return _games.TryGetValue(gameId, out var game) ? new([.. game.Collections], game.KeepShell, game.SameAs, game.Separate, game.Preferred, game.Display) : GameChoice.None;
     }
 
     /// <summary>Every collection that has a game in it. Favorites comes first, the others by name.</summary>
@@ -103,6 +113,13 @@ public sealed class GameChoices
 
     /// <param name="on">Null leaves it to the game's store again.</param>
     public bool SetKeepShell(string gameId, bool? on) => Change(gameId, game => game.KeepShell = on);
+
+    /// <param name="display">Null, or a wish with nothing in it, leaves the display alone for this game again.</param>
+    public bool SetDisplay(string gameId, Platform.GameDisplay? display)
+    {
+        if (display is { Valid: false }) return false;
+        return Change(gameId, game => game.Display = display is { Empty: false } ? display : null);
+    }
 
     /// <summary>Says which other entry this one is the same game as, or (with null) takes that back.</summary>
     public bool SetSameAs(string gameId, string? other)
@@ -199,6 +216,15 @@ public sealed class GameChoices
             if (game.SameAs is not null) o["sameAs"] = game.SameAs;
             if (game.Separate) o["separate"] = true;
             if (game.Preferred) o["preferred"] = true;
+            if (game.Display is { } display)
+            {
+                var d = new JsonObject();
+                if (display.Width is { } width) d["width"] = width;
+                if (display.Height is { } height) d["height"] = height;
+                if (display.RefreshHz is { } hz) d["refreshHz"] = hz;
+                if (display.Hdr is { } hdr) d["hdr"] = hdr;
+                o["display"] = d;
+            }
             games[id] = o;
         }
         try

@@ -37,6 +37,8 @@
 | `setSetting` (feature `settings`) | `name`, `value` | `settings`, or `failure` `invalid` for a name or value that is not offered |
 | `setGameCollection` (feature `choices`) | `gameId`, `collection`, `member` | `ack`, then `library` |
 | `setGameOption` (feature `choices`) | `gameId`, `option`: `keepShell`, `on` | `ack`, then `library` |
+| `getDisplayModes` (feature `gameDisplay`) | none | `displayModes` |
+| `setGameDisplay` (feature `gameDisplay`) | `gameId`, and any of `width` with `height`, `refreshHz`, `hdr`; none of them leaves the display alone | `ack`, then `library` |
 | `chooseCopy` (feature `copies`) | `gameId`: the copy to show and start | `ack`, then `library` |
 | `setGameMatch` (feature `copies`) | `gameId`, `sameAs`: another entry's id or null, `separate` | `ack`, then `library` |
 | `getPrograms` (feature `programs`) | | `programs` |
@@ -66,6 +68,8 @@
 **The user's own games:** `getPrograms` lists the programs in the Start menu as `id`, `name`, `gameId` and `added`. `addProgram` takes only an id from that list as it is now; a path or command line is never sent, and anything else is answered with `not-found`. `removeGame` takes a game off the user's list and removes nothing from the PC. Stores whose list the user keeps name the feature `userList`.
 
 **Collections and a game's own settings:** each game in `library` carries `collections` (null when it is in none) and `keepShell`. A collection exists for as long as a game is in it. Names are tidied by the Host (trimmed, single spaces, at most 40 characters, no control characters); the same name in other letters is the same collection.
+
+**A game's own display settings:** `displayModes` carries `modes` (each `width`, `height`, `refreshHz`, as the main display lists them) and how that display is set now: `width`, `height`, `refreshHz`, `hdr` (null without HDR). `setGameDisplay` takes only a size and rate from that list, a size only whole, and `hdr` only where the display has it; anything else is `invalid`. Each game in `library` carries `display` (null when it asks for nothing). The Host sets the display when the game starts and puts it back when it ends (D-067); if that fails the session's `notices` name `display-not-set`.
 
 **System:** `system` carries `volume` (0 to 1, or null when there is no device that plays sound), `muted`, and `power`, the power actions this Host can carry out. `setVolume` also takes the mute off when the level is above zero. `powerOff` with `sleep` happens at once. With `restart` or `shutDown` the Host ends the session first; the UI sees the session go to `desktop` and closes, and the PC goes down when the desktop is back.
 
