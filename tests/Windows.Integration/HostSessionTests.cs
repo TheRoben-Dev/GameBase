@@ -47,11 +47,9 @@ public sealed class HostSessionTests : IDisposable
         var pipe = "gm-ci-" + Guid.NewGuid().ToString("N")[..8];
         var host = Start(Support.HostProgram("Host"), "--safe-mode", "--no-ui", "--pipe", pipe);
         var states = new List<string>();
-        string? gameId = null;
         await using var client = await HostClient.ConnectAsync(pipe, "ci", window.Handle.Value, TimeSpan.FromSeconds(30), Ct, message =>
         {
             if (message is SessionChanged changed) lock (states) states.Add(changed.State);
-            if (message is LibraryData library && library.Games.FirstOrDefault(g => g.Store == "manual") is { } found) Volatile.Write(ref gameId, found.Id);
         });
         async Task Reach(string state, int from = 0)
         {
@@ -68,15 +66,20 @@ public sealed class HostSessionTests : IDisposable
 
         await client.SendAsync(new EnterSession(), Ct);
         await Reach("home");
-        for (var i = 0; i < 60 && Volatile.Read(ref gameId) is null; i++)
+        // The Host reads its stores in the background, so the first answers may come before the list was read.
+        string? gameId = null;
+        LibraryData? library = null;
+        for (var i = 0; i < 60 && gameId is null; i++)
         {
-            await client.SendAsync(new GetLibrary(), Ct);
-            await Task.Delay(500, Ct);
+            library = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
+            gameId = library.Games.FirstOrDefault(g => g.Store == "manual")?.Id;
+            if (gameId is null) await Task.Delay(500, Ct);
         }
-        Assert.True(Volatile.Read(ref gameId) is not null, "The program on the user's own list never showed up in the library.");
+        Assert.True(gameId is not null, "The program on the user's own list never showed up in the library. It had "
+            + $"{library?.Games.Count} games ({string.Join(", ", library?.Games.Select(g => g.Id) ?? [])}); stores: {string.Join(", ", library?.Stores?.Select(s => s.Id) ?? [])}");
 
         var before = Count();
-        await client.SendAsync(new LaunchGame(gameId!), Ct);
+        Assert.IsType<Ack>(await client.SendAsync(new LaunchGame(gameId!), Ct));
         await Reach("inGame", before);
         // The mistake ended the Host one second after the first change of state. Three seconds in, it must be there.
         Assert.False(host.WaitForExit(3_000), "The Host ended while the game was running.");
