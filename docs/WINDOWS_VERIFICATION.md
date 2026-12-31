@@ -73,6 +73,7 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | A program from the user's own list starts as a job with its arguments, and one started through the shell (the way for programs that ask for administrator rights) is found by its folder | VERIFIED-CI | `StoreTests.A_program_the_user_added_is_started_as_a_job_with_its_arguments`, `StoreTests.A_program_can_be_started_through_the_shell_when_it_cannot_be_started_directly` |
 | Every store reads a PC that has none of its programs without an error and reports that its program is missing (the runner has no store client and no game; with them it is WV-060 to WV-067) | VERIFIED-CI | `StoreTests.Every_store_looks_at_this_real_pc_without_an_error` |
 | The installed UI shows a game that several stores have as one entry, lets the copy be chosen, takes a wrong match apart and joins two entries by hand, lists the stores in the settings, and adds and removes a program (against the simulator's made-up stores) | VERIFIED-CI | `tools/test-installed.ps1` (script `stores`) |
+| The real Host, run as a program in safe mode, starts a program from the user's own list as a game, stays in the session while it runs and after it ends, and ends only when the session is left | VERIFIED-CI | `HostSessionTests.A_session_goes_on_while_a_game_starts_runs_and_ends` |
 
 ## Desktop recovery
 
@@ -577,6 +578,44 @@ Expected:    1. Real covers after a moment, upright ones for GOG, and a backgrou
 Assumption:  The addresses in Galaxy's database and Legendary's list point to pictures on the stores' own hosts
 If it fails: Drawn covers are the fallback and nothing else depends on this
 Code:        src/Core/Stores/ArtCache.cs
+
+## Strict mode and optional features
+
+### WV-080: A strict session runs on its own desktop and leaving it brings yours back
+Status:      UNVERIFIED-LIVE (the session engine's part is VERIFIED-LOCAL in the simulator)
+Risk:        High
+Steps:       1. Read [RECOVERY.md](RECOVERY.md), "Limits", first. 2. Close Epic, GOG Galaxy and other launchers; leave Steam running, with a few windows open on the desktop. 3. In Settings, Safety and recovery, switch Safe mode off and "Strict mode (experimental)" on, leave, and start GameBase again. 4. Look at the top left: "strict mode". 5. Start a Steam game, play a minute, open the quick menu, go back, end the game. 6. Leave to the desktop.
+Expected:    3. Your desktop stays on screen for a few seconds, then GameBase appears without a flash. 5. The game starts and has focus; nothing from your desktop appears over it; GameBase is back when the game ends. 6. Your desktop is as it was, with the same windows open, the taskbar there, and Steam running again in the tray
+Assumption:  A normal user may create and show a second desktop in the interactive window station; Steam started inside the session shows its games there
+If it fails: If the screen is empty and nothing reacts: Ctrl+Alt+Backspace, then Ctrl+Alt+Del and Sign out. Afterwards set `session.strictDesktop` to off in `config.json` and export diagnostics (`strict.*` lines)
+Code:        src/Platform.Windows/SessionDesktop.cs, src/Platform.Windows/StrictSession.cs, src/Host/Program.cs
+
+### WV-081: Your desktop comes back when the Host of a strict session dies or freezes
+Status:      UNVERIFIED-LIVE
+Risk:        High
+Steps:       1. In a strict session, start a game. 2. From another PC or a script that was started before, end the newer of the two `GameBase.Host.exe` processes (`taskkill /f /pid`). 3. Repeat without a game.
+Expected:    Your desktop is on screen within a few seconds. With a game: after up to 15 seconds a message names the game as closed. Nothing of GameBase or the game is left in Task Manager. The next start is normal
+Assumption:  The Watchdog, on the session's desktop, may put another desktop on screen; a job object reaches everything the session started
+If it fails: Ctrl+Alt+Del, Sign out. Export diagnostics after signing in again
+Code:        src/Platform.Windows/StrictSession.cs, src/Core/Safety/WatchdogRunner.cs
+
+### WV-082: Steam is moved into a strict session and back
+Status:      UNVERIFIED-LIVE (Steam has never run on a test machine)
+Risk:        Medium
+Steps:       1. With Steam running and a download going, enter a strict session. 2. Look at the Downloads section. 3. Leave. 4. Look at the tray and at Steam's downloads.
+Expected:    1. Steam ends within 30 seconds and the session starts. 2. The download goes on inside the session. 4. Steam is in the tray again and the download goes on
+Assumption:  `steam.exe -shutdown` ends the running client, also when it is asked from another desktop's process; a client that was running is started again with `-silent`
+If it fails: Start Steam by hand. If the session never started, the log line `strict.steam-moved` says whether Steam ended in time
+Code:        src/Platform.Windows/StrictSession.cs, src/Platform.Windows/SmallServices.cs (SteamRuntime.Shutdown)
+
+### WV-083: UAC, the lock screen and Ctrl+Alt+Del during a strict session
+Status:      UNVERIFIED-LIVE
+Risk:        Medium
+Steps:       In a strict session: 1. start something that asks for administrator rights and answer the question; 2. press Win+L and sign in again; 3. press Ctrl+Alt+Del, then Cancel; 4. press Ctrl+Alt+Del and choose Task Manager.
+Expected:    1 to 3. Afterwards the session is on screen again, by itself or within two seconds (the Host puts its desktop back up to three times, then ends the session where you are). 4. Task Manager may open on your normal desktop, where it can't be seen from the session; this is a known limit
+Assumption:  Windows returns to the desktop that was on screen before its own; if it returns to the user's desktop instead, the Host's check brings the session back
+If it fails: If you end up on your normal desktop with the session still running in the background, start `GameBase.Host.exe --leave`
+Code:        src/Core/Session/SessionEngine.cs (CheckSafety), src/Platform.Windows/SessionDesktop.cs (SessionDesktopShell.State)
 
 ## Everything else
 
