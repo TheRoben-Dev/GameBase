@@ -977,10 +977,22 @@ public partial class Main : Control
         var steps = _menuNav.Update(pressed.Vertical, dt);
         for (var i = 0; i < steps; i++)
         {
-            if (model.Move(pressed.Vertical)) { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); }
+            // On the bar, up opens the tile's panel; down has nowhere to go.
+            var opened = model.OnBar;
+            if (model.Move(pressed.Vertical)) { Play(opened ? UiSound.MenuOpen : UiSound.Move); Rumble(0.12f, 0, 0.02f); }
             else { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); break; }
+            if (opened) break;
         }
-        var turns = _volumeNav.Update(pressed.Horizontal, dt);
+        if (model.OnBar)
+        {
+            var along = _volumeNav.Update(pressed.Horizontal, dt);
+            for (var i = 0; i < along; i++)
+            {
+                if (model.MoveTile(pressed.Horizontal)) { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); }
+                else { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); break; }
+            }
+        }
+        var turns = model.OnBar ? 0 : _volumeNav.Update(pressed.Horizontal, dt);
         for (var i = 0; i < turns; i++)
         {
             var kind = model.Focused?.Kind;

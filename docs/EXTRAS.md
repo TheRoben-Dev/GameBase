@@ -6,7 +6,15 @@ Most of these work only in a full session, not in safe mode, because safe mode l
 
 ## The quick menu
 
-**Start** on the home screen, or the menu button during a game, opens the quick menu. Besides the volume it has, where the PC offers them:
+**Start** on the home screen, or the menu button during a game, opens the quick menu: a bar of tiles along the bottom of the screen, over the dimmed game or home screen.
+
+- **Left and right** walk the bar. Under the tile with the focus stand its name and what it says at a glance, such as the volume.
+- **A**, or **up**, opens the tile's panel above it. In the panel, up and down choose a row, left and right adjust a level, A presses a row.
+- **B** closes the panel, and from the bar the menu. Start closes the menu from anywhere.
+
+The tiles, from the left: windows that wait behind the game (only when there are some, and then first), the game (back to it, or close it), sound, brightness, network, performance, hidden games (from the home screen), the way to the desktop, and power. A tile is only there where the PC or the moment offers what it is for. "Leave to the desktop" acts at one press and then asks once.
+
+Besides the volume the panels have, where the PC offers them:
 
 | Row | What it does | When it is there |
 |---|---|---|

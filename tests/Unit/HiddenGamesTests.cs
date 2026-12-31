@@ -240,22 +240,6 @@ public class HiddenGamesTests : IDisposable
     }
 
     [Fact]
-    public void The_menu_offers_hidden_games_from_the_home_screen_only_and_hands_the_press_on()
-    {
-        var menu = new QuickMenuModel();
-        menu.Update(new(false, null, false, true, [], []));
-        Assert.DoesNotContain(menu.Items, i => i.Id == "hidden");
-        menu.Update(new(true, null, false, true, [], [], HiddenGames: true));
-        Assert.DoesNotContain(menu.Items, i => i.Id == "hidden");
-        menu.Update(new(false, null, false, true, [], [], HiddenGames: true));
-        Assert.Equal(["network", "hidden", "leave"], menu.Items.Select(i => i.Id));
-        Assert.True(menu.Move(1));
-        Assert.Equal("hidden", menu.Press(out var handled));
-        Assert.True(handled);
-        Assert.Equal("main", menu.Page);
-    }
-
-    [Fact]
     public void Settings_offer_the_pin_where_the_host_keeps_one()
     {
         SettingsState state = new(new UiSettings(), null, [], null, "1.0", null, false, false, "GameBase");

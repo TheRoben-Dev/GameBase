@@ -531,25 +531,120 @@ public class QuickMenuModelTests
     }
 
     private static string[] Ids(QuickMenuModel menu) => [.. menu.Items.Select(i => i.Id)];
+    private static string[] Tiles(QuickMenuModel menu) => [.. menu.Tiles.Select(t => t.Id)];
+    private static QuickTile Tile(QuickMenuModel menu, string id) => menu.Tiles.Single(t => t.Id == id);
 
-    [Fact]
-    public void Over_a_game_the_way_back_comes_first()
+    /// <summary>Walks the bar to a tile and opens its panel.</summary>
+    private static QuickMenuModel Open(QuickMenuModel menu, string tile)
     {
-        var menu = Menu();
-        Assert.Equal(["back", "close", "volume", "network", "leave", "power"], Ids(menu));
-        Assert.Equal("back", menu.Focused?.Id);
-        Assert.Equal("back", menu.Press(out var handled));
+        To(menu, tile);
+        Assert.Null(menu.Press(out var handled));
         Assert.True(handled);
-        Assert.Equal("The game keeps running", menu.Items.Single(i => i.Id == "leave").Value);
+        Assert.Equal(tile, menu.Page);
+        return menu;
+    }
+
+    private static void To(QuickMenuModel menu, string tile)
+    {
+        while (menu.Back()) { }
+        while (menu.MoveTile(-1)) { }
+        while (menu.FocusedTile?.Id != tile) Assert.True(menu.MoveTile(1));
+    }
+
+    private static void Focus(QuickMenuModel menu, string id)
+    {
+        while (menu.Focused?.Id != id) Assert.True(menu.Move(1));
     }
 
     [Fact]
-    public void Only_what_this_pc_offers_is_shown()
+    public void Over_a_game_the_bar_starts_on_the_game_and_its_panel_on_the_way_back()
     {
-        Assert.Equal(["network", "leave"], Ids(Menu(inGame: false, volume: null, power: [])));
-        Assert.Equal(["volume", "network", "leave", "power"], Ids(Menu(inGame: false)));
-        Assert.Equal("No connection", Menu(online: false).Items.Single(i => i.Id == "network").Value);
-        Assert.Equal("Muted", Menu(muted: true).Items.Single(i => i.Id == "volume").Value);
+        var menu = Menu();
+        Assert.Equal(["game", "sound", "network", "leave", "power"], Tiles(menu));
+        Assert.True(menu.OnBar);
+        Assert.Empty(menu.Items);
+        Assert.Equal("game", menu.FocusedTile?.Id);
+        Assert.Null(menu.Press(out var handled));
+        Assert.True(handled);
+        Assert.Equal(("game", "Game"), (menu.Page, menu.Heading));
+        Assert.Equal(["back", "close"], Ids(menu));
+        Assert.Equal("back", menu.Press(out _));
+        menu.Move(1);
+        Assert.Equal("close", menu.Press(out _));
+        Assert.Equal("The game keeps running", Tile(menu, "leave").Value);
+    }
+
+    [Fact]
+    public void Only_what_this_pc_offers_is_on_the_bar()
+    {
+        Assert.Equal(["network", "leave"], Tiles(Menu(inGame: false, volume: null, power: [])));
+        Assert.Equal(["sound", "network", "leave", "power"], Tiles(Menu(inGame: false)));
+        Assert.Equal("No connection", Tile(Menu(online: false), "network").Value);
+        Assert.Equal("Muted", Tile(Menu(muted: true), "sound").Value);
+        Assert.Equal("60 %", Tile(Menu(), "sound").Value);
+    }
+
+    [Fact]
+    public void Left_and_right_walk_the_bar_and_stop_at_its_ends()
+    {
+        var menu = Menu(inGame: false);
+        Assert.False(menu.MoveTile(-1));
+        Assert.True(menu.MoveTile(1));
+        Assert.Equal("network", menu.FocusedTile?.Id);
+        // The bar keeps its place when tiles come and go around the focused one.
+        menu.Update(new(false, 0.6, false, true, [], AllPower, 0.5));
+        Assert.Equal("network", menu.FocusedTile?.Id);
+        while (menu.MoveTile(1)) { }
+        Assert.Equal("power", menu.FocusedTile?.Id);
+        // Down has nowhere to go on the bar.
+        Assert.False(menu.Move(1));
+        // In a panel left and right do not walk the bar.
+        menu.Press(out _);
+        Assert.False(menu.MoveTile(-1));
+        Assert.Equal("power", menu.FocusedTile?.Id);
+    }
+
+    [Fact]
+    public void Up_opens_the_panel_above_a_tile_and_back_closes_it_before_the_menu()
+    {
+        var menu = Menu(inGame: false);
+        Assert.True(menu.Move(-1));
+        Assert.Equal(("sound", "volume"), (menu.Page, menu.Focused?.Id));
+        // The top of a panel is its end: up does not leave it.
+        Assert.False(menu.Move(-1));
+        Assert.True(menu.Back());
+        Assert.True(menu.OnBar);
+        Assert.Equal("sound", menu.FocusedTile?.Id);
+        Assert.False(menu.Back());
+        // A tile without a panel has nothing above it.
+        To(menu, "leave");
+        Assert.False(menu.Move(-1));
+        Assert.True(menu.OnBar);
+    }
+
+    [Fact]
+    public void The_way_to_the_desktop_is_one_press_from_the_bar()
+    {
+        var menu = Menu();
+        To(menu, "leave");
+        Assert.Equal("leave", menu.Press(out var handled));
+        Assert.True(handled);
+        Assert.True(menu.OnBar);
+    }
+
+    [Fact]
+    public void Hidden_games_have_a_tile_only_from_home_and_only_when_asked_for()
+    {
+        var menu = new QuickMenuModel();
+        menu.Reset();
+        menu.Update(new(false, 0.6, false, true, [], AllPower, HiddenGames: true));
+        Assert.Equal(["sound", "network", "hidden", "leave", "power"], Tiles(menu));
+        To(menu, "hidden");
+        Assert.Equal("hidden", menu.Press(out var handled));
+        Assert.True(handled);
+        menu.Update(new(true, 0.6, false, true, [], AllPower, HiddenGames: true));
+        Assert.DoesNotContain("hidden", Tiles(menu));
+        Assert.DoesNotContain("hidden", Tiles(Menu(inGame: false)));
     }
 
     private static readonly (string, string)[] TwoPlans = [("p1", "Balanced"), ("p2", "High performance")];
@@ -562,22 +657,19 @@ public class QuickMenuModelTests
         return menu;
     }
 
-    private static void Focus(QuickMenuModel menu, string id)
-    {
-        while (menu.Focused?.Id != id) Assert.True(menu.Move(1));
-    }
-
     [Fact]
     public void Brightness_radios_and_power_plans_show_only_where_the_pc_has_them()
     {
-        Assert.Equal(["volume", "brightness", "network", "plans", "leave", "power"], Ids(Pc(plans: TwoPlans)));
-        Assert.Equal(["volume", "network", "leave", "power"], Ids(Pc(brightness: null, wifi: null, bluetooth: null)));
+        Assert.Equal(["sound", "screen", "network", "performance", "leave", "power"], Tiles(Pc(plans: TwoPlans)));
+        Assert.Equal(["sound", "network", "leave", "power"], Tiles(Pc(brightness: null, wifi: null, bluetooth: null)));
         // One plan is nothing to choose from.
-        Assert.DoesNotContain("plans", Ids(Pc(plans: [("p1", "Balanced")])));
-        Assert.Equal("Balanced", Pc(plans: TwoPlans).Items.Single(i => i.Id == "plans").Value);
-        // Without a radio the network row only says how things are; with one it opens.
-        Assert.Equal(QuickKind.Info, Pc(wifi: null, bluetooth: null).Items.Single(i => i.Id == "network").Kind);
-        Assert.Equal(QuickKind.Action, Pc(wifi: null).Items.Single(i => i.Id == "network").Kind);
+        Assert.DoesNotContain("performance", Tiles(Pc(plans: [("p1", "Balanced")])));
+        Assert.Equal("Balanced", Tile(Pc(plans: TwoPlans), "performance").Value);
+        Assert.Equal("Balanced", Open(Pc(plans: TwoPlans), "performance").Items.Single(i => i.Id == "plans").Value);
+        // Without a radio the network tile only says how things are; with one it opens.
+        Assert.False(Tile(Pc(wifi: null, bluetooth: null), "network").Opens);
+        Assert.True(Tile(Pc(wifi: null), "network").Opens);
+        Assert.Equal(["bluetooth", "online"], Ids(Open(Pc(wifi: null), "network")));
     }
 
     [Theory]
@@ -585,29 +677,32 @@ public class QuickMenuModelTests
     public void Brightness_moves_in_tenths(double from, int direction, double expected)
     {
         var menu = Pc(brightness: from);
+        // Nothing is adjusted from the bar.
+        Assert.Null(menu.Adjust(direction));
+        Open(menu, "screen");
         Assert.Null(menu.Adjust(0));
-        Focus(menu, "brightness");
         Assert.Equal(expected, menu.Adjust(direction)!.Value, 6);
+        Assert.Equal(from, menu.Level(menu.Focused!)!.Value, 6);
         // At its end it stays.
-        var top = Pc(brightness: 1);
-        Focus(top, "brightness");
-        Assert.Null(top.Adjust(1));
+        Assert.Null(Open(Pc(brightness: 1), "screen").Adjust(1));
     }
 
     [Fact]
     public void The_processor_limit_is_a_row_only_where_the_host_offers_it_and_moves_in_tens_down_to_half()
     {
-        Assert.DoesNotContain(Pc().Items, i => i.Id == "limit");
+        Assert.DoesNotContain("performance", Tiles(Pc()));
         var menu = new QuickMenuModel();
         menu.Reset();
         void Show(int limit) => menu.Update(new(false, 0.6, false, true, [], AllPower, ProcessorLimit: limit));
         Show(100);
-        Focus(menu, "limit");
-        Assert.Equal(("Off", QuickKind.Limit), (menu.Focused!.Value, menu.Focused.Kind));
+        Assert.Equal("", Tile(menu, "performance").Value);
+        Open(menu, "performance");
+        Assert.Equal(("limit", "Off", QuickKind.Limit), (menu.Focused!.Id, menu.Focused.Value, menu.Focused.Kind));
         Assert.Null(menu.Adjust(1));
         Assert.Equal(0.9, menu.Adjust(-1)!.Value, 6);
         Show(60);
         Assert.Equal("60 %", menu.Focused!.Value);
+        Assert.Equal("60 %", Tile(menu, "performance").Value);
         Assert.Equal(0.5, menu.Adjust(-1)!.Value, 6);
         Assert.Equal(0.7, menu.Adjust(1)!.Value, 6);
         Show(50);
@@ -618,24 +713,41 @@ public class QuickMenuModelTests
     }
 
     [Fact]
+    public void The_frame_rate_is_told_over_a_game_and_is_not_where_the_focus_starts()
+    {
+        var menu = new QuickMenuModel();
+        menu.Reset();
+        menu.Update(new(true, 0.6, false, true, [], AllPower, Fps: 59.6, LowFps: 41.2, ProcessorLimit: 100));
+        Assert.Equal("60 fps", Tile(menu, "performance").Value);
+        Open(menu, "performance");
+        Assert.Equal(["frames", "limit"], Ids(menu));
+        Assert.Equal(("60 fps  ·  lows 41", QuickKind.Info), (menu.Items[0].Value, menu.Items[0].Kind));
+        Assert.Equal("limit", menu.Focused?.Id);
+        // From home nothing measures a game.
+        menu.Update(new(false, 0.6, false, true, [], AllPower, Fps: 59.6));
+        Assert.DoesNotContain("performance", Tiles(menu));
+        Assert.True(menu.OnBar);
+    }
+
+    [Fact]
     public void Wifi_switches_at_once_and_bluetooth_asks_before_it_goes_off()
     {
-        var menu = Pc();
-        Focus(menu, "network");
-        Assert.Null(menu.Press(out var handled));
-        Assert.True(handled);
-        Assert.Equal("network", menu.Page);
-        Assert.Equal(["wifi", "bluetooth", "no"], Ids(menu));
+        var menu = Open(Pc(), "network");
+        Assert.Equal(["wifi", "bluetooth", "online"], Ids(menu));
         Assert.Equal("wifi:off", menu.Press(out _));
         menu.Update(new(false, 0.6, false, false, [], AllPower, 0.5, false, true));
         Assert.Equal(("Off", "wifi"), (menu.Items[0].Value, menu.Focused?.Id));
+        Assert.Equal("No connection", menu.Items[2].Value);
         Assert.Equal("wifi:on", menu.Press(out _));
 
         menu.Move(1);
         Assert.Null(menu.Press(out _));
         Assert.Equal(("bluetoothOff", "no"), (menu.Page, menu.Focused?.Id));
         Assert.NotNull(menu.Question);
+        Assert.Equal(menu.Question, menu.Heading);
         Assert.NotNull(menu.Note);
+        // The question still stands over the network tile.
+        Assert.Equal("network", menu.FocusedTile?.Id);
         // No goes back to the radios, on the Bluetooth row.
         Assert.Null(menu.Press(out _));
         Assert.Equal(("network", "bluetooth"), (menu.Page, menu.Focused?.Id));
@@ -646,37 +758,43 @@ public class QuickMenuModelTests
         // On again needs no question.
         menu.Update(new(false, 0.6, false, true, [], AllPower, 0.5, true, false));
         Assert.Equal("bluetooth:on", menu.Press(out _));
+        // The row that only tells does nothing.
+        menu.Move(1);
+        Assert.Null(menu.Press(out var handled));
+        Assert.False(handled);
         Assert.True(menu.Back());
-        Assert.Equal(("main", "network"), (menu.Page, menu.Focused?.Id));
+        Assert.True(menu.OnBar);
+        Assert.Equal("network", menu.FocusedTile?.Id);
     }
 
     [Fact]
     public void A_power_plan_is_picked_from_a_list_that_opens_on_the_one_in_use()
     {
-        var menu = Pc(plans: TwoPlans, plan: "P2");
-        Focus(menu, "plans");
+        var menu = Open(Pc(plans: TwoPlans, plan: "P2"), "performance");
+        Assert.Equal("plans", menu.Focused?.Id);
         Assert.Null(menu.Press(out _));
-        Assert.Equal("plans", menu.Page);
-        Assert.Equal(["plan:p1", "plan:p2", "no"], Ids(menu));
+        Assert.Equal(("plans", "Power plan"), (menu.Page, menu.Heading));
+        Assert.Equal(["plan:p1", "plan:p2"], Ids(menu));
         Assert.Equal(("plan:p2", "In use"), (menu.Focused?.Id, menu.Focused?.Value));
         Assert.NotNull(menu.Note);
         menu.Move(-1);
         Assert.Equal("plan:p1", menu.Press(out _));
         Assert.Equal("plans", menu.Page);
         Assert.True(menu.Back());
-        Assert.Equal(("main", "plans"), (menu.Page, menu.Focused?.Id));
+        Assert.Equal(("performance", "plans"), (menu.Page, menu.Focused?.Id));
+        Assert.True(menu.Back());
+        Assert.Equal("performance", menu.FocusedTile?.Id);
     }
 
     [Fact]
-    public void A_page_whose_rows_are_gone_closes_by_itself()
+    public void A_panel_whose_rows_are_gone_closes_by_itself()
     {
-        var menu = Pc(plans: TwoPlans);
-        Focus(menu, "plans");
+        var menu = Open(Pc(plans: TwoPlans), "performance");
         menu.Press(out _);
+        Assert.Equal("plans", menu.Page);
         menu.Update(new(false, 0.6, false, true, [], AllPower, 0.5, true, true));
-        Assert.Equal("main", menu.Page);
-        Focus(menu, "network");
-        menu.Press(out _);
+        Assert.True(menu.OnBar);
+        Open(menu, "network");
         menu.Move(1);
         menu.Press(out _);
         Assert.Equal("bluetoothOff", menu.Page);
@@ -684,32 +802,50 @@ public class QuickMenuModelTests
         menu.Update(new(false, 0.6, false, true, [], AllPower, 0.5, true, false));
         Assert.Equal("network", menu.Page);
         menu.Update(new(false, 0.6, false, true, [], AllPower));
-        Assert.Equal("main", menu.Page);
+        Assert.True(menu.OnBar);
+        Assert.Empty(menu.Items);
     }
 
     [Fact]
-    public void Windows_that_wait_behind_the_game_can_be_shown()
+    public void Windows_that_wait_behind_the_game_come_first_and_can_be_shown()
     {
         var menu = Menu(attention: [new("w1", "Launcher", "launcher.exe"), new("w2", "", "updater.exe")]);
-        Assert.Equal(["back", "close", "show:w1", "show:w2", "volume", "network", "leave", "power"], Ids(menu));
-        Assert.Equal("Show: Launcher", menu.Items[2].Label);
-        Assert.Equal("Show: updater.exe", menu.Items[3].Label);
-        menu.Move(1);
-        menu.Move(1);
+        Assert.Equal(["windows", "game", "sound", "network", "leave", "power"], Tiles(menu));
+        Assert.Equal(("windows", "2", true), (menu.FocusedTile!.Id, menu.FocusedTile.Value, menu.FocusedTile.Alert));
+        menu.Press(out _);
+        Assert.Equal(["show:w1", "show:w2"], Ids(menu));
+        Assert.Equal(("Launcher", "launcher.exe"), (menu.Items[0].Label, menu.Items[0].Value));
+        Assert.Equal(("updater.exe", ""), (menu.Items[1].Label, menu.Items[1].Value));
+        Assert.NotNull(menu.Note);
         Assert.Equal("show:w1", menu.Press(out _));
-        // The focus stays on the same row when the list changes under it, and moves to the top when its row is gone.
+        // The focus stays on the same row when the list changes under it.
         menu.Move(1);
         menu.Update(new(true, 0.6, false, true, [new("w2", "", "updater.exe")], AllPower));
         Assert.Equal("show:w2", menu.Focused?.Id);
+        // With the last window gone its panel closes and the bar is back on its first tile.
         menu.Update(new(true, 0.6, false, true, [], AllPower));
-        Assert.Equal("back", menu.Focused?.Id);
+        Assert.True(menu.OnBar);
+        Assert.Equal("game", menu.FocusedTile?.Id);
+    }
+
+    [Fact]
+    public void A_window_turning_up_does_not_take_the_focus_from_a_tile_the_user_went_to()
+    {
+        var menu = Menu();
+        menu.MoveTile(1);
+        menu.Update(new(true, 0.6, false, true, [new("w1", "Launcher", "launcher.exe")], AllPower));
+        Assert.Equal("sound", menu.FocusedTile?.Id);
+        // Untouched, the bar starts on the window that waits.
+        var fresh = Menu();
+        fresh.Update(new(true, 0.6, false, true, [new("w1", "Launcher", "launcher.exe")], AllPower));
+        Assert.Equal("windows", fresh.FocusedTile?.Id);
     }
 
     [Theory]
     [InlineData(0.6, 1, 0.65), InlineData(0.6, -1, 0.55), InlineData(0.62, 1, 0.65), InlineData(0.62, -1, 0.6), InlineData(0.98, 1, 1.0), InlineData(0.03, -1, 0.0)]
     public void The_volume_moves_in_whole_steps(double from, int direction, double expected)
     {
-        var menu = Menu(inGame: false, volume: from);
+        var menu = Open(Menu(inGame: false, volume: from), "sound");
         Assert.Equal("volume", menu.Focused?.Id);
         Assert.Equal(expected, menu.Adjust(direction)!.Value, 6);
     }
@@ -717,39 +853,38 @@ public class QuickMenuModelTests
     [Fact]
     public void The_volume_stops_at_its_ends_and_other_rows_have_nothing_to_adjust()
     {
-        Assert.Null(Menu(inGame: false, volume: 1).Adjust(1));
-        Assert.Null(Menu(inGame: false, volume: 0).Adjust(-1));
-        Assert.Null(Menu().Adjust(1));
-        Assert.Null(Menu(inGame: false).Adjust(0));
+        Assert.Null(Open(Menu(inGame: false, volume: 1), "sound").Adjust(1));
+        Assert.Null(Open(Menu(inGame: false, volume: 0), "sound").Adjust(-1));
+        Assert.Null(Open(Menu(), "game").Adjust(1));
+        Assert.Null(Open(Menu(inGame: false), "sound").Adjust(0));
         // Muted at full volume: louder takes the mute off.
-        Assert.Equal(1.0, Menu(inGame: false, volume: 1, muted: true).Adjust(1));
+        Assert.Equal(1.0, Open(Menu(inGame: false, volume: 1, muted: true), "sound").Adjust(1));
+        Assert.Equal(0.0, Open(Menu(inGame: false, volume: 1, muted: true), "sound").Level(new("volume", "", "", QuickKind.Volume)));
     }
 
     [Fact]
-    public void Rows_that_only_inform_do_nothing_when_pressed()
+    public void A_tile_that_only_informs_does_nothing_when_pressed()
     {
         var menu = Menu(inGame: false, volume: null);
-        Assert.Equal("network", menu.Focused?.Id);
+        Assert.Equal("network", menu.FocusedTile?.Id);
         Assert.Null(menu.Press(out var handled));
         Assert.False(handled);
+        Assert.True(menu.OnBar);
     }
 
     [Fact]
     public void Shutting_down_takes_three_deliberate_steps_and_no_is_first()
     {
-        var menu = Menu();
-        while (menu.Move(1)) { }
-        Assert.Equal("power", menu.Focused?.Id);
-        Assert.Null(menu.Press(out _));
-        Assert.Equal("power", menu.Page);
-        Assert.Equal(["sleep", "restart", "shutDown", "no"], Ids(menu));
+        var menu = Open(Menu(), "power");
+        Assert.Equal(["sleep", "restart", "shutDown"], Ids(menu));
         menu.Move(1);
         menu.Move(1);
         Assert.Null(menu.Press(out _));
         Assert.Equal("shutDown", menu.Page);
         Assert.Equal("Shut down the PC now?", menu.Question);
         Assert.Equal(["no", "yes"], Ids(menu));
-        Assert.Equal("Save your game first", menu.Items[1].Value);
+        Assert.Equal("Save your game first.", menu.Note);
+        Assert.Equal("power", menu.FocusedTile?.Id);
         // Pressing again by habit lands on "no".
         Assert.Null(menu.Press(out _));
         Assert.Equal("power", menu.Page);
@@ -758,33 +893,35 @@ public class QuickMenuModelTests
         menu.Move(1);
         Assert.Equal("shutDown", menu.Press(out var handled));
         Assert.True(handled);
-        Assert.Equal("main", menu.Page);
+        Assert.True(menu.OnBar);
+        // From home there is no game to save.
+        var home = Open(Menu(inGame: false), "power");
+        home.Move(1);
+        home.Press(out _);
+        Assert.Equal("restart", home.Page);
+        Assert.Null(home.Note);
     }
 
     [Fact]
-    public void Sleep_needs_no_question_and_back_leaves_page_by_page()
+    public void Sleep_needs_no_question_and_back_leaves_step_by_step()
     {
-        var menu = Menu(inGame: false);
-        while (menu.Move(1)) { }
-        menu.Press(out _);
+        var menu = Open(Menu(inGame: false), "power");
         Assert.Equal("sleep", menu.Press(out _));
         Assert.True(menu.Back());
-        Assert.Equal("main", menu.Page);
-        Assert.Equal("power", menu.Focused?.Id);
+        Assert.True(menu.OnBar);
+        Assert.Equal("power", menu.FocusedTile?.Id);
         Assert.False(menu.Back());
     }
 
     [Fact]
     public void A_host_with_only_some_power_actions_shows_only_those()
     {
-        var menu = Menu(inGame: false, power: ["sleep"]);
-        while (menu.Move(1)) { }
-        menu.Press(out _);
-        Assert.Equal(["sleep", "no"], Ids(menu));
-        // The Host's offer can change under an open page.
+        var menu = Open(Menu(inGame: false, power: ["sleep"]), "power");
+        Assert.Equal(["sleep"], Ids(menu));
+        // The Host's offer can change under an open panel.
         menu.Update(new(false, 0.6, false, true, [], []));
-        Assert.Equal("main", menu.Page);
-        Assert.DoesNotContain("power", Ids(menu));
+        Assert.True(menu.OnBar);
+        Assert.DoesNotContain("power", Tiles(menu));
     }
 }
 

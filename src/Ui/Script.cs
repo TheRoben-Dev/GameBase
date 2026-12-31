@@ -20,7 +20,7 @@ public sealed class Script
     private string? _typed;
     private readonly bool _fast;
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(240);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(285);
 
     private readonly string _name;
 
@@ -162,7 +162,12 @@ public sealed class Script
         Pause(0.6);
         Press(JoyButton.Start, "opens the quick menu again", () => _main.Stage == Stage.QuickMenu);
         Pause(0.6);
-        Press(JoyButton.DpadDown, "moves in the quick menu", () => true);
+        Press(JoyButton.DpadRight, "moves along the quick menu's bar", () => _main.Quick.FocusedTile?.Id != "game");
+        Press(JoyButton.DpadLeft, "and back to the game's tile", () => _main.Quick.FocusedTile?.Id == "game");
+        Press(JoyButton.A, "opens the tile's panel", () => _main.Quick.Page == "game" && _main.Quick.Focused?.Id == "back");
+        Press(JoyButton.B, "B closes the panel, not the menu", () => _main.Quick.OnBar && _main.Stage == Stage.QuickMenu);
+        Press(JoyButton.DpadUp, "up opens it too", () => _main.Quick.Page == "game");
+        Press(JoyButton.DpadDown, "moves in the panel", () => _main.Quick.Focused?.Id == "close");
         Press(JoyButton.A, "closes the game", () => _main.Stage == Stage.Home);
         Pause(1.5);
         Press(JoyButton.B, "asks about leaving", () => _main.ConfirmingLeave);
@@ -469,27 +474,43 @@ public sealed class Script
         Expect("back leads home", () => pages.AtHome);
         Shot("21-home-again");
 
-        // The menu from the home screen: volume, the way to the desktop, power.
+        // The menu from the home screen: a bar of tiles, each with its panel.
         var quick = _main.Quick;
         string Row(string id) => quick.Items.FirstOrDefault(i => i.Id == id)?.Value ?? "none";
+        string Tile(string id) => quick.Tiles.FirstOrDefault(t => t.Id == id)?.Value ?? "none";
+        void Along(string id)
+        {
+            Do(() => _direction = quick.Tiles.ToList().FindIndex(t => t.Id == id) < quick.Tile ? -1 : 1);
+            When(() => quick.FocusedTile?.Id == id, () => _direction = 0);
+            Pause(0.3);
+        }
         Tap(() => _menu = true, 0.8);
-        Expect("the menu opens from home and knows the volume", () => _main.HomeMenuOpen && Row("volume") == "60 %" && quick.Focused?.Id == "volume", realSeconds: 5);
-        Expect("it has no game rows without a game", () => quick.Items.All(i => i.Id is not ("back" or "close")) && Row("network") == "Connected");
+        Expect("the menu opens from home on its bar and knows the volume", () => _main.HomeMenuOpen && quick.OnBar && Tile("sound") == "60 %" && quick.FocusedTile?.Id == "sound", realSeconds: 5);
+        Expect("it has no game tile without a game, and one for the hidden games", () => quick.Tiles.All(t => t.Id is not ("game" or "windows")) && quick.Tiles.Any(t => t.Id == "hidden") && Tile("network") == "Connected");
+        Expect("this PC's screen, radios and power plans are offered", () => Tile("screen") == "60 %" && quick.Tiles.Any(t => t is { Id: "network", Opens: true }) && Tile("performance") == "Balanced", realSeconds: 5);
+        Shot("22-menu-from-home");
+        Tap(() => _accept = true, 0.5);
+        Expect("the sound tile opens its panel", () => quick.Page == "sound" && quick.Focused?.Id == "volume");
         Tap(() => _direction = 1, 0.05);
         Tap(() => _direction = 0, 0.4);
         Expect("right makes it louder, and the Host confirms it", () => Row("volume") == "65 %" && _main.SystemNow?.Volume is > 0.64 and < 0.66, realSeconds: 5);
-        Shot("22-menu-from-home");
+        Shot("22a-menu-sound");
         Tap(() => _direction = -1, 0.05);
         Tap(() => _direction = 0, 0.4);
         Expect("left makes it quieter again", () => Row("volume") == "60 %", realSeconds: 5);
-        Expect("this PC's screen, radios and power plans are offered", () => Row("brightness") == "60 %" && quick.Items.Any(i => i is { Id: "network", Kind: QuickKind.Action }) && Row("plans") == "Balanced", realSeconds: 5);
-        Down(1);
+        Tap(() => _cancel = true, 0.4);
+        Expect("back closes the panel and the menu stays, on the same tile", () => quick.OnBar && quick.FocusedTile?.Id == "sound" && _main.HomeMenuOpen);
+        Along("screen");
+        Tap(() => _vertical = -1, 0.05);
+        Tap(() => _vertical = 0, 0.4);
+        Expect("up opens a tile's panel too", () => quick.Page == "screen" && quick.Focused?.Id == "brightness");
         Tap(() => _direction = 1, 0.05);
         Tap(() => _direction = 0, 0.4);
-        Expect("right makes the screen brighter, and the Host confirms it", () => quick.Focused?.Id == "brightness" && Row("brightness") == "70 %" && _main.SystemNow?.Brightness is > 0.69 and < 0.71, realSeconds: 5);
-        Down(1);
+        Expect("right makes the screen brighter, and the Host confirms it", () => Row("brightness") == "70 %" && _main.SystemNow?.Brightness is > 0.69 and < 0.71, realSeconds: 5);
+        Tap(() => _cancel = true, 0.4);
+        Along("network");
         Tap(() => _accept = true, 0.5);
-        Expect("the network row opens the radios", () => quick.Page == "network" && quick.Items.Select(i => i.Id).SequenceEqual(["wifi", "bluetooth", "no"]) && Row("wifi") == "On");
+        Expect("the network tile opens the radios", () => quick.Page == "network" && quick.Items.Select(i => i.Id).SequenceEqual(["wifi", "bluetooth", "online"]) && Row("wifi") == "On");
         Tap(() => _accept = true, 0.5);
         Expect("Wi-Fi goes off at once, and the PC is offline", () => Row("wifi") == "Off" && _main.SystemNow?.Wifi == false, realSeconds: 5);
         Tap(() => _accept = true, 0.5);
@@ -501,9 +522,10 @@ public sealed class Script
         Tap(() => _accept = true, 0.4);
         Expect("no leaves it on", () => quick.Page == "network" && quick.Focused?.Id == "bluetooth" && Row("bluetooth") == "On" && _main.SystemNow?.Bluetooth == true);
         Tap(() => _cancel = true, 0.4);
-        Expect("back goes to the first page, on the row it came from", () => quick.Page == "main" && quick.Focused?.Id == "network");
-        Down(1);
-        Expect("the processor limit is a row of its own, and off", () => quick.Focused?.Id == "limit" && Row("limit") == "Off");
+        Expect("back goes to the bar, on the tile it came from", () => quick.OnBar && quick.FocusedTile?.Id == "network");
+        Along("performance");
+        Tap(() => _accept = true, 0.5);
+        Expect("the processor limit is a row of the performance panel, and off", () => quick.Page == "performance" && quick.Focused?.Id == "limit" && Row("limit") == "Off");
         Tap(() => _direction = -1, 0.05);
         Tap(() => _direction = 0, 0.4);
         Tap(() => _direction = -1, 0.05);
@@ -517,26 +539,27 @@ public sealed class Script
         Expect("right twice takes the limit away", () => Row("limit") == "Off" && _main.SystemNow?.ProcessorLimit == 100, realSeconds: 5);
         Down(1);
         Tap(() => _accept = true, 0.5);
-        Expect("the power plans open on the one in use", () => quick.Page == "plans" && quick.Focused is { Label: "Balanced", Value: "In use" } && quick.Items.Count == 4);
+        Expect("the power plans open on the one in use", () => quick.Page == "plans" && quick.Focused is { Label: "Balanced", Value: "In use" } && quick.Items.Count == 3);
         Down(1);
         Tap(() => _accept = true, 0.5);
         Expect("another plan is taken by the Host", () => quick.Items.Any(i => i is { Label: "High performance", Value: "In use" }), realSeconds: 5);
         Shot("22c-menu-power-plans");
         Tap(() => _cancel = true, 0.4);
-        Expect("and the first page names it", () => quick.Page == "main" && Row("plans") == "High performance");
-        Do(() => _vertical = 1);
-        When(() => quick.Focused?.Id == "power", () => _vertical = 0);
-        Pause(0.3);
+        Expect("and the panel names it", () => quick.Page == "performance" && Row("plans") == "High performance");
+        Tap(() => _cancel = true, 0.4);
+        Expect("as does the tile", () => quick.OnBar && Tile("performance") == "High performance");
+        Along("power");
+        Expect("the way to the desktop is a tile of its own, next to power", () => quick.Tiles[quick.Tile - 1] is { Id: "leave", Acts: true });
         Tap(() => _accept = true, 0.5);
-        Expect("power opens its own page", () => quick.Page == "power" && quick.Items.Select(i => i.Id).SequenceEqual(["sleep", "restart", "shutDown", "no"]));
+        Expect("power opens its panel", () => quick.Page == "power" && quick.Items.Select(i => i.Id).SequenceEqual(["sleep", "restart", "shutDown"]));
         Down(2);
         Tap(() => _accept = true, 0.5);
         Expect("shutting down asks first, with no in front", () => quick.Page == "shutDown" && quick.Focused?.Id == "no" && quick.Question is not null);
         Shot("23-menu-shut-down-question");
         Tap(() => _accept = true, 0.4);
-        Expect("no goes back to the power page", () => quick.Page == "power" && quick.Focused?.Id == "shutDown");
+        Expect("no goes back to the power panel", () => quick.Page == "power" && quick.Focused?.Id == "shutDown");
         Tap(() => _cancel = true, 0.4);
-        Expect("back goes to the first page", () => quick.Page == "main" && quick.Focused?.Id == "power" && _main.HomeMenuOpen);
+        Expect("back goes to the bar", () => quick.OnBar && quick.FocusedTile?.Id == "power" && _main.HomeMenuOpen);
         Tap(() => _cancel = true, 0.6);
         Expect("and then closes the menu", () => !_main.HomeMenuOpen && pages.AtHome);
         Do(() =>
@@ -859,6 +882,7 @@ public sealed class Script
         Do(() => _menu = true);
         When(() => _main.Stage == Stage.QuickMenu, () => { });
         Pause(0.7);
+        Tap(() => _accept = true, 0.4);
         Tap(() => _vertical = 1, 0.05);
         Tap(() => _vertical = 0, 0.5);
         Do(() => _accept = true);
@@ -916,6 +940,9 @@ public sealed class Script
         When(() => _main.Stage == Stage.QuickMenu, () => { });
         Pause(0.7);
         Shot("11-quick-menu");
+        Do(() => _accept = true);
+        Pause(0.5);
+        Shot("11b-quick-menu-panel");
         Do(() => _vertical = 1);
         Pause(0.05);
         Do(() => _vertical = 0);
@@ -998,6 +1025,7 @@ public sealed class Script
         When(() => _main.Stage == Stage.QuickMenu, () => { });
         Pause(0.7);
         Expect("and stays away under the quick menu, where the game is still heard", () => _main.Ambience.Playing == Atmosphere.Off);
+        Tap(() => _accept = true, 0.4);
         Down();
         Do(() => _accept = true);
         When(() => _main.Stage == Stage.Home, () => { });
@@ -1099,7 +1127,9 @@ public sealed class Script
         Shot("03-in-game");
         Do(() => _menu = true);
         When(() => _main.Stage == Stage.QuickMenu, () => { });
-        Do(() => _vertical = 1);
+        // The game's tile, its panel, and there the second row.
+        When(() => _main.Quick.FocusedTile?.Id == "game", () => _accept = true);
+        When(() => _main.Quick.Page == "game", () => _vertical = 1);
         Pause(0.05);
         Do(() => _vertical = 0);
         Pause(0.3);
@@ -1150,7 +1180,9 @@ public sealed class Script
         // Out the way the launcher script goes: close the game from the menu, then leave.
         Do(() => _menu = true);
         When(() => _main.Stage == Stage.QuickMenu, () => { });
-        Do(() => _vertical = 1);
+        // The game's tile, its panel, and there the second row.
+        When(() => _main.Quick.FocusedTile?.Id == "game", () => _accept = true);
+        When(() => _main.Quick.Page == "game", () => _vertical = 1);
         Pause(0.05);
         Do(() => _vertical = 0);
         Pause(0.3);
@@ -1182,9 +1214,9 @@ public sealed class Script
         void MenuRow()
         {
             Tap(() => _menu = true, 0.6);
-            Expect("the menu offers the hidden games", () => _main.HomeMenuOpen && _main.Quick.Items.Any(i => i.Id == "hidden"));
-            Do(() => _vertical = 1);
-            When(() => _main.Quick.Focused?.Id == "hidden", () => _vertical = 0);
+            Expect("the menu offers the hidden games", () => _main.HomeMenuOpen && _main.Quick.OnBar && _main.Quick.Tiles.Any(t => t is { Id: "hidden", Acts: true }));
+            Do(() => _direction = 1);
+            When(() => _main.Quick.FocusedTile?.Id == "hidden", () => _direction = 0);
             Pause(0.3);
         }
         void Write(string pin, string title)
