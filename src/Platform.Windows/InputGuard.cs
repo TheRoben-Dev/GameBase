@@ -87,7 +87,7 @@ public sealed class InputGuard : IInputGuard, IDisposable
         ready.Wait();
 
         for (var i = 0; i < _pads.Length; i++) _pads[i] = new(options.Combo, options.MenuHold, options.ExitHold);
-        _reportedHold = new(options.Combo, options.MenuHold, options.ExitHold);
+        _reportedHold = new(options.Combo, options.MenuHold, options.ExitHold, options.GuideMenu);
         _nextRefresh = DateTimeOffset.UtcNow + HookRefresh;
         _timer = new(_ => Poll(), null, PadPoll, PadPoll);
         lock (_active) _active.Add("controller");

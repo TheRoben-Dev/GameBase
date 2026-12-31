@@ -10,7 +10,7 @@ namespace App.Ui;
 /// </summary>
 public static class Controls
 {
-    public static readonly StringName Accept = "gm_accept", Cancel = "gm_cancel", X = "gm_x", Y = "gm_y", Menu = "gm_menu",
+    public static readonly StringName Accept = "gm_accept", Cancel = "gm_cancel", X = "gm_x", Y = "gm_y", Menu = "gm_menu", Guide = "gm_guide",
         Left = "gm_left", Right = "gm_right", Upper = "gm_up", Lower = "gm_down",
         Previous = "gm_prev", Next = "gm_next", PageBack = "gm_page_prev", PageOn = "gm_page_next";
 
@@ -28,6 +28,8 @@ public static class Controls
             ["gm_x"] = ([Key.X], [JoyButton.X], null),
             ["gm_y"] = ([Key.Y], [JoyButton.Y], null),
             ["gm_menu"] = ([Key.Tab], [JoyButton.Start], null),
+            // The button in the middle. Not one of the user's choosable buttons: it means the quick menu and nothing else.
+            ["gm_guide"] = ([], [JoyButton.Guide], null),
             ["gm_left"] = ([Key.Left], [JoyButton.DpadLeft], (JoyAxis.LeftX, -1)),
             ["gm_right"] = ([Key.Right], [JoyButton.DpadRight], (JoyAxis.LeftX, 1)),
             ["gm_up"] = ([Key.Up], [JoyButton.DpadUp], (JoyAxis.LeftY, -1)),

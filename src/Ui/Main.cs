@@ -764,10 +764,13 @@ public partial class Main : Control
         bool Key(Key key) => mine & typing & Settled(key.ToString(), Godot.Input.IsKeyPressed(key));
         var horizontal = (Down(Controls.Right) ? 1 : 0) - (Down(Controls.Left) ? 1 : 0);
         var vertical = (Down(Controls.Lower) ? 1 : 0) - (Down(Controls.Upper) ? 1 : 0);
+        // The Guide button means the quick menu. Over a game the Host acts on it, from the controller reports, so
+        // here it counts only on the home screen, or where the Host takes no such reports.
+        var guide = mine && !typing && (stage == Stage.Home || _pads is null) && Controls.Down(Controls.PadOnly(Controls.Guide));
         var down = new (string Name, bool Down)[]
         {
             ("accept", Down(Controls.Accept)), ("cancel", Down(Controls.Cancel) || Key(Godot.Key.Escape)), ("x", Down(Controls.X)), ("y", Down(Controls.Y)),
-            ("menu", Down(Controls.Menu) || Key(Godot.Key.Enter) || Key(Godot.Key.KpEnter)), ("previous", Down(Controls.Previous)), ("next", Down(Controls.Next)),
+            ("menu", Down(Controls.Menu) || guide || Key(Godot.Key.Enter) || Key(Godot.Key.KpEnter)), ("previous", Down(Controls.Previous)), ("next", Down(Controls.Next)),
             ("pageBack", Down(Controls.PageBack)), ("pageOn", Down(Controls.PageOn)),
         };
         if (typing != _wasTyping)

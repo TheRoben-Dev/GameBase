@@ -47,6 +47,18 @@ public class InputTests
     private static HoldDetector New() => new(Combo, TimeSpan.FromMilliseconds(600), TimeSpan.FromSeconds(3));
 
     [Fact]
+    public void A_press_of_the_guide_button_is_the_menu_signal_once_per_press_and_only_where_asked_for()
+    {
+        HoldDetector Guided() => new(Combo, TimeSpan.FromMilliseconds(600), TimeSpan.FromSeconds(3), guide: true);
+        Assert.Equal([(0.0, InputSignal.Menu), (1.0, InputSignal.Menu)],
+            Feed(Guided(), (0, 0.5, PadButtons.Guide), (0.5, 1, PadButtons.None), (1, 5, PadButtons.Guide | PadButtons.A)));
+        Assert.Empty(Feed(New(), (0, 5, PadButtons.Guide)));
+        // The held combination is not disturbed by it, and the way out still comes.
+        Assert.Equal([(0.0, InputSignal.Menu), (0.6, InputSignal.Menu), (3.0, InputSignal.Exit)], Feed(Guided(), (0, 4, Combo | PadButtons.Guide)));
+        Assert.Equal([(0.6, InputSignal.Menu), (1.0, InputSignal.Menu), (3.0, InputSignal.Exit)], Feed(Guided(), (0, 1, Combo), (1, 4, Combo | PadButtons.Guide)));
+    }
+
+    [Fact]
     public void A_short_hold_opens_the_menu_once()
     {
         var signals = Feed(New(), (0, 1.5, Combo | PadButtons.A), (1.5, 2, PadButtons.None));
@@ -102,7 +114,8 @@ public class InputTests
     [Theory]
     [InlineData(0x0030, 0, 0, 0, 0, true)]
     [InlineData(0xF3FF, 1, -1, 0.5, -0.5, true)]
-    [InlineData(0x0400, 0, 0, 0, 0, false)]   // not a button
+    [InlineData(0x0400, 0, 0, 0, 0, true)]    // the Guide button, which only the UI can report
+    [InlineData(0x0800, 0, 0, 0, 0, false)]   // not a button
     [InlineData(-1, 0, 0, 0, 0, false)]
     [InlineData(0x10000, 0, 0, 0, 0, false)]
     [InlineData(0, 1.5, 0, 0, 0, false)]

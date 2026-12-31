@@ -37,6 +37,8 @@ public sealed class FeatureFlags
         "Controller buttons that open the quick menu when held, and exit to the desktop when held longer.");
     public static readonly FlagDefinition MenuHoldMs = new("input.menuHoldMs", "600",
         "How long the combination is held before the quick menu opens. 0 turns this off.");
+    public static readonly FlagDefinition GuideMenu = new("input.guideMenu", "on",
+        "A controller's Guide button (the one in the middle) opens and closes the quick menu over a game, where the button reaches this program.", "on", "off");
     public static readonly FlagDefinition ExitHoldMs = new("input.exitHoldMs", "3000",
         "How long the combination is held before the session exits to the desktop. 0 turns this off.");
     public static readonly FlagDefinition ExitShortcut = new("input.exitShortcut", "ctrl+alt+backspace",
@@ -117,7 +119,7 @@ public sealed class FeatureFlags
     public static IReadOnlyList<FlagDefinition> All { get; } =
         [ExitDetection, ExitGraceMs, SteamStaleMs, LaunchTimeoutMs, RefocusLimit, RefocusPeriodMs,
          TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode, StrictDesktop,
-         AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
+         AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, GuideMenu, ExitHoldMs, ExitShortcut,
          SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, ReportedPads, UpdateCheck, UpdateSource,
          SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamRespectHidden, SteamArtDownload, SteamCallsPerDay,
          StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind, PlaytimeCount, QuickBrightness, QuickRadios, FrameRate, PresentMonPath, PresentMonOutput, ProcessorLimit];

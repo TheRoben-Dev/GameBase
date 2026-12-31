@@ -111,7 +111,7 @@ public sealed class SimWorld(TimeProvider time)
             if (PointerMode && !_textButtonLive) _textButton.Begin(state.Buttons);
             _textButtonLive = PointerMode;
             text = PointerMode && _textButton.Update(state.Buttons);
-            if (!ReferenceEquals(options, _reportedFor)) (_reportedFor, _reportedHold) = (options, new(options.Combo, options.MenuHold, options.ExitHold));
+            if (!ReferenceEquals(options, _reportedFor)) (_reportedFor, _reportedHold) = (options, new(options.Combo, options.MenuHold, options.ExitHold, options.GuideMenu));
             signal = _reportedHold!.Update(state.Buttons, time.GetUtcNow());
             if (options.PointerCombo != PadButtons.None)
             {

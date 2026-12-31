@@ -143,6 +143,7 @@ These work whatever has focus and whatever the UI is doing, because the Host han
 | Hold **Back+Start** (View+Menu) for 3 seconds | Exit to the desktop, now | `input.combo`, `input.exitHoldMs` |
 | Hold **Back+Start** for 0.6 seconds | Open or close the quick menu | `input.menuHoldMs` |
 | **Windows key** alone | Open or close the quick menu | `input.blockKeys` |
+| **Guide** button, as the UI reports it (the Host's documented XInput state does not have it) | Open or close the quick menu | `input.guideMenu` |
 | **Back + right stick click** | Controller as mouse, on or off | `input.pointerCombo` |
 
 The exit shortcut is a registered hotkey. If another program already holds that shortcut, the keyboard hook catches it instead, and `--self-test` says so. The Host reads controllers with XInput. Controllers that are not XInput devices (PlayStation, Switch Pro, others in their own modes) are read by the UI, whose engine knows them, and the UI passes on what it sees (`input.reportedPads`, D-044). The Host forgets such a report after 0.4 seconds, so a UI that stops can never leave a button held.

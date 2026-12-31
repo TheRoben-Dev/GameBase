@@ -221,6 +221,7 @@ public sealed class SessionEngine : IDisposable
             MenuHold: flags.GetMs(FeatureFlags.MenuHoldMs), ExitHold: flags.GetMs(FeatureFlags.ExitHoldMs),
             ExitShortcut: Shortcut.Parse(flags.Get(FeatureFlags.ExitShortcut))
                 ?? Unreadable(FeatureFlags.ExitShortcut, Shortcut.Parse(FeatureFlags.ExitShortcut.Default)!),
+            GuideMenu: flags.IsOn(FeatureFlags.GuideMenu),
             PointerCombo: Shortcut.ParseButtons(flags.Get(FeatureFlags.PointerCombo)) ?? PadButtons.None,
             PointerMove: flags.Get(FeatureFlags.PointerMove));
         _surface = flags.IsOn(FeatureFlags.SurfaceWindows);
