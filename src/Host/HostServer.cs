@@ -359,6 +359,9 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                     // One answer for the whole game: every copy carries it, so that no other copy says otherwise.
                     var copies = Copies(option.GameId);
                     var byStore = copies.Any(library.HiddenInStore);
+                    // Hiding needs no PIN. Showing again does, also for a program that knows the game's id without having been shown it.
+                    if (!option.On && !_hiddenUnlocked && App.Library.MergedLibrary.HiddenBy(copies, Choice, hiddenPin is null ? null : library.HiddenInStore) is not null)
+                        return new Failure("locked", "The hidden games are locked");
                     var kept = true;
                     foreach (var copy in copies) kept &= choices.SetHidden(copy.Id, option.On == byStore ? null : option.On);
                     if (!kept) return new Failure("failed", "The setting could not be saved");

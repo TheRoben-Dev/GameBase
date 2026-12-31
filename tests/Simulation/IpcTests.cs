@@ -129,6 +129,9 @@ public sealed class IpcTests : IAsyncLifetime
         Assert.True(new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")).For("sim:5001").Hidden);
         // It can still be asked for by its id, as a game that runs or a link to it would.
         Assert.StartsWith("no-pin", (await Refused(client, new UnlockHidden("1234"))).Message);
+        // Showing it again is behind the lock, also for whoever knows its id without having been shown the game.
+        Assert.StartsWith("locked", (await Refused(client, new SetGameOption("sim:5001", "hidden", false))).Message);
+        Assert.True(new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")).For("sim:5001").Hidden);
 
         // A PIN is four or six digits and nothing else.
         foreach (var bad in new[] { "", "123", "12345", "1234567", "12a4", "١٢٣٤", new string('1', 5000) })

@@ -33,6 +33,8 @@ The **session engine** in `src/Core` owns all decisions and runs on one thread. 
 
 - Later: more settings for a single game. There are two kinds so far: keep the Windows shell running, and the display while it runs (resolution, refresh rate, HDR).
 - Done in 1.1.1: friends' pictures are fetched and kept (D-087).
+- Later, from 1.2.0: games hidden in GOG Galaxy are still left out entirely; they could sit behind the same PIN as Steam's (D-088).
+- Later, from 1.2.0: the wait after wrong PINs starts over when GameBase is started again.
 - Later, from 1.1.1: chat while a game runs. Steam's windows are only invited at the home screen and in the menu; over a game the chat is still sent behind, and Steam's own overlay is the way to chat there.
 - Later: emulators and game folders are set up in a file ([OWN-GAMES.md](OWN-GAMES.md)); programs from the Start menu are added on screen. An on-screen editor for emulators and for programs outside the Start menu is not built.
 - With a certificate: the controller pointer cannot click or write into a window that runs with administrator rights (Windows does not let a normal program send input to it). Launchers that ask for those rights need a mouse until the release is signed and the focus helper can be installed.

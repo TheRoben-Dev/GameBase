@@ -221,6 +221,11 @@ Write-Host $stores.Text
 Check ($stores.Code -eq 0 -and (Test-Path (Join-Path $Shots 'stores\stores-passed.txt'))) "the store picker, match corrections, an added program and the stores' rows in Settings each did their job (code $($stores.Code))"
 Say "Installed copy: the scripted walk through several stores passed all its checks, with $(@(Pictures 'stores').Count) screenshots"
 
+$hidden = RunHost (@('--demo') + (UiArgs 'hidden' 'hidden')) 300
+Write-Host $hidden.Text
+Check ($hidden.Code -eq 0 -and (Test-Path (Join-Path $Shots 'hidden\hidden-passed.txt'))) "hiding a game, the PIN before the hidden games and showing the game again each did their job (code $($hidden.Code))"
+Say "Installed copy: the scripted walk through hiding a game and the PIN passed all its checks, with $(@(Pictures 'hidden').Count) screenshots"
+
 $typing = RunHost (@('--demo') + (UiArgs 'typing' 'typing')) 300
 Write-Host $typing.Text
 Check ($typing.Code -eq 0 -and (Test-Path (Join-Path $Shots 'typing\typing-passed.txt'))) "a simulated launcher that asks for a name got it from the on-screen keyboard and started the game (code $($typing.Code))"
