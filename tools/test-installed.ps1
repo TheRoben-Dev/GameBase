@@ -44,10 +44,15 @@ function ShowLogs {
     }
 }
 # Runs the installed Host and waits for it. It has no console, so its output goes to files.
-function RunHost([string[]] $arguments, [int] $seconds = 120) {
+function RunHost([string[]] $arguments, [int] $seconds = 120, [string] $typed = $null) {
     $out = Join-Path $env:TEMP ("gm-out-" + [guid]::NewGuid().ToString('N') + ".txt")
     $quoted = $arguments | ForEach-Object { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }
     $parameters = @{ FilePath = $program; PassThru = $true; RedirectStandardOutput = $out; RedirectStandardError = "$out.err" }
+    if ($typed) {
+        # What the program reads from its standard input, as a file.
+        Set-Content -Path "$out.in" -Value $typed -Encoding ascii
+        $parameters.RedirectStandardInput = "$out.in"
+    }
     if ($quoted) { $parameters.ArgumentList = $quoted }
     $process = Start-Process @parameters
     $null = $process.Handle  # without this, PowerShell forgets the exit code
@@ -145,6 +150,16 @@ $selfTest = RunHost @('--self-test', '--with-explorer') 180
 Write-Host $selfTest.Text
 Check ($selfTest.Code -eq 0) "the installed copy passes its self-test, including closing and restoring Explorer with the installed Watchdog"
 Say "Installed copy: self-test passed, with Explorer closed and restored once by the installed Watchdog"
+
+# The Steam key's path through the installed program: the store for secrets is asked, and Steam itself is asked
+# about a key that is none. Up to 1.0.1 no key could be kept on Windows, and nothing here went near it.
+$status = RunHost @('--steam-status')
+Check ($status.Code -eq 0 -and $status.Text -match 'No Steam key is kept') "--steam-status answers that no key is kept (code $($status.Code): '$($status.Text)')"
+$refused = RunHost @('--steam-sign-in', '76561197960287930') 60 '0123456789ABCDEF0123456789ABCDEF'
+Check ($refused.Code -eq 1 -and $refused.Text -match 'did not accept this key|could not be reached|not answering') "a made-up Steam key is refused by Steam itself, or Steam is not reachable from here (code $($refused.Code): '$($refused.Text)')"
+Say "Installed copy: a made-up Steam key, asked of Steam's real service: $($refused.Text)"
+$status = RunHost @('--steam-status')
+Check ($status.Text -match 'No Steam key is kept') "nothing was kept of the refused key"
 
 # ---------------------------------------------------------------- first start, as from the Start menu
 $first = RunHost (UiArgs 'preview' 'first-start') 240

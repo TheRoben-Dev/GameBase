@@ -20,6 +20,29 @@ public class ServiceTests
     }
 
     [Fact]
+    public void A_steam_key_is_kept_and_found_again_under_the_names_the_app_really_uses()
+    {
+        // Up to 1.0.1 the test above was the only one, with a name of its own. The names the Steam key is kept
+        // under have a dot, which this store refused: no key was ever kept on a Windows PC.
+        var folder = Directory.CreateTempSubdirectory().FullName;
+        const string key = "0123456789ABCDEF0123456789ABCDEF";
+        const ulong id = 76561197960287930;
+        var keys = new App.Stores.Steam.SteamKeySignIn(new SecretStore(folder));
+        Assert.Null(keys.Current);
+        keys.Keep(new(key, id));
+        var again = new App.Stores.Steam.SteamKeySignIn(new SecretStore(folder));
+        Assert.Equal(new App.Stores.Steam.SteamCredentials(key, id), again.Current);
+        var files = Directory.GetFiles(folder);
+        Assert.Equal(2, files.Length);
+        Assert.All(files, file => Assert.DoesNotContain(key, File.ReadAllText(file)));
+        Assert.Equal(2, new SecretStore(folder).Names.Count);
+        again.Forget();
+        Assert.Empty(Directory.GetFiles(folder));
+        Assert.Null(new App.Stores.Steam.SteamKeySignIn(new SecretStore(folder)).Current);
+        Support.Report("Steam key: kept encrypted under its real names, found again by a new start, and removed");
+    }
+
+    [Fact]
     public void The_volume_is_read_and_setting_it_to_itself_changes_nothing()
     {
         var audio = new AudioControl();

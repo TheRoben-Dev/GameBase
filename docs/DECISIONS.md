@@ -164,6 +164,8 @@ Newest last. Each entry says what was chosen and why.
 
 **D-081 · What a session needs is never answered behind a question to Windows.** The Host answers one connection's requests in the order they came, which keeps a controller's reports and a sequence of menu actions in order. Requests that ask Windows something (volume, brightness, radios, power plans, frame rates, diagnostics) can take as long as Windows likes. They now wait in a line of their own. Entering, leaving, starting and closing a game, the menu, the controller and power-off are answered at once, whatever the other line is doing. A request that runs longer than a second is written to the log with its name.
 
+**D-082 · What a secret may be called is decided in one place, and the simulator refuses what Windows refuses.** A secret's name becomes a file name on Windows. The rule that keeps it inside its folder (letters, digits, `.`, `-`, `_`; a letter or digit at both ends; no two dots in a row; at most 64 characters) is `SecretNames` in Core, and every `ISecretStore` throws for anything else. Before 1.0.2 only the Windows store had a rule, a stricter one than the names in use, and the simulator had none: every test passed and no Windows PC could keep a Steam key. More generally: where an implementation for Windows refuses input, the refusal is written in Core and the simulator applies it too.
+
 ## Dependencies
 
 | Package | Used by | Why |

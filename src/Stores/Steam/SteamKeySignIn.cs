@@ -28,7 +28,7 @@ public sealed class SteamKeySignIn(ISecretStore secrets) : ISteamSignIn
                     if (secrets.Get(KeyName) is { Length: 32 } key && ulong.TryParse(secrets.Get(IdName), NumberStyles.None, CultureInfo.InvariantCulture, out var id) && SteamFiles.IsPersonId(id))
                         _current = new(key, id);
                 }
-                catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.Cryptography.CryptographicException) { }
                 return _current;
             }
         }

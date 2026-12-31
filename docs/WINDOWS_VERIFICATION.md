@@ -96,6 +96,8 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | The real Host at the home screen, with a window beyond every screen that takes the keyboard four times: the UI's window has the keyboard back or was told to listen regardless, the controller is no mouse for it, the window is still there, and leaving is announced before the desktop is back | VERIFIED-CI | `HostSessionTests` |
 | A minimized window and a window beyond every screen are described as out of sight | VERIFIED-CI | `ForegroundTests` |
 | The exit shortcut asked through hotkey and key block together leaves; a Windows key held since before the session is released to Windows and the shortcut still works | VERIFIED-CI | `InputGuardTests` |
+| A Steam key is kept encrypted under the names the app really uses, found again by a new start, and removed | VERIFIED-CI | `ServiceTests` |
+| The installed copy says that no Steam key is kept, asks Steam's real service about a made-up key, is refused in words, and keeps nothing | VERIFIED-CI | `tools/test-installed.ps1` |
 
 ## Desktop recovery
 
@@ -342,13 +344,13 @@ If it fails: Say which games have no picture. `steam.artDownload` = `off` stops 
 Code:        src/Stores/Steam/SteamArt.cs, src/Ui/Artwork.cs
 
 ### WV-045: Signing in with your own Steam key
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against a stand-in web server; no real key was ever used)
-Risk:        Medium
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against a stand-in web server; VERIFIED-CI for keeping a key encrypted under its real names and for a made-up key refused by Steam's real service; no real key was ever used). Failed on the owner's PC up to 1.0.1 for every key; fixed in 1.0.2, not yet tried there
+Risk:        High
 Steps:       1. Get a key at https://steamcommunity.com/dev/apikey and copy it. 2. In GameBase: Settings, Stores and accounts, Enter your Steam Web API key, choose Paste on the keyboard, then Done. (Or in PowerShell: `Get-Clipboard | & "$env:LOCALAPPDATA\GameBase.App\current\GameBase.Host.exe" --steam-sign-in`.) 3. Look at Settings again, then at the library and at Friends. 4. Export diagnostics and search the zip for the key.
 Expected:    2. Only the last four characters of the key are readable while typing. "Connected to Steam as <your Steam name>". 3. "Connected"; the library also lists games that are not installed, Friends lists your friends. 4. The key is nowhere in the zip or the logs. Playtime now matches Steam's own numbers
 Assumption:  The Web API answers as documented at https://partner.steamgames.com/doc/webapi; the installed Host can read piped input (see WV-029 for its output)
-If it fails: Quote the sentence it printed. "Nothing for this account" means the profile's game details are private
-Code:        src/Host/StoreCommand.cs, src/Stores/Steam/SteamWebApi.cs, src/Stores/Steam/SteamKeySignIn.cs
+If it fails: Quote the sentence it printed. "Nothing for this account" means the profile's game details are private. "This PC could not store it" means Steam said yes and the file could not be written: send the diagnostics file (`steam.sign-in.not-kept` in the Host's log names the kind of error)
+Code:        src/Host/StoreCommand.cs, src/Stores/Steam/SteamWebApi.cs, src/Stores/Steam/SteamKeySignIn.cs, src/Core/Platform/Interfaces.cs (SecretNames)
 
 ## The other stores
 

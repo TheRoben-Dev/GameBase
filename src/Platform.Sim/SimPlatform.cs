@@ -173,9 +173,10 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
         return true;
     }
 
-    public void Set(string name, string secret) => _secrets[name] = secret;
-    public string? Get(string name) => _secrets.GetValueOrDefault(name);
-    public void Delete(string name) => _secrets.Remove(name);
+    // The same names as on Windows are taken and refused, so that a name Windows would refuse fails here first.
+    public void Set(string name, string secret) => _secrets[SecretNames.Checked(name)] = secret;
+    public string? Get(string name) => _secrets.GetValueOrDefault(SecretNames.Checked(name));
+    public void Delete(string name) => _secrets.Remove(SecretNames.Checked(name));
     public IReadOnlyList<string> Names => [.. _secrets.Keys];
 
     public SystemSummary Describe() => new("Simulated Windows 11", "26100.0", "Simulated CPU", 8, 16384, ["Simulated GPU"]);

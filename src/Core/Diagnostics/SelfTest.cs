@@ -107,9 +107,11 @@ public sealed class SelfTest(PlatformServices os, AppPaths paths, Func<SnapshotS
         Check("Network state can be read", () => (CheckStatus.Pass, os.Network.IsOnline ? "online" : "offline"));
         Check("Secrets can be stored", () =>
         {
-            os.Secrets.Set("self-test", "value");
-            var ok = os.Secrets.Get("self-test") == "value";
-            os.Secrets.Delete("self-test");
+            // A name shaped like the ones in use, dot included: a store that refuses those is of no use.
+            const string name = "self-test.check";
+            os.Secrets.Set(name, "value");
+            var ok = os.Secrets.Get(name) == "value";
+            os.Secrets.Delete(name);
             return (ok ? CheckStatus.Pass : CheckStatus.Fail, "");
         });
 

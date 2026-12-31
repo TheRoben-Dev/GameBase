@@ -42,8 +42,22 @@ public sealed class SteamStore(ISteamRuntime steam, SteamWebApi api, SteamArt ar
         }
         var credentials = new SteamCredentials(secret.ToUpperInvariant(), id);
         var answer = await api.CheckAsync(credentials, ct).ConfigureAwait(false);
-        if (!answer.Ok) return answer.Problem;
-        keys.Keep(credentials);
+        if (!answer.Ok)
+        {
+            log.Warn("steam.sign-in.refused", ("problem", answer.Problem), ("localAccount", string.IsNullOrWhiteSpace(account)));
+            return answer.Problem;
+        }
+        try
+        {
+            keys.Keep(credentials);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or System.Security.Cryptography.CryptographicException)
+        {
+            // Steam said yes and the PC could not keep it. That is another problem than a key Steam refuses, and
+            // the user is told so. Only the kind of error is written down: its text could hold a path with a name.
+            log.Warn("steam.sign-in.not-kept", ("error", e.GetType().Name));
+            return StoreProblem.NotKept;
+        }
         log.Info("steam.signed-in", ("localAccount", string.IsNullOrWhiteSpace(account)));
         return answer;
     }

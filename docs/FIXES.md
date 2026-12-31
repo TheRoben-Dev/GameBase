@@ -2,6 +2,17 @@
 
 What running on real Windows hardware has shown, newest first. An entry in [WINDOWS_VERIFICATION.md](WINDOWS_VERIFICATION.md) becomes `VERIFIED-LIVE` only when the owner has confirmed it on a PC.
 
+## 2026-12-31 · 0.2.0 to 1.0.1 · No Steam key was accepted: "The key could not be checked. It was not saved."
+
+- **Entry:** WV-045.
+- **Seen:** the owner's PC, Windows 11, Settings, Stores and accounts, "Enter your Steam Web API key". An existing key and a freshly made one both ended with "The key could not be checked. It was not saved." (photo of the screen).
+- **Cause: confirmed in the code, and the same on every Windows PC.** Steam was asked and said yes. Then the key is stored encrypted, in a file named after what it is: `steam.webApiKey`, and `steam.steamId` beside it. The store for secrets on Windows took only letters, digits, `-` and `_` in a name, to keep a name from pointing outside its folder. A dot was refused, so storing failed, and the failure was reported with the words for "anything else". Since 0.2.0, when the key came in, no key has ever been kept on Windows.
+- **Fix:** 1.0.2. One rule for names (`SecretNames` in `src/Core/Platform/Interfaces.cs`), with the dot allowed where it cannot hurt (never first, last or doubled), used by the Windows store and by the simulator's. "Steam accepted the key, but this PC could not store it" is its own message now, and the log names the kind of error, never the key or a path.
+- **Tests added:** the rule itself (20 cases); the names in use against the rule; a store that cannot write, through the store and the command line. On the Windows runner: a key kept under its real names by the real encrypted store, found again by a second instance, and removed. On the installed copy: `--steam-status`, and a made-up key asked of Steam's real service. The self-test's check of the secret store uses a name with a dot.
+- **Why tests missed it:** three stand-ins in a row. The simulator's store for secrets took any name. The one Windows test of the real store used a name of its own, `steam-key`. The self-test used `self-test`. Nothing ever put the real names into the real store. The rule "never stub a Windows feature" was kept to the letter and missed in spirit: the contract of the feature lived only in the Windows half.
+- **Lesson applied:** a rule that only one implementation enforces belongs in the shared code, and the simulator must refuse what Windows refuses.
+- **Still open:** WV-045 with a real key. After that, everything that needs the key has never run on a real PC either: owned games that are not installed, playtime from Steam, achievements, friends (WV-040, WV-050).
+
 ## 2026-12-31 · 1.0.0 · Full session: the home screen took no key, and later "Exit to desktop" did nothing
 
 - **Entries:** WV-095, WV-096, WV-097, WV-010, WV-011.

@@ -216,6 +216,25 @@ public interface IPowerController
     void Perform(PowerAction action);
 }
 
+/// <summary>
+/// One rule for what a secret may be called, for every secret store. A name becomes a file name on Windows, so it
+/// is letters, digits, '.', '-' and '_' only, with a letter or digit at both ends and never two dots in a row.
+/// Versions up to 1.0.1 had this rule in the Windows store alone, without the dot, while the Steam key was kept
+/// under names with a dot: the simulator took them, and Windows refused every key.
+/// </summary>
+public static class SecretNames
+{
+    public const int MaxLength = 64;
+
+    public static bool IsValid(string? name) =>
+        name is { Length: > 0 and <= MaxLength } && char.IsAsciiLetterOrDigit(name[0]) && char.IsAsciiLetterOrDigit(name[^1])
+        && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_') && !name.Contains("..", StringComparison.Ordinal);
+
+    /// <exception cref="ArgumentException">The name is not one a secret may have.</exception>
+    public static string Checked(string name) => IsValid(name) ? name : throw new ArgumentException("Invalid secret name", nameof(name));
+}
+
+/// <summary>Every implementation takes exactly the names <see cref="SecretNames.IsValid"/> allows and throws <see cref="ArgumentException"/> for others.</summary>
 public interface ISecretStore
 {
     void Set(string name, string secret);

@@ -360,6 +360,7 @@ public static class Texts
         "keyRefused" => "Steam did not accept this key. It has 32 letters and digits.",
         "notSignedIn" => "No Steam account was found on this PC. Sign in to Steam once, then try again.",
         "private" => "Steam accepted the key, but the account's profile hides its games from it.",
+        "notKept" => "Steam accepted the key, but this PC could not store it. It was not saved.",
         "offline" => "No connection to Steam. The key was not saved.",
         "busy" => "Steam is not answering right now. The key was not saved.",
         "dailyLimit" => "Today's limit of questions to Steam is used up. Try again tomorrow.",

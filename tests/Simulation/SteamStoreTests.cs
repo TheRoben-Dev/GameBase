@@ -255,10 +255,10 @@ public sealed class SteamStoreTests : IDisposable
         Assert.Contains("did not accept", refused.Said);
         Assert.Empty(_web.Asked);
 
-        _web.Answer("GetPlayerSummaries", """{"response":{"players":[{"steamid":"1","personaname":"Roben"}]}}""");
+        _web.Answer("GetPlayerSummaries", """{"response":{"players":[{"steamid":"1","personaname":"Couch Player"}]}}""");
         var done = await Run(Key.ToLowerInvariant() + "\r\nsecond line that is ignored", "--steam-sign-in");
         Assert.Equal(0, done.Code);
-        Assert.StartsWith("Signed in as Roben.", done.Said);
+        Assert.StartsWith("Signed in as Couch Player.", done.Said);
         Assert.True(store.SignedIn);
         Assert.DoesNotContain(Key, done.Said + string.Join("\n", _log.Lines), StringComparison.OrdinalIgnoreCase);
         Assert.Contains("is kept", (await Run("", "--steam-status")).Said);
@@ -269,12 +269,57 @@ public sealed class SteamStoreTests : IDisposable
         Assert.Equal(2, await App.Host.StoreCommand.RunAsync(["--steam-status"], null, TextReader.Null, new StringWriter(), Ct));
     }
 
+    /// <summary>A secret store that takes names and gives back what it was given, and cannot write.</summary>
+    private sealed class FullDisk : ISecretStore
+    {
+        public void Set(string name, string secret) => throw new IOException(@"There is not enough space on the disk: C:\Users\someone\secrets");
+        public string? Get(string name) => null;
+        public void Delete(string name) { }
+        public IReadOnlyList<string> Names => [];
+    }
+
+    [Fact]
+    public async Task A_key_steam_accepted_that_the_pc_cannot_keep_is_reported_as_exactly_that()
+    {
+        // Versions up to 1.0.1 said "The key could not be checked" for this, on every Windows PC, for every key:
+        // the store for secrets on Windows refused the names the key was kept under.
+        var keys = new SteamKeySignIn(new FullDisk());
+        var http = new HttpClient(_web);
+        var store = new SteamStore(_rig.Os.Steam, new(http, keys, new(100, _rig.Time, () => _calls, (day, count) => _calls = (day, count)), _log),
+            new(() => null, Path.Combine(_rig.Home, "cache", "art"), http, _log, _rig.Time), new(), _log, keys);
+        _web.Answer("GetPlayerSummaries", """{"response":{"players":[{"steamid":"1","personaname":"Couch Player"}]}}""");
+        var answer = await store.SignInAsync(Key, null, Ct);
+        Assert.Equal(StoreProblem.NotKept, answer.Problem);
+        Assert.False(store.SignedIn);
+        var said = new StringWriter();
+        Assert.Equal(1, await App.Host.StoreCommand.RunAsync(["--steam-sign-in"], store, new StringReader(Key), said, Ct));
+        Assert.Contains("could not store it", said.ToString());
+        var log = string.Join("\n", _log.Lines);
+        Assert.Contains("steam.sign-in.not-kept", log);
+        // Neither the key nor the path with a name in it is written down.
+        Assert.DoesNotContain(Key, log, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("someone", log);
+    }
+
+    [Fact]
+    public void The_key_is_kept_under_names_that_every_store_for_secrets_takes()
+    {
+        Assert.True(SecretNames.IsValid(SteamKeySignIn.KeyName), SteamKeySignIn.KeyName);
+        Assert.True(SecretNames.IsValid(SteamKeySignIn.IdName), SteamKeySignIn.IdName);
+        var keys = new SteamKeySignIn(_rig.Os.Secrets);
+        keys.Keep(new(Key, SimSteam.UserId));
+        Assert.Equal(new SteamCredentials(Key, SimSteam.UserId), new SteamKeySignIn(_rig.Os.Secrets).Current);
+        // The simulator refuses what Windows refuses, so that a wrong name fails here and not on someone's PC.
+        Assert.Throws<ArgumentException>(() => _rig.Os.Secrets.Set("../escape", "x"));
+        Assert.Throws<ArgumentException>(() => _rig.Os.Secrets.Get("a/b"));
+    }
+
     [Fact]
     public async Task A_key_is_checked_by_asking_for_its_own_account()
     {
-        _web.Answer("GetPlayerSummaries", """{"response":{"players":[{"steamid":"1","personaname":"Roben"}]}}""");
+        _web.Answer("GetPlayerSummaries", """{"response":{"players":[{"steamid":"1","personaname":"Couch Player"}]}}""");
         var api = new SteamWebApi(new HttpClient(_web), _signIn, new(10, _rig.Time, () => null, (_, _) => { }), _log);
-        Assert.Equal("Roben", (await api.CheckAsync(new(Key, SimSteam.UserId), Ct)).Value);
+        Assert.Equal("Couch Player", (await api.CheckAsync(new(Key, SimSteam.UserId), Ct)).Value);
         _web.Answer("GetPlayerSummaries", "", HttpStatusCode.Forbidden);
         Assert.Equal(StoreProblem.KeyRefused, (await api.CheckAsync(new("wrong", SimSteam.UserId), Ct)).Problem);
     }

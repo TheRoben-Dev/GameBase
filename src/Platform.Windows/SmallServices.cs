@@ -202,8 +202,7 @@ public sealed class PowerController : IPowerController
 /// <summary>One DPAPI-encrypted file per secret, readable only by the current Windows user.</summary>
 public sealed class SecretStore(string directory) : ISecretStore
 {
-    private string PathOf(string name) => name.Length > 0 && name.All(c => char.IsAsciiLetterOrDigit(c) || c is '-' or '_')
-        ? Path.Combine(directory, name + ".bin") : throw new ArgumentException("Invalid secret name", nameof(name));
+    private string PathOf(string name) => Path.Combine(directory, SecretNames.Checked(name) + ".bin");
 
     public void Set(string name, string secret)
     {

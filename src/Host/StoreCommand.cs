@@ -58,6 +58,7 @@ public static class StoreCommand
                 : "That is not a SteamID64. It has 17 digits and starts with 7656.",
             StoreProblem.Private => "The key works, but Steam shows nothing for this account. Set \"Game details\" to public in Steam's privacy settings, or check the SteamID64.",
             StoreProblem.Offline => "Steam could not be reached. Nothing was kept. Try again when the PC is online.",
+            StoreProblem.NotKept => "Steam accepted the key, but this PC could not store it. Nothing was kept.",
             StoreProblem.Busy or StoreProblem.DailyLimit => "Steam is not answering right now. Nothing was kept. Try again later.",
             _ => "The key could not be checked or kept. Nothing was changed.",
         });
