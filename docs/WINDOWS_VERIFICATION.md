@@ -511,6 +511,42 @@ Assumption:  None beyond what CI covers
 If it fails: Export diagnostics; `ui.started` and `ui.ended-early` tell the story
 Code:        src/Host/UiSupervisor.cs, src/Core/Session/UiRestartPolicy.cs
 
+### WV-098: Every background holds the screen's refresh rate
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL and VERIFIED-CI for the UI's own work per frame with every background, `--script look` and `--script perf`; no machine it ran on had a graphics card)
+Risk:        High
+Steps:       1. Settings, Look and atmosphere. Press through Background (Soft light, Aurora, Stars, Floating lights, Waves, Grid) and Background strength, and stay on each for a few seconds. 2. With each, go home and hold right along the row. 3. Do the same on a laptop's or handheld's built-in graphics. 4. Leave and look at `ui.frames` as in WV-021.
+Expected:    Nothing stutters, on any of them. White text stays readable on every background and strength. `missed` is 0
+Assumption:  One screen-sized shader with at most 14 loops a pixel is light work for any graphics card of the last ten years
+If it fails: Say which background and which PC. Soft light is the one from before 1.1 and the lightest
+Code:        src/Ui/shaders/backdrop.gdshader, src/Ui/Backdrop.cs
+
+### WV-099: The ambient sound and the sound styles, on real speakers
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL: the loops' levels and seams are checked as numbers, and the scripted run sees them start, leave for a game and return; no machine it ran on had a sound device, so nobody has heard any of it)
+Risk:        High
+Steps:       1. Start GameBase after updating to 1.1 and listen at the home screen. 2. Settings, Look and atmosphere: press through Ambient sound (Drift, Deep, Tide, Rain, Off) and Ambient volume, then Sound style (Soft, Glass, Retro). 3. Stay on one loop for two minutes. 4. Start a game, open the quick menu over it, close the game. 5. Open Windows' volume mixer.
+Expected:    1. A quiet sound fades in (Drift at 40 %). 2. Each choice is heard at once. 3. No click and no audible seam when the 32 seconds repeat. 4. The sound fades out as the game starts, is silent under the game and under the quick menu, and fades in again at home. 5. The program is listed, and the quick menu's PC volume moves it with everything else. Nothing is unpleasant on TV speakers or headphones
+Assumption:  What was computed and measured sounds the way it was meant to, and 40 % is a good first volume
+If it fails: Ambient sound, Off, ends it. Say which loop or style and what is wrong with it
+Code:        src/Ui.Logic/AmbienceSynth.cs, src/Ui/Ambience.cs, src/Ui.Logic/SoundSynth.cs
+
+### WV-100: The livelier motion feels right at the screen's rate
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL: the numbers behind each motion are unit-tested and every scripted run passes with them; how motion feels can only be judged on a real screen)
+Risk:        Medium
+Steps:       1. At home, let the focus rest for a few seconds, then move along the row slowly and fast. 2. Do the same in the library and in the settings' lists. 3. Repeat on a 120 or 144 Hz screen if there is one. 4. Switch on Reduced motion and repeat.
+Expected:    1. The focused card breathes slightly; a light passes over a card once when it takes the focus; neighbours follow a move a moment later; cards lean a little and stand straight when they arrive. 2. The list's highlight stretches as it travels. 3. The same, smoother, not faster. 4. None of it; the background stands still
+Assumption:  Motion tuned as numbers on machines without a display reads as calm, not as restless
+If it fails: Say which motion disturbs. Reduced motion switches all of it off meanwhile
+Code:        src/Ui.Logic/Organic.cs, src/Ui/Shelf.cs, src/Ui/Card.cs, src/Ui/ListView.cs
+
+### WV-101: Your own pictures and music
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL with two small PNG pictures and WAV files in the scripted run; MP3, OGG and large photos were never tried; VERIFIED-LOCAL that an uninstall removes the two folders only while they are empty)
+Risk:        Medium
+Steps:       1. Put a few photos (JPEG from a phone or camera, a 4K PNG) into `%LOCALAPPDATA%\GameBase\backgrounds` and a few MP3 and OGG files into `%LOCALAPPDATA%\GameBase\music`. 2. Open Settings, Look and atmosphere. 3. Choose Background, Your pictures, and Ambient sound, Your music. Wait a few minutes. 4. Remove the files while the program runs and open the settings again. 5. Uninstall with files in the folders.
+Expected:    2. The two rows say how many files were found. 3. A picture shows behind the home screen with the focused game's colors as a tint and changes after a minute with a slow fade; the music plays, piece after piece, and leaves for a game like the ambient sound. Moving along the home row stays smooth while a picture is read. 4. Background and sound fall back without an error. 5. The files and their two folders are still there; everything else of GameBase is gone
+Assumption:  The engine reads the common kinds of JPEG, PNG, WebP, MP3 and OGG files; a picture is made no larger than 1920 by 1080 before it is shown
+If it fails: Say which file. A file that cannot be read is passed over
+Code:        src/Ui.Logic/Atmosphere.cs (MediaFiles), src/Ui/Backdrop.cs, src/Ui/Ambience.cs, src/Core/AppInfo.cs (UserMedia)
+
 ## The screens of milestone 6
 
 ### WV-050: The library, a game's page, friends and downloads with a real Steam account

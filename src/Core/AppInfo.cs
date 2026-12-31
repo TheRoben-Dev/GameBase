@@ -66,10 +66,22 @@ public sealed class AppPaths(string root)
         Logs, Cache, Library, Tools, Path.Combine(Root, "exports"), Path.Combine(Root, "secrets"),
     ];
 
-    /// <summary>Removes what <see cref="Owned"/> lists. Returns what could not be removed.</summary>
+    /// <summary>
+    /// Folders the program makes for the user's own files: pictures for the background and music for the home
+    /// screen. What is in them is the user's, so an uninstall never deletes it. It removes these folders only
+    /// while they are empty; with files in them they stay, and the data folder with them.
+    /// </summary>
+    public IReadOnlyList<string> UserMedia => [Path.Combine(Root, "backgrounds"), Path.Combine(Root, "music")];
+
+    /// <summary>Removes what <see cref="Owned"/> lists, and the folders for the user's own files while they are empty. Returns what could not be removed.</summary>
     public IReadOnlyList<string> RemoveOwned()
     {
         var left = new List<string>();
+        foreach (var folder in UserMedia)
+        {
+            try { if (Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any()) Directory.Delete(folder); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { left.Add(folder); }
+        }
         foreach (var path in Owned)
         {
             try

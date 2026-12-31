@@ -405,6 +405,9 @@ if (uiCommand is not null)
             // On a session desktop nobody would see the message. The copy at the door says it.
             if (!os.SessionDesktop) HostPlatform.Tell(message);
         }
+        // The session is over and the desktop is back, so there is nothing to put right. But a UI that crashed
+        // while closing, or whose scripted run failed, must not look like a clean end to whoever started this.
+        else if (supervisor.LastCode is not (null or 0)) exitCode = ExitCodes.UiEndedBadly;
         stop.CancelAfter(end == UiEnd.GaveUp ? TimeSpan.FromMilliseconds(500) : TimeSpan.Zero);
     }, CancellationToken.None);
 }
@@ -456,13 +459,15 @@ string[] Options(string name) => [.. args.Select((value, index) => (value, index
 internal static class ExitCodes
 {
     public const int Ok = 0, AlreadyRunning = 3, UiLost = 4;
+    /// <summary>Everything was put back, but the UI ended with an error code at the very end.</summary>
+    public const int UiEndedBadly = 5;
     /// <summary>From a Host on a session desktop to the copy at the door: start the demo now.</summary>
     public const int DemoAsked = 20;
     /// <summary>From a Host on a session desktop: Windows would not show that desktop. Nothing stayed changed.</summary>
     public const int StrictFailed = 24;
 
     /// <summary>The codes a Host ends with by its own decision. Anything else means it was ended or crashed.</summary>
-    public static bool Expected(int code) => code is Ok or AlreadyRunning or UiLost or DemoAsked or StrictFailed;
+    public static bool Expected(int code) => code is Ok or AlreadyRunning or UiLost or UiEndedBadly or DemoAsked or StrictFailed;
 }
 
 internal sealed class SignalHandlers : IDisposable

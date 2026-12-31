@@ -227,6 +227,36 @@ public class ConfigFileTests : IDisposable
     }
 
     [Fact]
+    public void An_uninstall_takes_the_empty_folders_for_the_users_pictures_and_music_and_never_their_files()
+    {
+        var paths = new AppPaths(_folder);
+        // The UI makes these two folders at its first start; the names are the UI's.
+        Assert.Equal([App.Ui.Logic.MediaFiles.PictureFolder, App.Ui.Logic.MediaFiles.MusicFolder], paths.UserMedia.Select(Path.GetFileName));
+        Assert.Equal(MadeByTheUi().Order(), Directory.EnumerateDirectories(_folder).Order());
+        Assert.Empty(paths.RemoveOwned());
+        Assert.False(Directory.Exists(_folder));
+
+        var photo = Path.Combine(MadeByTheUi()[0], "holiday.jpg");
+        File.WriteAllText(photo, "the user's own");
+        File.WriteAllText(paths.UiSettings, "{}");
+        Assert.Empty(paths.RemoveOwned());
+        // The picture is still there, in its folder; the empty music folder and the settings are gone.
+        Assert.Equal([photo], Directory.EnumerateFiles(_folder, "*", SearchOption.AllDirectories));
+        Assert.Equal([paths.UserMedia[0]], Directory.EnumerateFileSystemEntries(_folder));
+        File.Delete(photo);
+        Assert.Empty(paths.RemoveOwned());
+        Assert.False(Directory.Exists(_folder));
+        Directory.CreateDirectory(_folder);
+
+        string[] MadeByTheUi()
+        {
+            var found = App.Ui.Logic.MediaFiles.Scan(_folder);
+            Assert.Empty(found.Pictures);
+            return [.. paths.UserMedia];
+        }
+    }
+
+    [Fact]
     public void Every_path_the_program_names_in_its_data_folder_is_on_the_uninstall_list()
     {
         var paths = new AppPaths(_folder);

@@ -46,6 +46,12 @@ public sealed class UiSupervisor(UiCommand command, IReadOnlyList<string> argume
     /// <summary>Starts counted since the Host began. The first one is 1.</summary>
     public int Starts { get; private set; }
 
+    /// <summary>
+    /// The code the UI ended with when it ended for good, by itself. Not 0 means it crashed on its way out, or a
+    /// scripted run in it failed: nothing the user sees, since the session was over, but nothing to pass over either.
+    /// </summary>
+    public int? LastCode { get; private set; }
+
     /// <param name="needed">Asked with the exit code when the UI ended: false when that was expected, for example after the session.</param>
     public async Task<UiEnd> RunAsync(Func<int, bool> needed, CancellationToken stop)
     {
@@ -74,7 +80,9 @@ public sealed class UiSupervisor(UiCommand command, IReadOnlyList<string> argume
 
             if (code is { } ended && !needed(ended))
             {
-                log.Info("ui.ended", ("code", code));
+                LastCode = ended;
+                if (ended == 0) log.Info("ui.ended", ("code", code));
+                else log.Warn("ui.ended-badly", ("code", code));
                 return UiEnd.Done;
             }
             var wait = policy.AfterEnd();

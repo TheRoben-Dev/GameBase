@@ -35,6 +35,8 @@ public class UiSupervisorTests
         var supervisor = new UiSupervisor(EndsAtOnce, [], Quick(4), NullLog.Instance, TimeProvider.System);
         Assert.Equal(UiEnd.Done, await supervisor.RunAsync(_ => false, TestContext.Current.CancellationToken));
         Assert.Equal(1, supervisor.Starts);
+        // It is left alone, but how it ended is kept: the Host's own exit code says when that was no clean end.
+        Assert.Equal(3, supervisor.LastCode);
     }
 
     [Fact]

@@ -132,19 +132,38 @@ public sealed class Artwork(long budgetBytes, int workers)
             _running.Add(next.Key);
             var started = next;
             var file = _files.GetValueOrDefault(next.Key);
+            Interlocked.Increment(ref _busy);
             Task.Run(() =>
             {
-                Palette? palette = null;
-                var image = file is null ? null : FromFile(file, started.Width, started.Height, out palette);
-                if (image is null)
+                try
                 {
-                    var pixels = CoverPainter.Paint(CoverDesign.For(started.GameId), started.Width, started.Height);
-                    image = Image.CreateFromData(started.Width, started.Height, false, Image.Format.Rgba8, pixels);
+                    Palette? palette = null;
+                    var image = file is null ? null : FromFile(file, started.Width, started.Height, out palette);
+                    if (image is null)
+                    {
+                        var pixels = CoverPainter.Paint(CoverDesign.For(started.GameId), started.Width, started.Height);
+                        image = Image.CreateFromData(started.Width, started.Height, false, Image.Format.Rgba8, pixels);
+                    }
+                    if (started.Mipmaps) image.GenerateMipmaps();
+                    _finished.Enqueue((started, image, palette));
                 }
-                if (started.Mipmaps) image.GenerateMipmaps();
-                _finished.Enqueue((started, image, palette));
+                finally { Interlocked.Decrement(ref _busy); }
             });
         }
+    }
+
+    private int _busy;
+
+    /// <summary>
+    /// Before the program closes: nothing new is begun, and pictures that are being made on other threads are
+    /// waited for, briefly. A thread that is still in the engine's code while the engine shuts down brings the
+    /// program down (seen as exit code 139 on the Linux test machine, in the ambient sound's first version).
+    /// </summary>
+    public void Finish()
+    {
+        _wanted.Clear();
+        var until = System.Environment.TickCount64 + 3000;
+        while (Volatile.Read(ref _busy) > 0 && System.Environment.TickCount64 < until) Thread.Sleep(5);
     }
 
     /// <summary>

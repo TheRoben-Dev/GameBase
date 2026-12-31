@@ -123,6 +123,7 @@ public partial class Main : Control
         _quitting = true;
         _link.Dispose();
         _backdrop.Finish();
+        _art.Finish();
         GetTree().Quit(1);
     }
 
@@ -436,6 +437,7 @@ public partial class Main : Control
         GD.Print($"leaving: {why}; {_stats}");
         _link.Dispose();
         _backdrop.Finish();
+        _art.Finish();
         GetTree().Quit(code);
     }
 
