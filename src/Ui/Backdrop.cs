@@ -20,6 +20,7 @@ public partial class Backdrop : ColorRect
     private int _style;
     private IReadOnlyList<string> _pictures = [];
     private bool _hasPicture;
+    private Task? _reading;
     private volatile Image? _loaded;
     private string? _loading, _shownFile;
     private bool _frontIsB;
@@ -63,6 +64,16 @@ public partial class Backdrop : ColorRect
             _material.SetShaderParameter("pic_a", default(Variant));
             _material.SetShaderParameter("pic_b", default(Variant));
         }
+    }
+
+    /// <summary>
+    /// Before the program closes: a picture that is still being read is waited for, briefly. A thread that is still
+    /// in the engine's code while the engine shuts down brings the program down.
+    /// </summary>
+    public void Finish()
+    {
+        try { _reading?.Wait(TimeSpan.FromSeconds(3)); }
+        catch (AggregateException) { }
     }
 
     /// <summary>A short swell of light: small when the focus moves, larger when a game starts.</summary>
@@ -123,7 +134,7 @@ public partial class Backdrop : ColorRect
         if (due && _loading is null && _show.Index < _pictures.Count && _pictures[_show.Index] != _shownFile)
         {
             var file = _loading = _pictures[_show.Index];
-            Task.Run(() => _loaded = Read(file));
+            _reading = Task.Run(() => _loaded = Read(file));
         }
         if (_loaded is { } image && _loading is { } loaded)
         {

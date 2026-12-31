@@ -15,8 +15,14 @@ public partial class Ambience : Node
     private readonly Shuffle _shuffle = new((uint)System.Environment.TickCount);
     private string _kind = Atmosphere.Off, _playing = Atmosphere.Off;
     private IReadOnlyList<string> _music = [];
-    private volatile AudioStream? _ready;
-    private string? _readyFor, _preparing;
+    private volatile Prepared? _ready;
+    private string? _preparing;
+
+    /// <summary>
+    /// What another thread made ready: plain bytes and nothing of the engine's. The engine's own objects are made
+    /// on the main thread, because a thread that is still making one while the program closes brings it down.
+    /// </summary>
+    private sealed record Prepared(string Kind, byte[] Data, string? File);
     private Spring _gain;
     private float _volume;
     private bool _silenced, _ended;
@@ -61,13 +67,13 @@ public partial class Ambience : Node
         else _gain.SnapTo(target);
 
         if (on && !same && _gain.Value <= 0.01f) Change();
-        if (_ready is { } stream && _readyFor is { } kind)
+        if (_ready is { } prepared)
         {
-            (_ready, _readyFor, _preparing) = (null, null, null);
-            if (kind == _kind)
+            (_ready, _preparing) = (null, null);
+            if (prepared.Kind == _kind)
             {
-                _player.Stream = stream;
-                _playing = kind;
+                _player.Stream = Stream(prepared);
+                _playing = prepared.Kind;
                 _player.StreamPaused = false;
                 _player.Play();
             }
@@ -84,7 +90,7 @@ public partial class Ambience : Node
         if (audible) _player.VolumeDb = Mathf.LinearToDb(_gain.Value * 0.5f);
     }
 
-    /// <summary>Computes the loop, or reads the next piece of music, on another thread. The frame loop never waits for either.</summary>
+    /// <summary>Computes the loop, or reads the next piece of music's file, on another thread. The frame loop never waits for either.</summary>
     private void Change()
     {
         if (_preparing is not null) return;
@@ -94,35 +100,42 @@ public partial class Ambience : Node
         var file = kind == Atmosphere.Music && _shuffle.Next(_music.Count) is >= 0 and var at ? _music[at] : null;
         Task.Run(() =>
         {
-            AudioStream? stream = null;
-            try { stream = file is null ? Loop(kind) : Piece(file); }
-            catch (Exception e) { GD.Print($"ambient sound not made: {e.GetType().Name}"); }
-            // Something that cannot be played is answered with silence that ends, so that the next piece gets its turn.
-            (_readyFor, _ready) = (kind, stream ?? new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = 8000, Data = new byte[1600] });
+            byte[] data = [];
+            try { data = file is null ? MemoryMarshal.AsBytes(AmbienceSynth.Render(kind).AsSpan()).ToArray() : new FileInfo(file).Length <= MostBytes ? File.ReadAllBytes(file) : []; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+            _ready = new(kind, data, file);
         });
     }
 
-    private static AudioStreamWav? Loop(string kind)
+    /// <summary>A piece of music larger than this is passed over. It is held in memory whole while it plays.</summary>
+    private const long MostBytes = 96L << 20;
+
+    private static AudioStream Stream(Prepared prepared)
     {
-        var samples = AmbienceSynth.Render(kind);
-        if (samples.Length == 0) return null;
-        return new()
+        AudioStream? stream = null;
+        try
         {
-            Format = AudioStreamWav.FormatEnum.Format16Bits,
-            MixRate = AmbienceSynth.SampleRate,
-            Stereo = true,
-            LoopMode = AudioStreamWav.LoopModeEnum.Forward,
-            LoopBegin = 0,
-            LoopEnd = samples.Length / 2,
-            Data = MemoryMarshal.AsBytes(samples.AsSpan()).ToArray(),
-        };
+            if (prepared.Data.Length > 0) stream = prepared.File is { } file ? Piece(file, prepared.Data) : new AudioStreamWav
+            {
+                Format = AudioStreamWav.FormatEnum.Format16Bits,
+                MixRate = AmbienceSynth.SampleRate,
+                Stereo = true,
+                LoopMode = AudioStreamWav.LoopModeEnum.Forward,
+                LoopBegin = 0,
+                LoopEnd = prepared.Data.Length / 4,
+                Data = prepared.Data,
+            };
+        }
+        catch (Exception e) { GD.Print($"ambient sound not made: {e.GetType().Name}"); }
+        // Something that cannot be played is answered with two seconds of silence, so that the next piece gets its turn.
+        return stream ?? new AudioStreamWav { Format = AudioStreamWav.FormatEnum.Format16Bits, MixRate = 8000, Data = new byte[32000] };
     }
 
-    private static AudioStream? Piece(string file) => Path.GetExtension(file).ToLowerInvariant() switch
+    private static AudioStream? Piece(string file, byte[] data) => Path.GetExtension(file).ToLowerInvariant() switch
     {
-        ".ogg" => AudioStreamOggVorbis.LoadFromFile(file),
-        ".mp3" => AudioStreamMP3.LoadFromFile(file),
-        ".wav" => AudioStreamWav.LoadFromFile(file),
+        ".ogg" => AudioStreamOggVorbis.LoadFromBuffer(data),
+        ".mp3" => new AudioStreamMP3 { Data = data },
+        ".wav" => AudioStreamWav.LoadFromBuffer(data),
         _ => null,
     };
 }
