@@ -89,6 +89,88 @@ public sealed class SessionEngine : IDisposable
     /// </summary>
     public void WelcomeNextWindow() => Post(() => _welcomeUntil = Now + WelcomeFor);
 
+    private sealed record Invitation(System.Text.RegularExpressions.Regex Process, string? Title, DateTimeOffset At, HashSet<WindowHandle> Before)
+    {
+        public DateTimeOffset Until { get; set; }
+        public bool Taken { get; set; }
+    }
+
+    private Invitation? _invited;
+    /// <summary>The window an invitation brought forward last, for a program that answers the next request with the same window.</summary>
+    private WindowHandle _invitedLast;
+    /// <summary>The windows that came in by an invitation. What the user opens from one of them comes in too.</summary>
+    private readonly HashSet<WindowHandle> _invitedWindows = [];
+    private static readonly TimeSpan InviteFor = TimeSpan.FromSeconds(15), InviteLook = TimeSpan.FromMilliseconds(400),
+        InviteOld = TimeSpan.FromMilliseconds(1500), InviteAfter = TimeSpan.FromSeconds(3);
+
+    /// <summary>
+    /// The user just asked a program we know for one of its windows, such as Steam for a chat. A rule would send
+    /// that program's windows behind our screen, and Windows does not let a program in the background put its
+    /// window in front. So for a moment a window of that program may stay in front when it comes there, and one
+    /// that opens behind our screen is fetched: a new one first, then one whose title says what was asked for, then
+    /// the one that was fetched the last time. The controller becomes its mouse, and the menu button leads back.
+    /// </summary>
+    /// <param name="process">Matches the program's name without ".exe".</param>
+    /// <param name="title">Part of the title the window is expected to have, where that is known.</param>
+    public void InviteWindow(string process, string? title = null) => Post(() =>
+    {
+        if (!UiHasTheScreen) return;
+        var pattern = new System.Text.RegularExpressions.Regex(process, System.Text.RegularExpressions.RegexOptions.IgnoreCase
+            | System.Text.RegularExpressions.RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(50));
+        _invited = new(pattern, string.IsNullOrWhiteSpace(title) ? null : title.Trim(), Now,
+            [.. _os.Foreground.EnumerateWindows().Where(w => pattern.IsMatch(w.ProcessName)).Select(w => w.Handle)]) { Until = Now + InviteFor };
+        _log.Info("focus.invite", ("process", process));
+    });
+
+    private bool Invited(WindowInfo window) =>
+        _invited is { } invited && Now <= invited.Until && UiHasTheScreen && !_ownPids.Contains(window.Pid) && window is { Visible: true, IsToolWindow: false }
+        && invited.Process.IsMatch(window.ProcessName);
+
+    private void Accept(WindowInfo window, string how)
+    {
+        // Whatever the program puts in front right after belongs to the same answer. Later only what is opened from
+        // a window that came in this way does, see OpenedFromInvited.
+        if (_invited is { } invited) (invited.Taken, invited.Until) = (true, Now + InviteAfter < invited.Until ? Now + InviteAfter : invited.Until);
+        _invitedLast = window.Handle;
+        _invitedWindows.Add(window.Handle);
+        _attention.Remove(window.Handle);
+        _policy.Allow(window.Handle);
+        _log.Info("focus.invited", ("process", window.ProcessName), ("how", how));
+    }
+
+    /// <summary>
+    /// The user is in a window that was invited, with the controller as its mouse, and the same program puts another
+    /// window in front of it: a chat opened from the friends list, a store page from a chat. That is the user's doing
+    /// and no interruption, however long ago the invitation was. A window that comes while our own screen is in
+    /// front gets nothing from this.
+    /// </summary>
+    private bool OpenedFromInvited(WindowInfo window, WindowHandle before) =>
+        UiHasTheScreen && before != window.Handle && _invitedWindows.Contains(before) && !_ownPids.Contains(window.Pid)
+        && window is { Visible: true, IsToolWindow: false } && _os.Foreground.Describe(before) is { } opener
+        && string.Equals(opener.ProcessName, window.ProcessName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Fetches the invited window when it did not come to the front by itself.</summary>
+    private void CheckInvited()
+    {
+        if (_invited is not { } invited) return;
+        if (Now > invited.Until || !UiHasTheScreen) { _invited = null; return; }
+        if (invited.Taken || Now < invited.At + InviteLook) return;
+        // A minimized window is small, so its size says nothing about it.
+        var all = _os.Foreground.EnumerateWindows().Where(w => Invited(w) && (w.IsRealWindow || w.OffScreen)).ToList();
+        bool Named(WindowInfo w) => invited.Title is { } title && w.Title.Contains(title, StringComparison.OrdinalIgnoreCase);
+        var fresh = all.Where(w => !invited.Before.Contains(w.Handle) && w.IsRealWindow).ToList();
+        var (pick, how) = (fresh.FirstOrDefault(Named) ?? fresh.FirstOrDefault(), "new");
+        if (pick is null && Now >= invited.At + InviteOld)
+        {
+            (pick, how) = (all.FirstOrDefault(Named), "title");
+            if (pick is null) (pick, how) = (all.FirstOrDefault(w => w.Handle == _invitedLast), "again");
+            if (pick is null && all.Count == 1) (pick, how) = (all[0], "only");
+        }
+        if (pick is null) return;
+        Accept(pick, how);
+        Take(pick.Handle, "invited");
+    }
+
     /// <summary>What the window is called that the user is writing for. Null when nobody is.</summary>
     public string? TypeTitle { get; private set; }
 
@@ -253,6 +335,8 @@ public sealed class SessionEngine : IDisposable
         (_pointerAuto, _pointerManual, _pointerDeclinedFor) = (false, false, default);
         (_retake, _uiAlone, _retakes) = (false, false, 0);
         (_typeFor, _typeFromGame, _typing, TypeTitle, _welcomeUntil) = (default, false, null, null, default);
+        (_invited, _invitedLast) = (null, default);
+        _invitedWindows.Clear();
         // Said at once: what follows can take seconds, and the UI shows that the way out has begun.
         Publish();
         try { _os.Input.PointerMode = false; }
@@ -584,6 +668,7 @@ public sealed class SessionEngine : IDisposable
         if (_state is SessionState.Desktop or SessionState.Exiting) return;
         // Events can arrive late. Only the window that is in front now matters.
         if (_os.Foreground.Foreground != handle || _os.Foreground.Describe(handle) is not { } window) return;
+        var before = _lastForeground;
         _lastForeground = handle;
 
         var started = _time.GetTimestamp();
@@ -597,6 +682,11 @@ public sealed class SessionEngine : IDisposable
             _welcomeUntil = default;
             _policy.Allow(window.Handle);
             _log.Info("focus.welcomed", ("process", window.ProcessName));
+        }
+        if (!own && classification.Class != WindowClass.Game && window.IsRealWindow)
+        {
+            if (Invited(window)) Accept(window, "front");
+            else if (!_policy.IsAllowed(handle) && OpenedFromInvited(window, before)) Accept(window, "from-invited");
         }
         var decision = _policy.Decide(window, classification, Now);
         var overridden = classification.Class is not (WindowClass.Own or WindowClass.Game) && _policy.IsAllowed(window.Handle) ? "user-allowed" : null;
@@ -757,6 +847,7 @@ public sealed class SessionEngine : IDisposable
         }
         if (_focusPoll <= TimeSpan.Zero || Now < _nextFocusPoll || _state is SessionState.Desktop or SessionState.Entering or SessionState.Exiting) return;
         _nextFocusPoll = Now + _focusPoll;
+        CheckInvited();
         var front = _os.Foreground.Foreground;
         if (front.IsNone)
         {

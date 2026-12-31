@@ -94,7 +94,7 @@ public static class SettingsModel
             if (steam.SignedIn) stores.Add(new("steam.signOut", "Forget the key", "", "Removes the key from this PC. Installed games keep working.", SettingKind.Action));
         }
         Host(stores, state, "steam.startSilently", "Start Steam in the background", OnOffName, "Starts Steam without its window when a session begins, so that its games are ready.");
-        Host(stores, state, "steam.artDownload", "Fetch missing covers", OnOffName, "Covers that Steam has not put on this PC are fetched from Steam's public image servers. Nothing about you is sent.");
+        Host(stores, state, "steam.artDownload", "Fetch missing covers", OnOffName, "Covers that Steam has not put on this PC, and your friends' pictures, are fetched from Steam's public image servers. Nothing about you is sent.");
 
         // The other stores need nothing entered here. Each row says what was found and what more there could be.
         var missing = new List<string>();

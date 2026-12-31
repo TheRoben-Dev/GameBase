@@ -345,6 +345,11 @@ public sealed class Script
         Tap(() => _section = 1, 1.0);
         Expect("friends come next", () => pages.Section == Section.Friends && pages.Screen(Section.Friends) is FriendsScreen { Answered: true, Rows: 10 });
         Shot("13-friends");
+        Expect("the friend at the top plays a game of this library", () => pages.Screen(Section.Friends) is FriendsScreen { FocusRow: 0, FocusedGame: not null });
+        Tap(() => _y = true, 0.9);
+        Expect("that game's page opens from the friend", () => pages.GameOpen && pages.Game.GameId == ((FriendsScreen)pages.Screen(Section.Friends)!).FocusedGame);
+        Tap(() => _cancel = true, 0.9);
+        Expect("and closes back to the friends", () => !pages.GameOpen && pages.Section == Section.Friends);
         Tap(() => _section = 1, 1.0);
         Expect("downloads show the game that is installing", () => pages.Section == Section.Downloads && pages.Screen(Section.Downloads) is DownloadsScreen { Rows: 1 });
         Shot("14-downloads");

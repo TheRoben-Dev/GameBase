@@ -542,10 +542,23 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         return new AchievementsData(gameId, [.. list.Select(a => new AchievementDto(a.Id, a.Name, a.Description, a.Unlocked, a.UnlockedAt, a.IconUrl, a.Hidden))], Name(problem), fresh);
     }
 
+    /// <summary>Steam's client and the program that draws its windows.</summary>
+    private const string SteamWindows = "^steam(webhelper)?$";
+    // What the friends were called when the UI last asked: Steam names a chat window after the friend.
+    private volatile IReadOnlyDictionary<(string, string), string> _friendNames = new Dictionary<(string, string), string>();
+
     private async Task<HostMessage> FriendsAsync()
     {
         var (list, problem, fresh) = await library.FriendsAsync(TimeSpan.FromSeconds(60), _stop).ConfigureAwait(false);
-        return new FriendsData([.. list.Select(f => new FriendDto(f.Store, f.Id, f.Name, Camel(f.Status), f.GameTitle, f.GameId, f.AvatarUrl, f.LastSeen))], Name(problem), fresh);
+        _friendNames = list.GroupBy(f => (f.Store, f.Id)).ToDictionary(g => g.Key, g => g.First().Name);
+        // The pictures that are here go along. The others are fetched meanwhile and are there the next time the UI asks.
+        _ = Task.Run(async () =>
+        {
+            try { await library.FetchAvatarsAsync(list, _stop).ConfigureAwait(false); }
+            catch (OperationCanceledException) { }
+            catch (Exception e) when (e is not OutOfMemoryException) { log.Warn("friends.avatars-failed", ("error", e.GetType().Name)); }
+        }, _stop);
+        return new FriendsData([.. list.Select(f => new FriendDto(f.Store, f.Id, f.Name, Camel(f.Status), f.GameTitle, f.GameId, f.AvatarUrl, f.LastSeen, library.AvatarFile(f)))], Name(problem), fresh);
     }
 
     private async Task<HostMessage> SignInAsync(SignInStore request)
@@ -654,6 +667,10 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
             if (open.GameId is not { Length: <= ProtocolInfo.MaxIdLength } gameId || library.Find(gameId) is not { } game || game.Game.Store != steam.Id || !ulong.TryParse(game.Game.StoreGameId, out id))
                 return new Failure("not-found", "Unknown game");
         }
+        // Steam answers with a window of its own. It is expected, so it may come before our screen and stay there.
+        var friendName = open.What == "chat" ? _friendNames.GetValueOrDefault((open.Store, open.FriendId ?? "")) : null;
+        if (open.What is "storePage" or "workshop" or "hub" or "downloads" or "friends" || (open.What == "chat" && open.FriendId is { Length: <= 32 }))
+            engine.InviteWindow(SteamWindows, open.What switch { "chat" => friendName, "friends" => "Friends", _ => "Steam" });
         switch (open.What)
         {
             case "storePage": return Accepted(steam.Open(SteamAction.StorePage, id));

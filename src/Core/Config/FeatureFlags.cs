@@ -110,7 +110,7 @@ public sealed class FeatureFlags
     public static readonly FlagDefinition QuickRadios = new("quick.radios", "on",
         "Offer Wi-Fi and Bluetooth switches in the quick menu.", "on", "off");
     public static readonly FlagDefinition SteamArtDownload = new("steam.artDownload", "on",
-        "Fetch cover and background pictures from Steam's public image servers when Steam's own files don't have them.", "on", "off");
+        "Fetch cover and background pictures from Steam's public image servers when Steam's own files don't have them, and friends' pictures.", "on", "off");
     public static readonly FlagDefinition SteamCallsPerDay = new("steam.callsPerDay", "10000",
         "Upper limit of Steam Web API calls per day with the user's key. Steam's terms allow 100,000.");
 
