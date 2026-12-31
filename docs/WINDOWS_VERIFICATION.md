@@ -344,7 +344,7 @@ If it fails: Say which games have no picture. `steam.artDownload` = `off` stops 
 Code:        src/Stores/Steam/SteamArt.cs, src/Ui/Artwork.cs
 
 ### WV-045: Signing in with your own Steam key
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against a stand-in web server; VERIFIED-CI for keeping a key encrypted under its real names and for a made-up key refused by Steam's real service; no real key was ever used). Failed on the owner's PC up to 1.0.1 for every key; fixed in 1.0.2, not yet tried there
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against a stand-in web server; VERIFIED-CI for keeping a key encrypted under its real names and for a made-up key refused by Steam's real service; no real key was ever used). Failed on the owner's PC up to 1.0.1 for every key; fixed in 1.0.2. Owner, 2026-12-31: "steam API works now" and "friends work" (step 2 and the friends part of step 3; version and Windows build not stated, presumably 1.0.2). Not yet reported: the library with games that are not installed, playtime, and step 4
 Risk:        High
 Steps:       1. Get a key at https://steamcommunity.com/dev/apikey and copy it. 2. In GameBase: Settings, Stores and accounts, Enter your Steam Web API key, choose Paste on the keyboard, then Done. (Or in PowerShell: `Get-Clipboard | & "$env:LOCALAPPDATA\GameBase.App\current\GameBase.Host.exe" --steam-sign-in`.) 3. Look at Settings again, then at the library and at Friends. 4. Export diagnostics and search the zip for the key.
 Expected:    2. Only the last four characters of the key are readable while typing. "Connected to Steam as <your Steam name>". 3. "Connected"; the library also lists games that are not installed, Friends lists your friends. 4. The key is nowhere in the zip or the logs. Playtime now matches Steam's own numbers
@@ -550,7 +550,7 @@ Code:        src/Ui.Logic/Atmosphere.cs (MediaFiles), src/Ui/Backdrop.cs, src/Ui
 ## The screens of milestone 6
 
 ### WV-050: The library, a game's page, friends and downloads with a real Steam account
-Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against the simulator's store with 240 games, by the scripted run `screens`)
+Status:      UNVERIFIED-LIVE (VERIFIED-LOCAL against the simulator's store with 240 games, by the scripted run `screens`). Owner, 2026-12-31, version not stated: friends load, but the page "looks empty", and the chat that Steam opens is pushed away by GameBase. Being fixed; until then expect the same of the store page and the community hub in step 4
 Risk:        Medium
 Steps:       1. With a Steam key entered (WV-045), go through the sections with LB and RB. 2. In the library: scroll fast to the end, press the triggers, X to sort, Y to search for a word, choose the filters above the grid. 3. Open a game that is not installed and choose Install. 4. Open an installed game, look at Achievements, then Store page and Community hub. 5. Look at Friends and Downloads.
 Expected:    1. Sections change without a pause. 2. Scrolling stays smooth with covers appearing as they load; the triggers jump by letter; search and filters narrow the grid at once. 3. Steam opens its install dialog; afterwards the download shows in Downloads and on the cover. 4. Achievements as Steam shows them; Steam opens the pages. 5. Friends with what they play, the ones in a game first

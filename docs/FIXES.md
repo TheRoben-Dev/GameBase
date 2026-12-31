@@ -11,7 +11,8 @@ What running on real Windows hardware has shown, newest first. An entry in [WIND
 - **Tests added:** the rule itself (20 cases); the names in use against the rule; a store that cannot write, through the store and the command line. On the Windows runner: a key kept under its real names by the real encrypted store, found again by a second instance, and removed. On the installed copy: `--steam-status`, and a made-up key asked of Steam's real service. The self-test's check of the secret store uses a name with a dot.
 - **Why tests missed it:** three stand-ins in a row. The simulator's store for secrets took any name. The one Windows test of the real store used a name of its own, `steam-key`. The self-test used `self-test`. Nothing ever put the real names into the real store. The rule "never stub a Windows feature" was kept to the letter and missed in spirit: the contract of the feature lived only in the Windows half.
 - **Lesson applied:** a rule that only one implementation enforces belongs in the shared code, and the simulator must refuse what Windows refuses.
-- **Still open:** WV-045 with a real key. After that, everything that needs the key has never run on a real PC either: owned games that are not installed, playtime from Steam, achievements, friends (WV-040, WV-050).
+- **On the owner's PC:** 2026-12-31, "steam API works now", and friends load (version not stated, presumably 1.0.2). WV-045 stays UNVERIFIED-LIVE until the library, playtime and the diagnostics file were looked at too.
+- **Still open:** most of what needs the key has not been reported from a real PC yet: owned games that are not installed, playtime from Steam, achievements (WV-040, WV-050).
 
 ## 2026-12-31 · 1.0.0 · Full session: the home screen took no key, and later "Exit to desktop" did nothing
 
