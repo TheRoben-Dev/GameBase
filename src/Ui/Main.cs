@@ -63,14 +63,21 @@ public partial class Main : Control
     private const double SlowFrameMs = 8;
     private const int StartupFrames = 45;
     private readonly List<(string Name, double Ms)> _marks = [];
-    private long _markAt;
+    private long _markAt, _markBytes;
 
     private void Mark(string name)
     {
         var now = Stopwatch.GetTimestamp();
         _marks.Add((name, Stopwatch.GetElapsedTime(_markAt, now).TotalMilliseconds));
         _markAt = now;
+        if (PartAllocated is not { } allocated) return;
+        var bytes = GC.GetAllocatedBytesForCurrentThread();
+        allocated(name, bytes - _markBytes);
+        _markBytes = GC.GetAllocatedBytesForCurrentThread();
     }
+
+    /// <summary>For the performance script: what each part of a frame allocated on the UI's thread, in bytes.</summary>
+    public Action<string, long>? PartAllocated { get; set; }
 
     public Stage Stage => _stage.Stage;
     public Shelf Shelf => _shelf;
@@ -544,7 +551,15 @@ public partial class Main : Control
         // A frame's own work should stay far below a millisecond. One that does not says where the time went.
         if (work > SlowFrameMs) GD.Print($"slow frame {_frames}: {work:0.0} ms ({string.Join(", ", _marks.Select(m => $"{m.Name} {m.Ms:0.0}"))})");
         _stats.Add(delta, work);
+        FrameMeasured?.Invoke(work, _marks);
     }
+
+    /// <summary>For the performance script: the time the UI's own code took in each frame, in milliseconds.</summary>
+    public Action<double, IReadOnlyList<(string Name, double Ms)>>? FrameMeasured { get; set; }
+
+    private HomeGame? _describedGame;
+    private long _describedAt;
+    private string _described = "";
 
     private void UpdateText(Stage stage, bool launching)
     {
@@ -579,7 +594,11 @@ public partial class Main : Control
         }
         else if (_shelf.Focused is { } game)
         {
-            _hud.SetFocus(game.Title, HomeRow.Describe(game, DateTimeOffset.Now));
+            // The line under the name changes with the game and, at most, with the minute. It is not put together anew in every frame.
+            var minute = System.Environment.TickCount64 / 60_000;
+            if (!ReferenceEquals(_describedGame, game) || _describedAt != minute)
+                (_describedGame, _describedAt, _described) = (game, minute, HomeRow.Describe(game, DateTimeOffset.Now));
+            _hud.SetFocus(game.Title, _described);
             if (HomeRow.CanStart(game)) _hud.SetHints((a, game.State == "updateWaiting" ? "Update and start" : "Start"), (y, "Details"), (menuKey, "Menu"), (b, "Leave"));
             else if (game.Store == "steam") _hud.SetHints((x, "Downloads in Steam"), (y, "Details"), (menuKey, "Menu"), (b, "Leave"));
             else _hud.SetHints((y, "Details"), (menuKey, "Menu"), (b, "Leave"));

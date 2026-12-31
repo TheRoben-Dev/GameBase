@@ -7,6 +7,11 @@
     <AssemblyName>Ui</AssemblyName>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)' == 'ExportRelease'">
+    <!-- The packaged UI is compiled ahead of time as far as possible, so that the first use of a screen does not
+         wait for the just-in-time compiler in the middle of an animation. -->
+    <PublishReadyToRun>true</PublishReadyToRun>
+  </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="ProductName" Value="$(ProductName)" />
     <ProjectReference Include="../Protocol/Protocol.csproj" />

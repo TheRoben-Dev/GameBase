@@ -42,9 +42,10 @@ public sealed class Script
             case "pad": Pad(); break;
             case "screens": Screens(); break;
             case "setup": Setup(); break;
+            case "perf": Perf(); break;
             case "stores": Stores(); break;
             case "typing": Typing(); break;
-            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens, setup, stores, typing."); break;
+            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens, setup, stores, typing, perf."); break;
         }
     }
 
@@ -693,6 +694,105 @@ public sealed class Script
         {
             GD.Print("setup: every step did its job");
             if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "setup-passed.txt"), "every step did its job\n");
+        });
+        Tap(() => _cancel = true, 0.6);
+        Do(() => _accept = true);
+    }
+
+    /// <summary>
+    /// The performance pass as a script: the heaviest things the UI does, each measured by the time the UI's own code
+    /// took per frame and by what it allocated. What the graphics card then needs to draw the frame is not measured
+    /// here. Frames are counted against a quarter of a 240 Hz frame. The run fails when a part averages more than a
+    /// millisecond or when one frame in a hundred takes longer than a whole 120 Hz frame: wide limits, meant to catch
+    /// a mistake on a slow shared test machine, not to describe a gaming PC.
+    /// </summary>
+    private void Perf()
+    {
+        const double BudgetMs = 1000.0 / 240 / 4, AverageLimitMs = 1.0, RareLimitMs = 1000.0 / 120;
+        var work = new List<double>();
+        var name = "";
+        long allocated = 0;
+        var worstOverall = 0.0;
+        var over = new List<string>();
+        var slowParts = new Dictionary<string, (int Frames, double Ms)>();
+        var partBytes = new Dictionary<string, long>();
+        _main.PartAllocated = (part, bytes) => { if (name.Length > 0) partBytes[part] = partBytes.GetValueOrDefault(part) + bytes; };
+        long mainAllocated = 0;
+        _main.FrameMeasured = (ms, marks) =>
+        {
+            if (name.Length == 0) return;
+            work.Add(ms);
+            if (ms <= BudgetMs) return;
+            // Which part of the frame the time went to, for the frames over the budget.
+            foreach (var (part, took) in marks)
+                if (took > 0.25) slowParts[part] = slowParts.TryGetValue(part, out var sum) ? (sum.Frames + 1, sum.Ms + took) : (1, took);
+        };
+        void End()
+        {
+            if (name.Length == 0 || work.Count == 0) return;
+            work.Sort();
+            var (worst, p99, average) = (work[^1], work[Math.Min(work.Count - 1, (int)(work.Count * 0.99))], work.Average());
+            var perFrame = (GC.GetTotalAllocatedBytes() - allocated) / (double)work.Count / 1024;
+            var onMain = (GC.GetAllocatedBytesForCurrentThread() - mainAllocated) / (double)work.Count / 1024;
+            var overBudget = work.Count(ms => ms > BudgetMs);
+            GD.Print(FormattableString.Invariant($"perf: {name}: {work.Count} frames, own work average {average:0.000} ms, 99th percentile {p99:0.00} ms, worst {worst:0.00} ms, {overBudget} frames over {BudgetMs:0.00} ms; allocated per frame {onMain:0.0} KB on the UI thread, {perFrame:0.0} KB in all"));
+            if (slowParts.Count > 0)
+                GD.Print("perf:   where the slower frames spent it: " + string.Join(", ", slowParts.OrderByDescending(p => p.Value.Ms).Select(p => FormattableString.Invariant($"{p.Key} {p.Value.Ms:0.0} ms in {p.Value.Frames} frames"))));
+            GD.Print("perf:   allocated on the UI thread per frame, by part: " + string.Join(", ", partBytes.OrderByDescending(p => p.Value).Select(p => FormattableString.Invariant($"{p.Key} {p.Value / (double)work.Count / 1024:0.00} KB"))));
+            slowParts.Clear();
+            partBytes.Clear();
+            worstOverall = Math.Max(worstOverall, p99);
+            if (average > AverageLimitMs || p99 > RareLimitMs) over.Add(name);
+            (name, allocated) = ("", 0);
+            work.Clear();
+        }
+        void Phase(string title) => Do(() => { End(); (name, allocated, mainAllocated) = (title, GC.GetTotalAllocatedBytes(), GC.GetAllocatedBytesForCurrentThread()); });
+        var pages = _main.Pages;
+
+        When(() => _main.Stage == Stage.Home && _main.Shelf.Count > 0, () => { });
+        Phase("home, fast scrolling with a cold picture cache");
+        Do(() => _direction = 1);
+        Pause(3.0);
+        Do(() => _direction = -1);
+        Pause(3.0);
+        Do(() => _direction = 0);
+        Pause(1.0);
+        Phase("library, opening it and scrolling the whole grid with a cold picture cache");
+        Tap(() => _section = 1, 0.6);
+        Do(() => _vertical = 1);
+        Pause(5.0);
+        Do(() => _vertical = -1);
+        Pause(3.0);
+        Do(() => _vertical = 0);
+        Pause(0.8);
+        Phase("moving through all sections and back");
+        for (var i = 0; i < 4; i++) Tap(() => _section = 1, 0.35);
+        for (var i = 0; i < 5; i++) Tap(() => _section = -1, 0.35);
+        Phase("a game's page, opened and closed");
+        When(() => pages.AtHome, () => { });
+        Tap(() => _y = true, 0.9);
+        Tap(() => _cancel = true, 0.7);
+        Phase("the launch transition, the quick menu over a game, and the return");
+        Do(() => _accept = true);
+        When(() => _main.Stage == Stage.InGame, () => { });
+        Pause(1.0);
+        Do(() => _menu = true);
+        When(() => _main.Stage == Stage.QuickMenu, () => { });
+        Pause(0.7);
+        Tap(() => _vertical = 1, 0.05);
+        Tap(() => _vertical = 0, 0.5);
+        Do(() => _accept = true);
+        When(() => _main.Stage == Stage.Home, () => { });
+        Pause(1.6);
+        Do(() =>
+        {
+            End();
+            (_main.FrameMeasured, _main.PartAllocated) = (null, null);
+            var verdict = over.Count == 0
+                ? FormattableString.Invariant($"perf: every part averaged under {AverageLimitMs:0.0} ms of own work per frame and stayed under {RareLimitMs:0.0} ms in 99 of 100 frames (highest: {worstOverall:0.00} ms)")
+                : FormattableString.Invariant($"perf: OVER the limits ({AverageLimitMs:0.0} ms on average, {RareLimitMs:0.0} ms in 99 of 100 frames): {string.Join("; ", over)}");
+            GD.Print(verdict);
+            if (_shots is not null) File.WriteAllText(Path.Combine(_shots, over.Count == 0 ? "perf-passed.txt" : "perf-over.txt"), verdict + "\n");
         });
         Tap(() => _cancel = true, 0.6);
         Do(() => _accept = true);

@@ -170,6 +170,10 @@ jobs:
           # A launcher that asks for a name: the keyboard button, our keyboard over the launch, the text typed into it.
           run typing typing
           grep -q "typing: every step did its job" typing.txt
+          # The performance pass: the UI's own work per frame in its heaviest moments, on the packaged build.
+          run perf perf
+          grep "^perf:" perf.txt
+          grep -q "perf: every part averaged under" perf.txt
       - name: Build a second, higher version to update to
         run: |
           # The same code as the next patch version, packed into a copy of the release folder, so that the update

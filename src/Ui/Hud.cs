@@ -25,7 +25,10 @@ public partial class Hud : Control
     private readonly HBoxContainer _hints = new() { MouseFilter = MouseFilterEnum.Ignore };
     private readonly HBoxContainer _splashHints = new() { MouseFilter = MouseFilterEnum.Ignore };
     private App.Ui.Logic.Spring _homeAlpha, _splashAlpha, _titleIn, _toastAlpha;
-    private string _hintKey = "", _splashHintKey = "";
+    // What the labels show, remembered here: reading a label's text back from the engine makes a new string each time.
+    private (string Button, string Does)[] _hintKey = [], _splashHintKey = [];
+    private string _focusTitle = "", _focusMeta = "", _splashTitleShown = "", _splashStatusShown = "", _previousShown = "", _nextShown = "";
+    private readonly List<string> _tabShown = [];
     private double _toastLeft, _time;
     private int _minute = -1, _warmFrames = 4;
     private Control? _warm = new() { MouseFilter = MouseFilterEnum.Ignore, Modulate = new(1, 1, 1, 0.01f) };
@@ -111,15 +114,15 @@ public partial class Hud : Control
     /// <summary>The focused game changed. The new name is there at once and settles in with a short rise.</summary>
     public void SetFocus(string title, string meta)
     {
-        if (_title.Text == title && _meta.Text == meta) return;
-        (_title.Text, _meta.Text) = (title, meta);
+        if (_focusTitle == title && _focusMeta == meta) return;
+        (_title.Text, _meta.Text) = (_focusTitle, _focusMeta) = (title, meta);
         _titleIn.SnapTo(0.35f);
     }
 
     public void SetSplash(string title, string status)
     {
-        _splashTitle.Text = title;
-        _splashStatus.Text = status;
+        if (_splashTitleShown != title) _splashTitle.Text = _splashTitleShown = title;
+        if (_splashStatusShown != status) _splashStatus.Text = _splashStatusShown = status;
     }
 
     /// <summary>The message that is showing now, or nothing.</summary>
@@ -143,15 +146,17 @@ public partial class Hud : Control
             var tab = Text(Styles.Tab);
             _home.AddChild(tab);
             _tabs.Add(tab);
+            _tabShown.Add("");
         }
         for (var i = 0; i < _tabs.Count; i++)
         {
-            _tabs[i].Visible = i < names.Count;
-            if (i < names.Count && _tabs[i].Text != names[i]) _tabs[i].Text = names[i];
+            var visible = i < names.Count;
+            if (_tabs[i].Visible != visible) _tabs[i].Visible = visible;
+            if (visible && _tabShown[i] != names[i]) _tabs[i].Text = _tabShown[i] = names[i];
         }
         _tab = Math.Clamp(current, 0, Math.Max(0, names.Count - 1));
-        foreach (var (cap, text) in new[] { (_tabPrevious, previous), (_tabNext, next) })
-            if (cap.GetChild<Label>(0) is { } label && label.Text != text) label.Text = text;
+        if (_previousShown != previous) _tabPrevious.GetChild<Label>(0).Text = _previousShown = previous;
+        if (_nextShown != next) _tabNext.GetChild<Label>(0).Text = _nextShown = next;
     }
 
     private static PanelContainer Cap(string button)
@@ -167,11 +172,11 @@ public partial class Hud : Control
         return cap;
     }
 
-    private static void Fill(HBoxContainer row, ref string current, (string Button, string Does)[] hints)
+    private static void Fill(HBoxContainer row, ref (string Button, string Does)[] current, (string Button, string Does)[] hints)
     {
-        var key = string.Join("|", hints.Select(h => h.Button + "=" + h.Does));
-        if (key == current) return;
-        current = key;
+        // Asked in every frame, and nearly always for what is already there.
+        if (current.AsSpan().SequenceEqual(hints)) return;
+        current = [.. hints];
         // The nodes of the old hints are used again. Making new ones costs more than a frame should.
         var nodes = row.GetChildren();
         for (var i = 0; i < hints.Length; i++)

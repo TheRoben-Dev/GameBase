@@ -30,8 +30,10 @@ public sealed class Artwork(long budgetBytes, int workers)
     public int Pending => _wanted.Count + _running.Count;
     public int Uploads { get; private set; }
 
-    public static string CoverKey(string gameId) => "cover:" + gameId;
-    public static string HeroKey(string gameId) => "hero:" + gameId;
+    // Asked for every card in every frame: each name is put together once and kept, so that asking costs nothing.
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, string> CoverKeys = new(), HeroKeys = new();
+    public static string CoverKey(string gameId) => CoverKeys.GetOrAdd(gameId, static id => "cover:" + id);
+    public static string HeroKey(string gameId) => HeroKeys.GetOrAdd(gameId, static id => "hero:" + id);
 
     /// <summary>The size at which covers are made: that of the largest card that shows one, so every screen shares one image per game.</summary>
     public static (int Width, int Height) CoverSize(float pixelsPerUnit)

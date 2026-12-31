@@ -237,7 +237,13 @@ public partial class LibraryScreen : Screen
         var firstRow = Math.Max(0, Mathf.FloorToInt(scroll / pitch) - 1);
         var lastRow = firstRow + visibleRows + 2;
         int first = firstRow * columns, last = Math.Min(_shown.Count, (lastRow + 1) * columns) - 1;
-        foreach (var index in _bound.Keys.Where(i => i < first || i > last).ToList()) Unbind(index);
+        _leaving.Clear();
+        foreach (var index in _bound.Keys) if (index < first || index > last) _leaving.Add(index);
+        foreach (var index in _leaving) Unbind(index);
+        // Rows that are on screen are bound at once. The rows kept ready above and below it take their turn, a few
+        // cards a frame, so that no frame has to set up a whole row's names.
+        int firstSeen = Math.Max(0, Mathf.FloorToInt(scroll / pitch)) * columns, lastSeen = Math.Min(_shown.Count, (Mathf.FloorToInt(scroll / pitch) + visibleRows + 1) * columns) - 1;
+        var spare = AheadPerFrame;
         _clip.Position = new(0, ClipTop);
         _clip.Size = new(view.X, view.Y - ClipTop);
         _cards.Position = new(0, -ClipTop);
@@ -246,7 +252,11 @@ public partial class LibraryScreen : Screen
         {
             var game = _shown[index];
             var focused = index == _grid.Focus && !_onFilters;
-            if (!_bound.TryGetValue(index, out var cell)) cell = Bind(index, focused);
+            if (!_bound.TryGetValue(index, out var cell))
+            {
+                if ((index < firstSeen || index > lastSeen) && spare-- <= 0) continue;
+                cell = Bind(index, focused);
+            }
             var card = cell.Card;
             var scale = reducedMotion ? focused ? FocusScale : 1 : cell.Scale.Step(focused ? FocusScale : 1, dt, SpringTuning.Snappy);
             if (reducedMotion) cell.Scale.SnapTo(scale);
@@ -260,7 +270,7 @@ public partial class LibraryScreen : Screen
             var loaded = Mathf.Clamp(cell.Loaded.Step(card.HasArt ? 1 : 0, dt, LoadTuning), 0, 1);
             int row = index / columns, column = index % columns;
             var center = new Vector2(left + column * (CardWidth + Gap) + CardWidth / 2, GridTop + CardHeight / 2 + row * pitch - scroll);
-            card.Place(center, new Vector2(CardWidth, CardHeight) * scale, scale * CardWidth / new ShelfMetrics().CardWidth);
+            card.Place(center, new Vector2(CardWidth, CardHeight) * scale, scale * CardWidth / HomeCard.CardWidth);
             card.SetProgress(game.State is "working" or "paused" ? game.Progress ?? 0 : null, game.State == "paused");
             // Games that are not on this PC stand back, so a glance tells what can be played right now.
             var shade = Math.Max((1 - focus) * 0.16f, game.Installed && HomeRow.CanStart(game) ? 0 : 0.42f * (1 - focus * 0.5f));
@@ -289,7 +299,11 @@ public partial class LibraryScreen : Screen
             x += width + 10;
         }
         _chipBar.Modulate = new(1, 1, 1, _onFilters ? 1 : 0.45f);
-        _sortText.Text = _search.Length > 0 ? $"Search: {_search}  ·  Sorted by {LibraryView.NameOf(_sort).ToLowerInvariant()}" : $"Sorted by {LibraryView.NameOf(_sort).ToLowerInvariant()}";
+        if (_sortShown != (_sort, _search))
+        {
+            _sortShown = (_sort, _search);
+            _sortText.Text = _search.Length > 0 ? $"Search: {_search}  ·  Sorted by {LibraryView.NameOf(_sort).ToLowerInvariant()}" : $"Sorted by {LibraryView.NameOf(_sort).ToLowerInvariant()}";
+        }
         _sortText.Size = new(700, 46 * Styles.TextScale);
         _sortText.VerticalAlignment = VerticalAlignment.Center;
         _sortText.Position = new(view.X - left - 700, 128);
@@ -321,6 +335,12 @@ public partial class LibraryScreen : Screen
         _letter.Size = new(200, 0);
         _letter.Position = new(view.X - left - 200, view.Y - 250);
     }
+
+    /// <summary>How many cards of the rows kept ready off screen are set up in one frame.</summary>
+    private const int AheadPerFrame = 2;
+    private static readonly ShelfMetrics HomeCard = new();
+    private readonly List<int> _leaving = [];
+    private (LibrarySort Sort, string Search)? _sortShown;
 
     private Cell Bind(int index, bool focused)
     {

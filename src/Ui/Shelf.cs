@@ -83,6 +83,8 @@ public partial class Shelf : Node2D
     }
 
     /// <summary>What the artwork loader should do next: the focused cover, its large image, then the neighbors outward.</summary>
+    private readonly List<int> _leaving = [];
+
     public int? Priority(string key)
     {
         if (Focused is { } focused && key == Artwork.HeroKey(focused.Id)) return 1;
@@ -121,7 +123,9 @@ public partial class Shelf : Node2D
             card.Visible = false;
             _pool.Push(card);
         }
-        foreach (var index in _bound.Keys.Where(i => i < first || i > last).ToList()) Unbind(index);
+        _leaving.Clear();
+        foreach (var index in _bound.Keys) if (index < first || index > last) _leaving.Add(index);
+        foreach (var index in _leaving) Unbind(index);
 
         var away = Mathf.Clamp(Away, 0, 1);
         var shownNow = Mathf.Clamp(_shown.Step(Shown, dt, new(4.2f, 1f)), 0, 1);
