@@ -60,6 +60,45 @@ public class ServiceTests
     }
 
     [Fact]
+    public void The_power_plans_of_this_pc_are_listed_by_name_and_the_active_one_is_among_them()
+    {
+        var power = new PowerController();
+        var plans = power.Plans();
+        Support.Report($"Power plans: {plans.Count} listed ({string.Join(", ", plans.Select(p => p.Name))})");
+        Assert.SkipWhen(power.ActivePlan is null, "The runner has no active power plan");
+        Assert.Contains(plans, p => p.Id == power.ActivePlan);
+        Assert.All(plans, p => Assert.False(string.IsNullOrWhiteSpace(p.Name) || p.Name.Contains('\0')));
+        Assert.Equal(plans.Count, plans.Select(p => p.Id).Distinct().Count());
+    }
+
+    /// <summary>
+    /// A PC without a built-in panel, a monitor that answers, or a radio is the usual test machine. What is proven
+    /// there is that asking does no harm and that nothing is offered which is not there.
+    /// </summary>
+    [Fact]
+    public void Brightness_and_radios_are_asked_without_harm_and_only_what_is_there_is_offered()
+    {
+        var quick = new QuickSettings("auto", radios: true, App.Core.Diagnostics.NullLog.Instance);
+        Assert.Equal(App.Core.Platform.QuickFacts.None, quick.Read());
+        var facts = quick.ReadNow();
+        Support.Report($"Quick settings: brightness {(facts.Brightness is { } b ? $"{b:P0}" : "not offered")}, Wi-Fi {Radio(facts.Wifi)}, Bluetooth {Radio(facts.Bluetooth)}");
+        if (facts.Brightness is { } level)
+        {
+            // The same level again: the route works, and nothing changes for whoever looks at this screen.
+            Assert.True(quick.SetBrightness(level));
+            Assert.Equal(level, quick.ReadNow().Brightness!.Value, 1);
+        }
+        else Assert.False(quick.SetBrightness(0.5));
+        if (facts.Wifi is null) Assert.False(quick.SetRadio(App.Core.Platform.RadioKind.Wifi, true));
+        if (facts.Bluetooth is null) Assert.False(quick.SetRadio(App.Core.Platform.RadioKind.Bluetooth, true));
+        // A radio that is there is set to what it is already, so that the machine stays as it was.
+        if (facts.Bluetooth is { } bluetooth) Assert.True(quick.SetRadio(App.Core.Platform.RadioKind.Bluetooth, bluetooth));
+        Assert.Equal(App.Core.Platform.QuickFacts.None, new QuickSettings("off", radios: false, App.Core.Diagnostics.NullLog.Instance).ReadNow());
+
+        static string Radio(bool? on) => on switch { true => "on", false => "off", _ => "not offered" };
+    }
+
+    [Fact]
     public void The_main_display_lists_its_modes_and_the_one_that_is_set_is_among_them()
     {
         var display = new DisplayController();

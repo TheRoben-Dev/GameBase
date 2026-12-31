@@ -92,6 +92,11 @@ public sealed class FeatureFlags
         "How installed Xbox app games are found: 'registry' reads Windows' list of the user's packages, 'folders' looks into the XboxGames folder of each drive, 'auto' does both.", "auto", "registry", "folders");
     public static readonly FlagDefinition PlaytimeCount = new("playtime.count", "auto",
         "Whether this program measures how long a game ran: 'auto' does for every store except Steam, which counts by itself; 'all' also for Steam; 'off' never.", "auto", "all", "off");
+    public static readonly FlagDefinition QuickBrightness = new("quick.brightness", "auto",
+        "How the quick menu sets the screen's brightness: 'auto' asks a built-in panel through WMI and, without one, the monitor over DDC/CI; 'wmi' or 'ddc' use only that; 'off' hides the row.",
+        "auto", "wmi", "ddc", "off");
+    public static readonly FlagDefinition QuickRadios = new("quick.radios", "on",
+        "Offer Wi-Fi and Bluetooth switches in the quick menu.", "on", "off");
     public static readonly FlagDefinition SteamArtDownload = new("steam.artDownload", "on",
         "Fetch cover and background pictures from Steam's public image servers when Steam's own files don't have them.", "on", "off");
     public static readonly FlagDefinition SteamCallsPerDay = new("steam.callsPerDay", "10000",
@@ -103,7 +108,7 @@ public sealed class FeatureFlags
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
          SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, ReportedPads, UpdateCheck, UpdateSource,
          SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay,
-         StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind, PlaytimeCount];
+         StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind, PlaytimeCount, QuickBrightness, QuickRadios];
 
     private readonly Dictionary<string, string> _values;
 

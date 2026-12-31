@@ -53,6 +53,9 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(RemoveGame), "removeGame")]
 [JsonDerivedType(typeof(GetSystem), "getSystem")]
 [JsonDerivedType(typeof(SetVolume), "setVolume")]
+[JsonDerivedType(typeof(SetBrightness), "setBrightness")]
+[JsonDerivedType(typeof(SetRadio), "setRadio")]
+[JsonDerivedType(typeof(SetPowerPlan), "setPowerPlan")]
 [JsonDerivedType(typeof(PowerOff), "powerOff")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
@@ -144,6 +147,13 @@ public sealed record GetSystem : Request;
 /// <summary>Sets the volume of the device that plays sound by default.</summary>
 /// <param name="Level">0 to 1.</param>
 public sealed record SetVolume(double Level) : Request;
+/// <summary>Sets the screen's brightness, 0 to 1. Only where system carries a brightness. The answer is the system as it is afterwards.</summary>
+public sealed record SetBrightness(double Level) : Request;
+/// <summary>Switches a radio on or off. Only one that system carries.</summary>
+/// <param name="Radio">wifi or bluetooth.</param>
+public sealed record SetRadio(string Radio, bool On) : Request;
+/// <summary>Makes one of the PC's power plans the active one until the session ends. Only an id that system lists.</summary>
+public sealed record SetPowerPlan(string Id) : Request;
 /// <summary>Puts the PC to sleep, or ends the session, puts the desktop back and then restarts or shuts down.</summary>
 /// <param name="Action">sleep, restart or shutDown.</param>
 public sealed record PowerOff(string Action) : Request;
@@ -227,7 +237,13 @@ public sealed record ProgramDto(string Id, string Name, string GameId, bool Adde
 public sealed record GameAdded(string GameId) : HostMessage;
 /// <param name="Volume">0 to 1, or null when there is no device that plays sound.</param>
 /// <param name="Power">The power actions this Host can carry out: sleep, restart, shutDown.</param>
-public sealed record SystemData(double? Volume, bool Muted, IReadOnlyList<string> Power) : HostMessage;
+/// <param name="Brightness">0 to 1; null where no screen lets it be set.</param>
+/// <param name="Wifi">On or off; null where there is none to switch.</param>
+/// <param name="Plans">The PC's power plans, when there is more than one and the session puts the old one back at its end; null otherwise.</param>
+/// <param name="Plan">The id of the plan that is active.</param>
+public sealed record SystemData(double? Volume, bool Muted, IReadOnlyList<string> Power, double? Brightness = null, bool? Wifi = null, bool? Bluetooth = null,
+    IReadOnlyList<PowerPlanDto>? Plans = null, string? Plan = null) : HostMessage;
+public sealed record PowerPlanDto(string Id, string Name);
 /// <param name="State">desktop, entering, home, launching, inGame, overlay or exiting.</param>
 /// <param name="Phase">starting, running, exitPending or exited; null without a game.</param>
 /// <param name="Guarded">False in safe mode, and after the session had to stop changing the system.</param>

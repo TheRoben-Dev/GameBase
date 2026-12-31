@@ -130,6 +130,31 @@ public sealed class PowerController : IPowerController
 
     public bool SetActivePlan(Guid plan) => PInvoke.PowerSetActiveScheme(null, plan) == WIN32_ERROR.ERROR_SUCCESS;
 
+    /// <summary>PowerEnumerate with ACCESS_SCHEME lists the plans one index at a time; PowerReadFriendlyName gives each its name as Windows shows it.</summary>
+    public IReadOnlyList<PowerPlan> Plans()
+    {
+        var plans = new List<PowerPlan>();
+        Span<byte> raw = stackalloc byte[16];
+        for (uint i = 0; i < 64; i++)
+        {
+            var size = (uint)raw.Length;
+            if (PInvoke.PowerEnumerate(null, null, null, global::Windows.Win32.System.Power.POWER_DATA_ACCESSOR.ACCESS_SCHEME, i, raw, ref size) != WIN32_ERROR.ERROR_SUCCESS) break;
+            var id = new Guid(raw);
+            // The name comes as wide characters; the size is in bytes and counts the closing zero.
+            uint bytes = 0;
+            PInvoke.PowerReadFriendlyName(null, id, null, null, default, ref bytes);
+            var name = "";
+            if (bytes is > 0 and < 2048)
+            {
+                var buffer = new byte[bytes];
+                if (PInvoke.PowerReadFriendlyName(null, id, null, null, buffer, ref bytes) == WIN32_ERROR.ERROR_SUCCESS)
+                    name = System.Text.Encoding.Unicode.GetString(buffer, 0, (int)Math.Min(bytes, (uint)buffer.Length)).TrimEnd('\0').Trim();
+            }
+            plans.Add(new(id, name.Length > 0 ? name : "Power plan " + (plans.Count + 1)));
+        }
+        return plans;
+    }
+
     public void Perform(PowerAction action)
     {
         if (action == PowerAction.Sleep) { PInvoke.SetSuspendState(false, false, false); return; }

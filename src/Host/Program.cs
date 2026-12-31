@@ -110,6 +110,7 @@ if (os is null)
     Console.Error.WriteLine("Real sessions need Windows. On this system, use --simulate.");
     return 2;
 }
+if (world is null) os = os with { Quick = HostPlatform.QuickSettings(flags, log) };
 var diagnostics = new DiagnosticsExport(paths, os, flags, TimeProvider.System);
 if (args.Contains("--export-diagnostics"))
 {
@@ -290,7 +291,9 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     // The simulator has settings of its own, so that trying them in the demo changes nothing about the real thing.
     world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask,
     new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore,
-    strictDesktop: os.SessionDesktop, display: os.Display);
+    strictDesktop: os.SessionDesktop, display: os.Display, quick: os.Quick, plans: os.Power);
+// Asked once now, so that the quick menu has brightness and radios when it is first opened.
+_ = os.Quick?.Read();
 
 // A real session is over when the desktop is back. The Host then ends, and the UI closes with it.
 var lifetime = new SessionLifetime(

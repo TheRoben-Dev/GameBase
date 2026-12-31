@@ -53,7 +53,7 @@ public partial class QuickMenu : Control
     {
         var heading = Model.Question ?? title;
         if (_game.Text != heading) _game.Text = heading;
-        var under = Model.Question is null ? note : "";
+        var under = Model.Note ?? (Model.Question is null ? note : "");
         if (_note.Text != under) _note.Text = under;
         var items = Model.Items;
         if (ReferenceEquals(items, _shown)) return;
@@ -98,7 +98,7 @@ public partial class QuickMenu : Control
             _shownSelected = selected;
             for (var i = 0; i < count; i++)
             {
-                var text = _shown[i].Kind == QuickKind.Volume && i == selected ? $"<  {_shown[i].Value}  >" : _shown[i].Value;
+                var text = _shown[i].Kind is QuickKind.Volume or QuickKind.Brightness && i == selected ? $"<  {_shown[i].Value}  >" : _shown[i].Value;
                 if (_rows[i].Value.Text != text) _rows[i].Value.Text = text;
             }
         }

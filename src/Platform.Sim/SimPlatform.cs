@@ -5,7 +5,7 @@ namespace App.Platform.Sim;
 
 /// <summary>The platform interfaces on top of a <see cref="SimWorld"/>.</summary>
 public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTracker, ISteamRuntime, IShellController,
-    IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard, ISystemInfo, IAudioControl
+    IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard, ISystemInfo, IAudioControl, IQuickSettings
 {
     private readonly Dictionary<string, string> _secrets = [];
     private DisplayState _display = new("SIM-1", 1920, 1080, 60, false, Primary: true);
@@ -17,7 +17,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public static PlatformServices Create(SimWorld world)
     {
         var p = new SimPlatform(world);
-        return new("simulator", p, p, p, p, p, p, p, p, p, p) { Audio = p };
+        return new("simulator", p, p, p, p, p, p, p, p, p, p) { Audio = p, Quick = p };
     }
 
     public event Action<WindowEvent>? WindowChanged
@@ -117,6 +117,26 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     // Not the ID of any real Windows power plan.
     public Guid? ActivePlan { get; private set; } = new Guid("51000000-0000-4000-8000-000000000001");
     public bool SetActivePlan(Guid plan) { ActivePlan = plan; return true; }
+    public IReadOnlyList<PowerPlan> Plans() => world.OnePowerPlan ? [SimPlans[0]] : SimPlans;
+    private static readonly PowerPlan[] SimPlans =
+        [new(new("51000000-0000-4000-8000-000000000001"), "Balanced"), new(new("51000000-0000-4000-8000-000000000002"), "High performance"), new(new("51000000-0000-4000-8000-000000000003"), "Power saver")];
+
+    // Brightness and radios of a PC that has all three, unless the world says otherwise.
+    QuickFacts IQuickSettings.Read() => world.Quick;
+    public bool SetBrightness(double level)
+    {
+        if (world.Quick.Brightness is null) return false;
+        world.Quick = world.Quick with { Brightness = Math.Clamp(level, 0, 1) };
+        return true;
+    }
+    public bool SetRadio(RadioKind kind, bool on)
+    {
+        if ((kind == RadioKind.Wifi ? world.Quick.Wifi : world.Quick.Bluetooth) is null) return false;
+        world.Quick = kind == RadioKind.Wifi ? world.Quick with { Wifi = on } : world.Quick with { Bluetooth = on };
+        // Without Wi-Fi this simulated PC has no network.
+        if (kind == RadioKind.Wifi) world.Online = on;
+        return true;
+    }
     /// <summary>The simulator must never touch the machine it runs on, so this only records the request.</summary>
     public void Perform(PowerAction action) => LastPowerAction = action;
     public PowerAction? LastPowerAction { get; private set; }

@@ -50,7 +50,7 @@ public sealed class IpcTests : IAsyncLifetime
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
             () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"),
             platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; },
-            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display);
+            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display, quick: platform.Quick, plans: platform.Power);
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -258,6 +258,42 @@ public sealed class IpcTests : IAsyncLifetime
         foreach (var level in new[] { -0.01, 1.01, 50, double.MaxValue })
             Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetVolume(level), Ct))).Message);
         Assert.Equal(0.25, Assert.IsType<SystemData>(await client.SendAsync(new GetSystem(), Ct)).Volume!.Value, 3);
+    }
+
+    [Fact]
+    public async Task Brightness_radios_and_power_plans_are_read_and_set_and_nothing_else_is_taken()
+    {
+        await using var client = await Connect();
+        var before = Assert.IsType<SystemData>(await client.SendAsync(new GetSystem(), Ct));
+        Assert.Equal((0.6, true, true), (before.Brightness, before.Wifi, before.Bluetooth));
+        // No session yet: nothing would put a power plan back, so none is offered.
+        Assert.Null(before.Plans);
+        Assert.StartsWith("unsupported", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetPowerPlan("51000000-0000-4000-8000-000000000002"), Ct))).Message);
+
+        Assert.Equal(0.3, Assert.IsType<SystemData>(await client.SendAsync(new SetBrightness(0.3), Ct)).Brightness!.Value, 3);
+        foreach (var level in new[] { -0.01, 1.01, 50, double.MaxValue })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetBrightness(level), Ct))).Message);
+        Assert.False(Assert.IsType<SystemData>(await client.SendAsync(new SetRadio("bluetooth", false), Ct)).Bluetooth);
+        Assert.True(Assert.IsType<SystemData>(await client.SendAsync(new SetRadio("bluetooth", true), Ct)).Bluetooth);
+        Assert.False(Assert.IsType<SystemData>(await client.SendAsync(new SetRadio("wifi", false), Ct)).Wifi);
+        foreach (var radio in new[] { "Wifi", "wi-fi", "", "nfc", "bluetooth off", "wifi;bluetooth" })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetRadio(radio, false), Ct))).Message);
+
+        await client.SendAsync(new EnterSession(), Ct);
+        SystemData? inSession = null;
+        for (var i = 0; i < 200 && inSession?.Plans is null; i++)
+        {
+            await Task.Delay(25, Ct);
+            inSession = Assert.IsType<SystemData>(await client.SendAsync(new GetSystem(), Ct));
+        }
+        Assert.Equal(["Balanced", "High performance", "Power saver"], inSession!.Plans!.Select(p => p.Name));
+        Assert.Equal("51000000-0000-4000-8000-000000000001", inSession.Plan);
+        var chosen = Assert.IsType<SystemData>(await client.SendAsync(new SetPowerPlan("51000000-0000-4000-8000-000000000002"), Ct));
+        Assert.Equal("51000000-0000-4000-8000-000000000002", chosen.Plan);
+        // Only a plan this PC lists: no other id, no name, no command.
+        foreach (var id in new[] { "381b4222-f694-41f0-9685-ff5bb260df2e", "High performance", "", "51000000-0000-4000-8000-000000000002 /f" })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetPowerPlan(id), Ct))).Message);
+        Assert.Equal("51000000-0000-4000-8000-000000000002", Assert.IsType<SystemData>(await client.SendAsync(new GetSystem(), Ct)).Plan);
     }
 
     [Fact]

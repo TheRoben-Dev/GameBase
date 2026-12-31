@@ -17,7 +17,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
     Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
-    Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false, IDisplayController? display = null)
+    Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false, IDisplayController? display = null,
+    IQuickSettings? quick = null, IPowerController? plans = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -327,6 +328,41 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                     return new Failure("failed", "The volume could not be changed");
                 }
                 return System();
+            case SetBrightness brightness:
+                if (quick is null) return new Failure("unsupported", "No brightness in this host");
+                if (!double.IsFinite(brightness.Level) || brightness.Level is < 0 or > 1) return new Failure("invalid", "The brightness is a number from 0 to 1");
+                if (Quick().Brightness is null) return new Failure("unsupported", "No screen here lets its brightness be set");
+                try
+                {
+                    if (!quick.SetBrightness(brightness.Level)) return new Failure("failed", "The brightness could not be changed");
+                }
+                catch (Exception e)
+                {
+                    log.Warn("system.brightness-failed", ("error", e));
+                    return new Failure("failed", "The brightness could not be changed");
+                }
+                return System();
+            case SetRadio radio:
+                RadioKind? kind = radio.Radio switch { "wifi" => RadioKind.Wifi, "bluetooth" => RadioKind.Bluetooth, _ => null };
+                if (kind is null) return new Failure("invalid", "Unknown radio");
+                if (quick is null || (kind == RadioKind.Wifi ? Quick().Wifi : Quick().Bluetooth) is null) return new Failure("unsupported", "This PC has no such radio to switch");
+                log.Info("system.radio-asked", ("radio", radio.Radio), ("on", radio.On));
+                try
+                {
+                    if (!quick.SetRadio(kind.Value, radio.On)) return new Failure("failed", "Windows did not switch it");
+                }
+                catch (Exception e)
+                {
+                    log.Warn("system.radio-failed", ("error", e));
+                    return new Failure("failed", "Windows did not switch it");
+                }
+                return System();
+            case SetPowerPlan plan:
+                // Only inside a guarded session, whose snapshot holds the plan from before and puts it back.
+                if (plans is null || !engine.View.Guarded) return new Failure("unsupported", "No power plans in this host");
+                if (!Guid.TryParse(plan.Id, out var planId) || !Plans().Any(p => p.Id == planId)) return new Failure("invalid", "Not one of this PC's power plans");
+                log.Info("system.plan-asked", ("plan", planId));
+                return plans.SetActivePlan(planId) ? System() : new Failure("failed", "Windows did not take that power plan");
             case PowerOff off:
                 PowerAction? action = off.Action switch { "sleep" => PowerAction.Sleep, "restart" => PowerAction.Restart, "shutDown" => PowerAction.ShutDown, _ => null };
                 if (action is null) return new Failure("invalid", "Unknown power action");
@@ -441,7 +477,23 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         AudioLevel? level = null;
         try { level = audio?.Read(); }
         catch (Exception e) { log.Warn("system.volume-failed", ("error", e)); }
-        return new(level?.Level, level?.Muted ?? false, power is null ? [] : ["sleep", "restart", "shutDown"]);
+        var facts = Quick();
+        // One plan is nothing to choose from, and outside a guarded session nothing would put the old one back.
+        var offered = engine.View.Guarded ? Plans() : [];
+        return new(level?.Level, level?.Muted ?? false, power is null ? [] : ["sleep", "restart", "shutDown"], facts.Brightness, facts.Wifi, facts.Bluetooth,
+            offered.Count > 1 ? [.. offered.Select(p => new PowerPlanDto(p.Id.ToString(), p.Name))] : null, offered.Count > 1 ? plans?.ActivePlan?.ToString() : null);
+    }
+
+    private QuickFacts Quick()
+    {
+        try { return quick?.Read() ?? QuickFacts.None; }
+        catch (Exception e) { log.Warn("system.quick-failed", ("error", e.Message)); return QuickFacts.None; }
+    }
+
+    private IReadOnlyList<PowerPlan> Plans()
+    {
+        try { return plans?.Plans() ?? []; }
+        catch (Exception e) { log.Warn("system.plans-failed", ("error", e.Message)); return []; }
     }
 
     private SettingsData Settings() =>

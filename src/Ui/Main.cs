@@ -467,8 +467,7 @@ public partial class Main : Control
             if (_menuDirty)
             {
                 _menuDirty = false;
-                _menu.Model.Update(new(stage == Stage.QuickMenu, _system?.Volume, _system?.Muted ?? false, _session?.Online ?? true,
-                    [.. (_session?.Attention ?? []).Select(a => new QuickAttention(a.Id, a.Title, a.Process))], _system?.Power ?? []));
+                _menu.Model.Update(MenuState(stage == Stage.QuickMenu));
             }
             if (_homeMenu) _menu.SetContent(_product, _session is { Guarded: false } ? "Safe mode: the desktop is right behind this." : "");
         }
@@ -741,6 +740,11 @@ public partial class Main : Control
         if (_canSystem) AskSystem();
     }
 
+    /// <summary>What the quick menu is made from: the session, and the PC as the Host last described it.</summary>
+    private QuickState MenuState(bool inGame) => new(inGame, _system?.Volume, _system?.Muted ?? false, _session?.Online ?? true,
+        [.. (_session?.Attention ?? []).Select(a => new QuickAttention(a.Id, a.Title, a.Process))], _system?.Power ?? [],
+        _system?.Brightness, _system?.Wifi, _system?.Bluetooth, _system?.Plans is { } plans ? [.. plans.Select(p => (p.Id, p.Name))] : null, _system?.Plan);
+
     private void AskSystem()
     {
         _systemAskedAt = _clock;
@@ -760,13 +764,13 @@ public partial class Main : Control
         var turns = _volumeNav.Update(pressed.Horizontal, dt);
         for (var i = 0; i < turns; i++)
         {
-            if (model.Adjust(pressed.Horizontal) is not { } level) { if (model.Focused is { Kind: QuickKind.Volume }) Play(UiSound.Edge); break; }
+            var brightness = model.Focused is { Kind: QuickKind.Brightness };
+            if (model.Adjust(pressed.Horizontal) is not { } level) { if (model.Focused is { Kind: QuickKind.Volume or QuickKind.Brightness }) Play(UiSound.Edge); break; }
             // Shown at once, and put right by the Host's answer if the device took another value.
-            (_system, _menuDirty) = (_system! with { Volume = level, Muted = _system.Muted && level <= 0 }, true);
+            _system = brightness ? _system! with { Brightness = level } : _system! with { Volume = level, Muted = _system.Muted && level <= 0 };
             _systemAskedAt = _clock;
-            _link.Send(new SetVolume(level), reply => { if (reply is SystemData data) (_system, _menuDirty) = (data, true); }, _ => AskSystem());
-            model.Update(new(inGame, _system.Volume, _system.Muted, _session?.Online ?? true,
-                [.. (_session?.Attention ?? []).Select(a => new QuickAttention(a.Id, a.Title, a.Process))], _system.Power));
+            _link.Send(brightness ? new SetBrightness(level) : new SetVolume(level), reply => { if (reply is SystemData data) (_system, _menuDirty) = (data, true); }, _ => AskSystem());
+            model.Update(MenuState(inGame));
             _menuDirty = false;
             Play(UiSound.Move);
         }
@@ -793,6 +797,23 @@ public partial class Main : Control
                 Play(UiSound.Back);
                 if (action == "sleep") CloseMenu(inGame);
                 _link.Send(new PowerOff(action), failed: _ => _hud.Toast(action == "sleep" ? "The PC could not be put to sleep." : "That could not be done."));
+                break;
+            case "wifi:on" or "wifi:off" or "bluetooth:on" or "bluetooth:off":
+                Play(UiSound.Move);
+                var radio = action.Split(':');
+                _systemAskedAt = _clock;
+                _link.Send(new SetRadio(radio[0], radio[1] == "on"), reply => { if (reply is SystemData data) (_system, _menuDirty) = (data, true); },
+                    _ => { _hud.Toast(radio[0] == "wifi" ? "Windows did not switch Wi-Fi." : "Windows did not switch Bluetooth."); AskSystem(); });
+                break;
+            case var plan when plan.StartsWith("plan:", StringComparison.Ordinal):
+                Play(UiSound.Move);
+                _systemAskedAt = _clock;
+                _link.Send(new SetPowerPlan(plan["plan:".Length..]), reply =>
+                {
+                    if (reply is not SystemData data) return;
+                    (_system, _menuDirty) = (data, true);
+                    _hud.Toast("That power plan is in use until you leave to the desktop.");
+                }, _ => { _hud.Toast("Windows did not take that power plan."); AskSystem(); });
                 break;
             case var show when show.StartsWith("show:", StringComparison.Ordinal):
                 Play(UiSound.Move);

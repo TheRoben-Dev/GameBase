@@ -20,7 +20,7 @@ public sealed class Script
     private string? _typed;
     private readonly bool _fast;
     private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
-    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(150);
+    private static readonly TimeSpan Patience = TimeSpan.FromSeconds(240);
 
     private readonly string _name;
 
@@ -386,6 +386,35 @@ public sealed class Script
         Tap(() => _direction = -1, 0.05);
         Tap(() => _direction = 0, 0.4);
         Expect("left makes it quieter again", () => Row("volume") == "60 %", realSeconds: 5);
+        Expect("this PC's screen, radios and power plans are offered", () => Row("brightness") == "60 %" && quick.Items.Any(i => i is { Id: "network", Kind: QuickKind.Action }) && Row("plans") == "Balanced", realSeconds: 5);
+        Down(1);
+        Tap(() => _direction = 1, 0.05);
+        Tap(() => _direction = 0, 0.4);
+        Expect("right makes the screen brighter, and the Host confirms it", () => quick.Focused?.Id == "brightness" && Row("brightness") == "70 %" && _main.SystemNow?.Brightness is > 0.69 and < 0.71, realSeconds: 5);
+        Down(1);
+        Tap(() => _accept = true, 0.5);
+        Expect("the network row opens the radios", () => quick.Page == "network" && quick.Items.Select(i => i.Id).SequenceEqual(["wifi", "bluetooth", "no"]) && Row("wifi") == "On");
+        Tap(() => _accept = true, 0.5);
+        Expect("Wi-Fi goes off at once, and the PC is offline", () => Row("wifi") == "Off" && _main.SystemNow?.Wifi == false, realSeconds: 5);
+        Tap(() => _accept = true, 0.5);
+        Expect("and on again", () => Row("wifi") == "On" && _main.SystemNow?.Wifi == true, realSeconds: 5);
+        Down(1);
+        Tap(() => _accept = true, 0.5);
+        Expect("Bluetooth asks before it goes off, with no in front", () => quick.Page == "bluetoothOff" && quick.Focused?.Id == "no" && quick.Note is not null);
+        Shot("22b-menu-bluetooth-question");
+        Tap(() => _accept = true, 0.4);
+        Expect("no leaves it on", () => quick.Page == "network" && quick.Focused?.Id == "bluetooth" && Row("bluetooth") == "On" && _main.SystemNow?.Bluetooth == true);
+        Tap(() => _cancel = true, 0.4);
+        Expect("back goes to the first page, on the row it came from", () => quick.Page == "main" && quick.Focused?.Id == "network");
+        Down(1);
+        Tap(() => _accept = true, 0.5);
+        Expect("the power plans open on the one in use", () => quick.Page == "plans" && quick.Focused is { Label: "Balanced", Value: "In use" } && quick.Items.Count == 4);
+        Down(1);
+        Tap(() => _accept = true, 0.5);
+        Expect("another plan is taken by the Host", () => quick.Items.Any(i => i is { Label: "High performance", Value: "In use" }), realSeconds: 5);
+        Shot("22c-menu-power-plans");
+        Tap(() => _cancel = true, 0.4);
+        Expect("and the first page names it", () => quick.Page == "main" && Row("plans") == "High performance");
         Do(() => _vertical = 1);
         When(() => quick.Focused?.Id == "power", () => _vertical = 0);
         Pause(0.3);

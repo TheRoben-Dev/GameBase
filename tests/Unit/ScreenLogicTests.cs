@@ -536,6 +536,118 @@ public class QuickMenuModelTests
         Assert.Equal("Muted", Menu(muted: true).Items.Single(i => i.Id == "volume").Value);
     }
 
+    private static readonly (string, string)[] TwoPlans = [("p1", "Balanced"), ("p2", "High performance")];
+
+    private static QuickMenuModel Pc(double? brightness = 0.5, bool? wifi = true, bool? bluetooth = true, (string, string)[]? plans = null, string? plan = "p1")
+    {
+        var menu = new QuickMenuModel();
+        menu.Reset();
+        menu.Update(new(false, 0.6, false, true, [], AllPower, brightness, wifi, bluetooth, plans, plan));
+        return menu;
+    }
+
+    private static void Focus(QuickMenuModel menu, string id)
+    {
+        while (menu.Focused?.Id != id) Assert.True(menu.Move(1));
+    }
+
+    [Fact]
+    public void Brightness_radios_and_power_plans_show_only_where_the_pc_has_them()
+    {
+        Assert.Equal(["volume", "brightness", "network", "plans", "leave", "power"], Ids(Pc(plans: TwoPlans)));
+        Assert.Equal(["volume", "network", "leave", "power"], Ids(Pc(brightness: null, wifi: null, bluetooth: null)));
+        // One plan is nothing to choose from.
+        Assert.DoesNotContain("plans", Ids(Pc(plans: [("p1", "Balanced")])));
+        Assert.Equal("Balanced", Pc(plans: TwoPlans).Items.Single(i => i.Id == "plans").Value);
+        // Without a radio the network row only says how things are; with one it opens.
+        Assert.Equal(QuickKind.Info, Pc(wifi: null, bluetooth: null).Items.Single(i => i.Id == "network").Kind);
+        Assert.Equal(QuickKind.Action, Pc(wifi: null).Items.Single(i => i.Id == "network").Kind);
+    }
+
+    [Theory]
+    [InlineData(0.5, 1, 0.6), InlineData(0.5, -1, 0.4), InlineData(0.55, 1, 0.6), InlineData(0.55, -1, 0.5), InlineData(0.95, 1, 1.0), InlineData(0.04, -1, 0.0)]
+    public void Brightness_moves_in_tenths(double from, int direction, double expected)
+    {
+        var menu = Pc(brightness: from);
+        Assert.Null(menu.Adjust(0));
+        Focus(menu, "brightness");
+        Assert.Equal(expected, menu.Adjust(direction)!.Value, 6);
+        // At its end it stays.
+        var top = Pc(brightness: 1);
+        Focus(top, "brightness");
+        Assert.Null(top.Adjust(1));
+    }
+
+    [Fact]
+    public void Wifi_switches_at_once_and_bluetooth_asks_before_it_goes_off()
+    {
+        var menu = Pc();
+        Focus(menu, "network");
+        Assert.Null(menu.Press(out var handled));
+        Assert.True(handled);
+        Assert.Equal("network", menu.Page);
+        Assert.Equal(["wifi", "bluetooth", "no"], Ids(menu));
+        Assert.Equal("wifi:off", menu.Press(out _));
+        menu.Update(new(false, 0.6, false, false, [], AllPower, 0.5, false, true));
+        Assert.Equal(("Off", "wifi"), (menu.Items[0].Value, menu.Focused?.Id));
+        Assert.Equal("wifi:on", menu.Press(out _));
+
+        menu.Move(1);
+        Assert.Null(menu.Press(out _));
+        Assert.Equal(("bluetoothOff", "no"), (menu.Page, menu.Focused?.Id));
+        Assert.NotNull(menu.Question);
+        Assert.NotNull(menu.Note);
+        // No goes back to the radios, on the Bluetooth row.
+        Assert.Null(menu.Press(out _));
+        Assert.Equal(("network", "bluetooth"), (menu.Page, menu.Focused?.Id));
+        menu.Press(out _);
+        menu.Move(1);
+        Assert.Equal("bluetooth:off", menu.Press(out _));
+        Assert.Equal(("network", "bluetooth"), (menu.Page, menu.Focused?.Id));
+        // On again needs no question.
+        menu.Update(new(false, 0.6, false, true, [], AllPower, 0.5, true, false));
+        Assert.Equal("bluetooth:on", menu.Press(out _));
+        Assert.True(menu.Back());
+        Assert.Equal(("main", "network"), (menu.Page, menu.Focused?.Id));
+    }
+
+    [Fact]
+    public void A_power_plan_is_picked_from_a_list_that_opens_on_the_one_in_use()
+    {
+        var menu = Pc(plans: TwoPlans, plan: "P2");
+        Focus(menu, "plans");
+        Assert.Null(menu.Press(out _));
+        Assert.Equal("plans", menu.Page);
+        Assert.Equal(["plan:p1", "plan:p2", "no"], Ids(menu));
+        Assert.Equal(("plan:p2", "In use"), (menu.Focused?.Id, menu.Focused?.Value));
+        Assert.NotNull(menu.Note);
+        menu.Move(-1);
+        Assert.Equal("plan:p1", menu.Press(out _));
+        Assert.Equal("plans", menu.Page);
+        Assert.True(menu.Back());
+        Assert.Equal(("main", "plans"), (menu.Page, menu.Focused?.Id));
+    }
+
+    [Fact]
+    public void A_page_whose_rows_are_gone_closes_by_itself()
+    {
+        var menu = Pc(plans: TwoPlans);
+        Focus(menu, "plans");
+        menu.Press(out _);
+        menu.Update(new(false, 0.6, false, true, [], AllPower, 0.5, true, true));
+        Assert.Equal("main", menu.Page);
+        Focus(menu, "network");
+        menu.Press(out _);
+        menu.Move(1);
+        menu.Press(out _);
+        Assert.Equal("bluetoothOff", menu.Page);
+        // Bluetooth went off from somewhere else: nothing is left to ask.
+        menu.Update(new(false, 0.6, false, true, [], AllPower, 0.5, true, false));
+        Assert.Equal("network", menu.Page);
+        menu.Update(new(false, 0.6, false, true, [], AllPower));
+        Assert.Equal("main", menu.Page);
+    }
+
     [Fact]
     public void Windows_that_wait_behind_the_game_can_be_shown()
     {

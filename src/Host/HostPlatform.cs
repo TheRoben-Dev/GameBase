@@ -10,7 +10,12 @@ internal static class HostPlatform
 {
 #if WINDOWS
     public static PlatformServices? Create(AppPaths paths) => App.Platform.Windows.WindowsPlatform.Create(paths.Root);
+
+    /// <summary>Brightness and radios need the flags and a log, which the platform itself is made without.</summary>
+    public static IQuickSettings QuickSettings(App.Core.Config.FeatureFlags flags, App.Core.Diagnostics.ILog log) =>
+        new App.Platform.Windows.QuickSettings(flags.Get(App.Core.Config.FeatureFlags.QuickBrightness), flags.Get(App.Core.Config.FeatureFlags.QuickRadios) == "on", log);
 #else
+    public static IQuickSettings? QuickSettings(App.Core.Config.FeatureFlags flags, App.Core.Diagnostics.ILog log) => null;
     public static PlatformServices? Create(AppPaths paths) => null;
 #endif
 

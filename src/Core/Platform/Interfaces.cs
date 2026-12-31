@@ -180,10 +180,14 @@ public sealed record GameDisplay(int? Width = null, int? Height = null, int? Ref
 
 public enum PowerAction { Sleep, Restart, ShutDown }
 
+public sealed record PowerPlan(Guid Id, string Name);
+
 public interface IPowerController
 {
     Guid? ActivePlan { get; }
     bool SetActivePlan(Guid plan);
+    /// <summary>The power plans this PC has. Many PCs have a single one, and then there is nothing to choose.</summary>
+    IReadOnlyList<PowerPlan> Plans();
     void Perform(PowerAction action);
 }
 
@@ -217,6 +221,25 @@ public interface IAudioControl
     /// <summary>Sets the level. A level above zero also takes the mute off, as the volume keys do.</summary>
     /// <returns>False when nothing was changed.</returns>
     bool Set(float level);
+}
+
+public enum RadioKind { Wifi, Bluetooth }
+
+/// <param name="Brightness">0 to 1, or null where no screen of this PC lets a program set it.</param>
+/// <param name="Wifi">On or off, or null where there is none, or a switch on the device holds it off.</param>
+public sealed record QuickFacts(double? Brightness, bool? Wifi, bool? Bluetooth)
+{
+    public static readonly QuickFacts None = new(null, null, null);
+}
+
+/// <summary>What the quick menu can change about the PC besides the volume.</summary>
+public interface IQuickSettings
+{
+    /// <summary>What is known right now. Never waits for hardware: asking a monitor can take a moment, so that happens in the background.</summary>
+    QuickFacts Read();
+    /// <param name="level">0 to 1.</param>
+    bool SetBrightness(double level);
+    bool SetRadio(RadioKind kind, bool on);
 }
 
 public interface INetworkStatus
@@ -307,6 +330,9 @@ public sealed record PlatformServices(
 
     /// <summary>Null where the system's volume can't be reached.</summary>
     public IAudioControl? Audio { get; init; }
+
+    /// <summary>Brightness and radios for the quick menu. Null where this platform has none to offer.</summary>
+    public IQuickSettings? Quick { get; init; }
 
     public IRegistryReader Registry { get; init; } = NoRegistry.Instance;
 
