@@ -171,6 +171,52 @@ public sealed class SystemInfo : ISystemInfo
     }
 }
 
+/// <summary>
+/// The master volume of the default playback device, through Core Audio's endpoint volume (the same control the
+/// volume keys and the taskbar's slider change). The device is looked up on every call, because the default
+/// device changes when a headset or a TV is plugged in.
+/// </summary>
+public sealed class AudioControl : IAudioControl
+{
+    public unsafe AudioLevel? Read() => With<AudioLevel?>(volume =>
+    {
+        volume.GetMasterVolumeLevelScalar(out var level);
+        BOOL muted;
+        volume.GetMute(&muted);
+        return new AudioLevel(Math.Clamp(level, 0, 1), muted);
+    });
+
+    public unsafe bool Set(float level) => With<bool?>(volume =>
+    {
+        if (!float.IsFinite(level)) return false;
+        volume.SetMasterVolumeLevelScalar(Math.Clamp(level, 0, 1), null);
+        if (level > 0) volume.SetMute(false, null);
+        return true;
+    }) ?? false;
+
+    private static unsafe T? With<T>(Func<global::Windows.Win32.Media.Audio.Endpoints.IAudioEndpointVolume, T?> use)
+    {
+        object? enumerator = null, device = null, endpoint = null;
+        try
+        {
+            enumerator = new global::Windows.Win32.Media.Audio.MMDeviceEnumerator();
+            ((global::Windows.Win32.Media.Audio.IMMDeviceEnumerator)enumerator).GetDefaultAudioEndpoint(
+                global::Windows.Win32.Media.Audio.EDataFlow.eRender, global::Windows.Win32.Media.Audio.ERole.eMultimedia, out var found);
+            device = found;
+            var iid = typeof(global::Windows.Win32.Media.Audio.Endpoints.IAudioEndpointVolume).GUID;
+            found.Activate(&iid, global::Windows.Win32.System.Com.CLSCTX.CLSCTX_ALL, null, out endpoint);
+            return use((global::Windows.Win32.Media.Audio.Endpoints.IAudioEndpointVolume)endpoint);
+        }
+        // No playback device at all (a PC with nothing plugged in, a server) answers "element not found".
+        catch (Exception e) when (e is System.Runtime.InteropServices.COMException or InvalidCastException or NotSupportedException or UnauthorizedAccessException) { return default; }
+        finally
+        {
+            foreach (var o in new[] { endpoint, device, enumerator })
+                if (o is not null && System.Runtime.InteropServices.Marshal.IsComObject(o)) System.Runtime.InteropServices.Marshal.ReleaseComObject(o);
+        }
+    }
+}
+
 public sealed class NetworkStatus : INetworkStatus
 {
     private volatile bool _online = NetworkInterface.GetIsNetworkAvailable();
@@ -200,5 +246,5 @@ public static class WindowsPlatform
 {
     public static PlatformServices Create(string dataFolder) => new("windows", new ForegroundGuard(new(FocusHelperClient.DefaultPath)), new ProcessTracker(), new SteamRuntime(),
         new ShellController(), new DisplayController(), new PowerController(), new SecretStore(Path.Combine(dataFolder, "secrets")), new NetworkStatus(), new InputGuard(), new SystemInfo())
-    { Elevated = Elevation.IsElevated() };
+    { Elevated = Elevation.IsElevated(), Audio = new AudioControl() };
 }

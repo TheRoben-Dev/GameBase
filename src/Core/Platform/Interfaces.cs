@@ -171,6 +171,19 @@ public interface ISystemInfo
     SystemSummary Describe();
 }
 
+/// <param name="Level">0 to 1, as the volume slider of the system shows it.</param>
+public sealed record AudioLevel(float Level, bool Muted);
+
+/// <summary>The volume of the device that plays sound by default: the one the system's own volume keys change.</summary>
+public interface IAudioControl
+{
+    /// <returns>Null when there is no device that plays sound, or it could not be asked.</returns>
+    AudioLevel? Read();
+    /// <summary>Sets the level. A level above zero also takes the mute off, as the volume keys do.</summary>
+    /// <returns>False when nothing was changed.</returns>
+    bool Set(float level);
+}
+
 public interface INetworkStatus
 {
     bool IsOnline { get; }
@@ -195,4 +208,7 @@ public sealed record PlatformServices(
     /// those rights too, so sessions then leave the shell alone.
     /// </summary>
     public bool Elevated { get; init; }
+
+    /// <summary>Null where the system's volume can't be reached.</summary>
+    public IAudioControl? Audio { get; init; }
 }

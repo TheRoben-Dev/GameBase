@@ -16,7 +16,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     App.Library.LibraryService library, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null,
     Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
-    Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null)
+    Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -231,6 +231,27 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 }
                 log.Info("settings.changed", ("name", set.Name), ("value", set.Value));
                 return Settings();
+            case GetSystem:
+                return System();
+            case SetVolume volume:
+                if (audio is null) return new Failure("unsupported", "No volume in this host");
+                if (!double.IsFinite(volume.Level) || volume.Level is < 0 or > 1) return new Failure("invalid", "The volume is a number from 0 to 1");
+                try
+                {
+                    if (!audio.Set((float)volume.Level)) return new Failure("failed", "The volume could not be changed");
+                }
+                catch (Exception e)
+                {
+                    log.Warn("system.volume-failed", ("error", e));
+                    return new Failure("failed", "The volume could not be changed");
+                }
+                return System();
+            case PowerOff off:
+                PowerAction? action = off.Action switch { "sleep" => PowerAction.Sleep, "restart" => PowerAction.Restart, "shutDown" => PowerAction.ShutDown, _ => null };
+                if (action is null) return new Failure("invalid", "Unknown power action");
+                if (power is null) return new Failure("unsupported", "No power actions in this host");
+                log.Info("system.power-asked", ("action", off.Action));
+                return power(action.Value) ? new Ack() : new Failure("failed", "That could not be done");
             case SimControl sim:
                 if (library.Stores.OfType<SimStore>().FirstOrDefault() is not { } store) return new Failure("unsupported", "Not a simulator host");
                 if (sim.Scenario is not null && !SimScenarios.All.Contains(sim.Scenario)) return new Failure("invalid", "Unknown scenario");
@@ -290,6 +311,14 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         if (!answer.Ok) return new Failure(Name(answer.Problem) ?? "failed", "The store did not accept it");
         refreshLibrary?.Invoke();
         return new SignedIn(request.Store, answer.Value ?? "");
+    }
+
+    private SystemData System()
+    {
+        AudioLevel? level = null;
+        try { level = audio?.Read(); }
+        catch (Exception e) { log.Warn("system.volume-failed", ("error", e)); }
+        return new(level?.Level, level?.Muted ?? false, power is null ? [] : ["sleep", "restart", "shutDown"]);
     }
 
     private SettingsData Settings() =>
@@ -353,7 +382,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     private static string? Name(StoreProblem problem) => problem == StoreProblem.None ? null : Camel(problem);
 
     private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores",
-        reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null }.OfType<string>()];
+        reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null, "system" }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

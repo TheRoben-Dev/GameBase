@@ -42,6 +42,9 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(SignOutStore), "signOutStore")]
 [JsonDerivedType(typeof(GetSettings), "getSettings")]
 [JsonDerivedType(typeof(SetSetting), "setSetting")]
+[JsonDerivedType(typeof(GetSystem), "getSystem")]
+[JsonDerivedType(typeof(SetVolume), "setVolume")]
+[JsonDerivedType(typeof(PowerOff), "powerOff")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
 {
@@ -98,6 +101,14 @@ public sealed record SignOutStore(string Store) : Request;
 public sealed record GetSettings : Request;
 /// <summary>Changes one of them. Only offered names and values are taken. It is written to config.json and holds from the next start.</summary>
 public sealed record SetSetting(string Name, string Value) : Request;
+/// <summary>Asks for what the quick menu shows about the PC. Only where welcome lists the feature "system".</summary>
+public sealed record GetSystem : Request;
+/// <summary>Sets the volume of the device that plays sound by default.</summary>
+/// <param name="Level">0 to 1.</param>
+public sealed record SetVolume(double Level) : Request;
+/// <summary>Puts the PC to sleep, or ends the session, puts the desktop back and then restarts or shuts down.</summary>
+/// <param name="Action">sleep, restart or shutDown.</param>
+public sealed record PowerOff(string Action) : Request;
 /// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu or exit.</summary>
 public sealed record SimControl(string? Scenario, string? Signal = null) : Request;
 
@@ -115,6 +126,7 @@ public sealed record SimControl(string? Scenario, string? Signal = null) : Reque
 [JsonDerivedType(typeof(FriendsData), "friends")]
 [JsonDerivedType(typeof(SignedIn), "signedIn")]
 [JsonDerivedType(typeof(SettingsData), "settings")]
+[JsonDerivedType(typeof(SystemData), "system")]
 public abstract record HostMessage
 {
     public int Seq { get; init; }
@@ -153,6 +165,9 @@ public sealed record SettingDto(string Name, string Value, IReadOnlyList<string>
 /// <summary>The store accepted what the user entered.</summary>
 /// <param name="Account">The account's display name, as the store gave it.</param>
 public sealed record SignedIn(string Store, string Account) : HostMessage;
+/// <param name="Volume">0 to 1, or null when there is no device that plays sound.</param>
+/// <param name="Power">The power actions this Host can carry out: sleep, restart, shutDown.</param>
+public sealed record SystemData(double? Volume, bool Muted, IReadOnlyList<string> Power) : HostMessage;
 /// <param name="State">desktop, entering, home, launching, inGame, overlay or exiting.</param>
 /// <param name="Phase">starting, running, exitPending or exited; null without a game.</param>
 /// <param name="Guarded">False in safe mode, and after the session had to stop changing the system.</param>

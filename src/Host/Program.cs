@@ -230,10 +230,16 @@ Action? startDemo = (world is not null && !simEmpty) || uiCommand is null || Env
     engine.Exit("demo");
     stop.CancelAfter(TimeSpan.FromSeconds(1));
 };
+// Restarting and shutting down wait until the desktop is back, so that the PC comes up again as the user left it.
+var powerRequests = new PowerRequests(os.Power, () =>
+{
+    engine.Exit("power");
+    stop.CancelAfter(TimeSpan.FromSeconds(1));
+}, log);
 var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, mapUi, world is null ? null : world.Signal, diagnostics, updater, startDemo, hostLibrary.RefreshSoon,
     flags.Get(FeatureFlags.ReportedPads) == "on" ? os.Input.Report : null,
     // The simulator has settings of its own, so that trying them in the demo changes nothing about the real thing.
-    world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"));
+    world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask);
 
 var entered = false;
 engine.Changed += view =>
@@ -305,7 +311,9 @@ if (Volatile.Read(ref demoAsked))
     catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { log.Error("demo.start-failed", ("error", e)); }
 }
 // Last of all, with the desktop back: a version that was downloaded during this run installs itself once we are gone.
-else if (updater.InstallOnExit()) log.Info("host.update-handed-over");
+// Not before the PC goes down, though: an installation that a shutdown cuts short helps nobody. It waits for the next run.
+else if (powerRequests.Waiting is null && updater.InstallOnExit()) log.Info("host.update-handed-over");
+powerRequests.CarryOut(engine.View.State == SessionState.Desktop);
 log.Info("host.stopped", ("code", exitCode));
 return exitCode;
 

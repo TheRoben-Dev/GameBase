@@ -5,7 +5,7 @@ namespace App.Platform.Sim;
 
 /// <summary>The platform interfaces on top of a <see cref="SimWorld"/>.</summary>
 public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTracker, ISteamRuntime, IShellController,
-    IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard, ISystemInfo
+    IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard, ISystemInfo, IAudioControl
 {
     private readonly Dictionary<string, string> _secrets = [];
     private DisplayState _display = new("SIM-1", 1920, 1080, 60, false);
@@ -14,7 +14,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public static PlatformServices Create(SimWorld world)
     {
         var p = new SimPlatform(world);
-        return new("simulator", p, p, p, p, p, p, p, p, p, p);
+        return new("simulator", p, p, p, p, p, p, p, p, p, p) { Audio = p };
     }
 
     public event Action<WindowEvent>? WindowChanged
@@ -104,6 +104,15 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     /// <summary>The simulator must never touch the machine it runs on, so this only records the request.</summary>
     public void Perform(PowerAction action) => LastPowerAction = action;
     public PowerAction? LastPowerAction { get; private set; }
+
+    // A volume of its own: the simulator never touches the sound of the machine it runs on.
+    private AudioLevel _audio = new(0.6f, false);
+    public AudioLevel? Read() => _audio;
+    public bool Set(float level)
+    {
+        _audio = new(Math.Clamp(level, 0, 1), _audio.Muted && level <= 0);
+        return true;
+    }
 
     public void Set(string name, string secret) => _secrets[name] = secret;
     public string? Get(string name) => _secrets.GetValueOrDefault(name);

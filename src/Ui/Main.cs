@@ -15,7 +15,10 @@ public partial class Main : Control
 
     private readonly StageMachine _stage = new();
     private readonly HostLink _link = new();
-    private readonly NavRepeat _nav = new(), _menuNav = new();
+    private readonly NavRepeat _nav = new(), _menuNav = new(), _volumeNav = new();
+    private SystemData? _system;
+    private bool _canSystem, _homeMenu, _menuDirty = true;
+    private double _systemAskedAt = -10;
     private readonly Dictionary<string, bool> _held = [];
     private readonly Dictionary<string, HomeGame> _library = [];
     private IReadOnlyList<string> _args = [];
@@ -76,6 +79,9 @@ public partial class Main : Control
     public IReadOnlyList<string> Args => _args;
     public bool LibraryLoaded => _libraryLoaded;
     public UiSettings UiSettingsNow => _settings;
+    public QuickMenuModel Quick => _menu.Model;
+    public bool HomeMenuOpen => _homeMenu;
+    public SystemData? SystemNow => _system;
     public string SettingsFile => _settingsFile;
     public string Toasted => _hud.ToastText;
     public bool AskingUpdates => _askUpdates;
@@ -167,6 +173,7 @@ public partial class Main : Control
         if (_sim) _hud.SetWordmark($"{_product}  ·  simulator");
         (_canDemo, _canUpdate) = (welcome.Features.Contains("demo"), welcome.Features.Contains("updates"));
         if (welcome.Features.Contains("pads")) _pads = new();
+        _canSystem = welcome.Features.Contains("system");
         _context.HostSettings = welcome.Features.Contains("settings");
         if (_context.HostSettings) _link.Send(new GetSettings(), reply => { if (reply is SettingsData data) _hostSettings = data; _factsAsked = true; }, _ => _factsAsked = true);
         else _factsAsked = true;
@@ -261,6 +268,7 @@ public partial class Main : Control
     {
         var before = _session;
         _session = session;
+        _menuDirty = true;
         // Without an error, an unguarded session is the safe mode: Explorer and the system's settings stay as they are.
         if (!_sim) _hud.SetWordmark(session is { Guarded: false, Error: null } && session.State != "desktop" ? $"{_product}  ·  safe mode" : _product);
         var change = _stage.Apply(session.State, session.GameId);
@@ -289,7 +297,7 @@ public partial class Main : Control
                     if (change.From is Stage.Starting) _splash.Show(id, TitleOf(id));
                     else _splash.Begin(id, TitleOf(id));
                 }
-                if (change.Changed && change.To == Stage.QuickMenu) { _menu.Reset(); Play(UiSound.MenuOpen); }
+                if (change.Changed && change.To == Stage.QuickMenu) { OpenMenu(); Play(UiSound.MenuOpen); }
                 if (change is { Changed: true, From: Stage.QuickMenu, To: Stage.InGame }) Play(UiSound.MenuClose);
                 break;
             case Stage.Leaving:
@@ -412,8 +420,8 @@ public partial class Main : Control
         _shelf.HideFocused = (_splash.Active && !reduced && !fromPage) || _pages.HidesHomeCover;
         _pages.Game.HideCover = _splash.Active && !reduced && fromPage;
         _shelf.Away = reduced || fromPage ? 0 : _splash.Progress;
-        _shelf.Shown = homeSection && !_pages.SetupOpen ? 1 : 0;
-        _backdrop.Dim = stage == Stage.QuickMenu ? 1 : _pages.Typing ? 0.8f : _pages.AtHome ? 0 : 0.5f;
+        _shelf.Shown = homeSection && !_pages.SetupOpen && !_homeMenu ? 1 : 0;
+        _backdrop.Dim = stage == Stage.QuickMenu || _homeMenu ? 1 : _pages.Typing ? 0.8f : _pages.AtHome ? 0 : 0.5f;
         var colorsOf = _pages.GameOpen ? _pages.Game.GameId : _pages.Section == Section.Library ? _pages.Library.Focused?.Id ?? _shelf.Focused?.Id : _shelf.Focused?.Id;
         if (colorsOf is not null)
         {
@@ -424,7 +432,7 @@ public partial class Main : Control
         UpdateText(stage, launching);
         // The home screen's text waits until the returning picture is nearly back in its card.
         _hud.HomeShown = !covered && _splash.Progress < 0.3f && stage is Stage.Home or Stage.Starting && (_shelf.Count > 0 || _libraryLoaded) ? 1 : 0;
-        _hud.FocusShown = _pages.AtHome ? 1 : 0;
+        _hud.FocusShown = _pages.AtHome && !_homeMenu ? 1 : 0;
         if (_updateNote is not null && stage == Stage.Home && !covered && !_askUpdates)
         {
             _hud.Toast(_updateNote, 7);
@@ -432,7 +440,21 @@ public partial class Main : Control
         }
         _hud.SplashShown = covered && stage != Stage.QuickMenu ? 1 : 0;
         _hud.Busy = launching;
-        _menu.Open = stage == Stage.QuickMenu;
+        if (stage != Stage.Home) _homeMenu = false;
+        var menuOpen = stage == Stage.QuickMenu || _homeMenu;
+        _menu.Open = menuOpen;
+        if (menuOpen)
+        {
+            // The volume keys of a keyboard or a headset change it behind our back, so it is asked again now and then.
+            if (_canSystem && _clock - _systemAskedAt > 1.5) AskSystem();
+            if (_menuDirty)
+            {
+                _menuDirty = false;
+                _menu.Model.Update(new(stage == Stage.QuickMenu, _system?.Volume, _system?.Muted ?? false, _session?.Online ?? true,
+                    [.. (_session?.Attention ?? []).Select(a => new QuickAttention(a.Id, a.Title, a.Process))], _system?.Power ?? []));
+            }
+            if (_homeMenu) _menu.SetContent(_product, _session is { Guarded: false } ? "Safe mode: the desktop is right behind this." : "");
+        }
 
         Mark("text");
         _backdrop.Step(dt, reduced);
@@ -465,6 +487,7 @@ public partial class Main : Control
         // The setup stands alone: no sections to go to while it is up.
         _hud.SetSections(_pages.SetupOpen ? [] : _sectionNames, _pages.Bar.Index, names.Previous, names.Next);
         if (!_pages.AtHome) _hud.SetHints(_pages.Hints(names));
+        else if (_homeMenu) _hud.SetHints((a, "Choose"), (b, "Back"));
         else if (_confirmLeave)
         {
             _hud.SetFocus("Leave to the desktop?", _session is { Guarded: false } ? "" : "Everything is put back the way it was.");
@@ -490,9 +513,9 @@ public partial class Main : Control
         else if (_shelf.Focused is { } game)
         {
             _hud.SetFocus(game.Title, HomeRow.Describe(game, DateTimeOffset.Now));
-            if (HomeRow.CanStart(game)) _hud.SetHints((a, game.State == "updateWaiting" ? "Update and start" : "Start"), (y, "Details"), (b, "Leave"));
-            else if (game.Store == "steam") _hud.SetHints((x, "Downloads in Steam"), (y, "Details"), (b, "Leave"));
-            else _hud.SetHints((y, "Details"), (b, "Leave"));
+            if (HomeRow.CanStart(game)) _hud.SetHints((a, game.State == "updateWaiting" ? "Update and start" : "Start"), (y, "Details"), (menuKey, "Menu"), (b, "Leave"));
+            else if (game.Store == "steam") _hud.SetHints((x, "Downloads in Steam"), (y, "Details"), (menuKey, "Menu"), (b, "Leave"));
+            else _hud.SetHints((y, "Details"), (menuKey, "Menu"), (b, "Leave"));
         }
 
         if (_splash.GameId is not { } id) return;
@@ -503,7 +526,7 @@ public partial class Main : Control
             _hud.SetSplash(title, _sim ? "This is where the game would be. Nothing real is running in the simulator." : "");
             _hud.SetSplashHints(_sim ? [(menuKey, "Quick menu")] : []);
             var note = session?.Notices.Contains("game-elevated") == true ? "Runs as administrator, so it can't be fully managed." : "Paused in the background? That is up to the game.";
-            _menu.SetContent(title, note, ["Back to the game", "Close the game"]);
+            if (!_homeMenu) _menu.SetContent(title, note);
         }
         else if (launching)
         {
@@ -604,8 +627,22 @@ public partial class Main : Control
             return;
         }
         if (stage == Stage.Home && !busy && _demoAsked) return;
+        if (stage == Stage.Home && !busy && _homeMenu)
+        {
+            _nav.Reset();
+            ActMenu(pressed, dt, inGame: false);
+            return;
+        }
         if (stage == Stage.Home && !busy)
         {
+            if (menu && !_confirmLeave)
+            {
+                // The same menu as over a game, without the game: volume, the way to the desktop, power.
+                _homeMenu = true;
+                OpenMenu();
+                Play(UiSound.MenuOpen);
+                return;
+            }
             if (pressed.Section != 0 && !_confirmLeave)
             {
                 if (_pages.MoveSection(pressed.Section)) Play(UiSound.Move);
@@ -675,13 +712,82 @@ public partial class Main : Control
             // On a real PC the Host's own inputs open the menu. In the simulator this key stands in for them.
             if (menu && _sim) _link.Send(new SimControl(null, "menu"));
         }
-        else if (stage == Stage.QuickMenu)
+        else if (stage == Stage.QuickMenu) ActMenu(pressed, dt, inGame: true);
+    }
+
+    private void OpenMenu()
+    {
+        _menu.Reset();
+        _menuNav.Reset();
+        _volumeNav.Reset();
+        _menuDirty = true;
+        if (_canSystem) AskSystem();
+    }
+
+    private void AskSystem()
+    {
+        _systemAskedAt = _clock;
+        _link.Send(new GetSystem(), reply => { if (reply is SystemData data && data != _system) (_system, _menuDirty) = (data, true); });
+    }
+
+    /// <summary>The quick menu has the input: over a game, or opened from the home screen.</summary>
+    private void ActMenu(in Pressed pressed, float dt, bool inGame)
+    {
+        var model = _menu.Model;
+        var steps = _menuNav.Update(pressed.Vertical, dt);
+        for (var i = 0; i < steps; i++)
         {
-            var steps = _menuNav.Update(vertical, dt);
-            for (var i = 0; i < steps; i++) Play(_menu.Move(vertical) ? UiSound.Move : UiSound.Edge);
-            if (cancel || (menu && _sim) || (accept && _menu.Selected == 0)) _link.Send(new ReturnToGame());
-            else if (accept) { Play(UiSound.Back); _link.Send(new CloseGame(false)); }
+            if (model.Move(pressed.Vertical)) { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); }
+            else { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); break; }
         }
+        var turns = _volumeNav.Update(pressed.Horizontal, dt);
+        for (var i = 0; i < turns; i++)
+        {
+            if (model.Adjust(pressed.Horizontal) is not { } level) { if (model.Focused is { Kind: QuickKind.Volume }) Play(UiSound.Edge); break; }
+            // Shown at once, and put right by the Host's answer if the device took another value.
+            (_system, _menuDirty) = (_system! with { Volume = level, Muted = _system.Muted && level <= 0 }, true);
+            _systemAskedAt = _clock;
+            _link.Send(new SetVolume(level), reply => { if (reply is SystemData data) (_system, _menuDirty) = (data, true); }, _ => AskSystem());
+            model.Update(new(inGame, _system.Volume, _system.Muted, _session?.Online ?? true,
+                [.. (_session?.Attention ?? []).Select(a => new QuickAttention(a.Id, a.Title, a.Process))], _system.Power));
+            _menuDirty = false;
+            Play(UiSound.Move);
+        }
+        if (pressed.Cancel || (pressed.Menu && (_sim || !inGame)))
+        {
+            if (pressed.Cancel && model.Back()) { Play(UiSound.Back); return; }
+            CloseMenu(inGame);
+            return;
+        }
+        if (!pressed.Accept) return;
+        var action = model.Press(out var handled);
+        if (!handled) { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); return; }
+        switch (action)
+        {
+            case null: Play(UiSound.Move); break;
+            case "back": CloseMenu(inGame); break;
+            case "close": Play(UiSound.Back); _link.Send(new CloseGame(false)); break;
+            case "leave":
+                Play(UiSound.Back);
+                _homeMenu = false;
+                _link.Send(new ExitSession(), failed: _ => Leave("asked to leave"));
+                break;
+            case "sleep" or "restart" or "shutDown":
+                Play(UiSound.Back);
+                if (action == "sleep") CloseMenu(inGame);
+                _link.Send(new PowerOff(action), failed: _ => _hud.Toast(action == "sleep" ? "The PC could not be put to sleep." : "That could not be done."));
+                break;
+            case var show when show.StartsWith("show:", StringComparison.Ordinal):
+                Play(UiSound.Move);
+                _link.Send(new ResolveAttention(show["show:".Length..], true));
+                break;
+        }
+    }
+
+    private void CloseMenu(bool inGame)
+    {
+        if (inGame) _link.Send(new ReturnToGame());
+        else { _homeMenu = false; Play(UiSound.MenuClose); }
     }
 
     private void Choose(string choice)

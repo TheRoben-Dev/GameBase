@@ -325,6 +325,35 @@ public sealed class Script
         Tap(() => _cancel = true, 1.0);
         Expect("back leads home", () => pages.AtHome);
         Shot("21-home-again");
+
+        // The menu from the home screen: volume, the way to the desktop, power.
+        var quick = _main.Quick;
+        string Row(string id) => quick.Items.FirstOrDefault(i => i.Id == id)?.Value ?? "none";
+        Tap(() => _menu = true, 0.8);
+        Expect("the menu opens from home and knows the volume", () => _main.HomeMenuOpen && Row("volume") == "60 %" && quick.Focused?.Id == "volume", realSeconds: 5);
+        Expect("it has no game rows without a game", () => quick.Items.All(i => i.Id is not ("back" or "close")) && Row("network") == "Connected");
+        Tap(() => _direction = 1, 0.05);
+        Tap(() => _direction = 0, 0.4);
+        Expect("right makes it louder, and the Host confirms it", () => Row("volume") == "65 %" && _main.SystemNow?.Volume is > 0.64 and < 0.66, realSeconds: 5);
+        Shot("22-menu-from-home");
+        Tap(() => _direction = -1, 0.05);
+        Tap(() => _direction = 0, 0.4);
+        Expect("left makes it quieter again", () => Row("volume") == "60 %", realSeconds: 5);
+        Do(() => _vertical = 1);
+        When(() => quick.Focused?.Id == "power", () => _vertical = 0);
+        Pause(0.3);
+        Tap(() => _accept = true, 0.5);
+        Expect("power opens its own page", () => quick.Page == "power" && quick.Items.Select(i => i.Id).SequenceEqual(["sleep", "restart", "shutDown", "no"]));
+        Down(2);
+        Tap(() => _accept = true, 0.5);
+        Expect("shutting down asks first, with no in front", () => quick.Page == "shutDown" && quick.Focused?.Id == "no" && quick.Question is not null);
+        Shot("23-menu-shut-down-question");
+        Tap(() => _accept = true, 0.4);
+        Expect("no goes back to the power page", () => quick.Page == "power" && quick.Focused?.Id == "shutDown");
+        Tap(() => _cancel = true, 0.4);
+        Expect("back goes to the first page", () => quick.Page == "main" && quick.Focused?.Id == "power" && _main.HomeMenuOpen);
+        Tap(() => _cancel = true, 0.6);
+        Expect("and then closes the menu", () => !_main.HomeMenuOpen && pages.AtHome);
         Do(() =>
         {
             GD.Print("screens: every step did its job");

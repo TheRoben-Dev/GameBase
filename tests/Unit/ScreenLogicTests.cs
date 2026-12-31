@@ -501,3 +501,138 @@ public class SetupModelTests
         Assert.DoesNotContain(SetupModel.Build(new("GameBase", 3000, false, false, false, false))[0].Lines, l => l.Contains("safe mode"));
     }
 }
+
+public class QuickMenuModelTests
+{
+    private static readonly string[] AllPower = ["sleep", "restart", "shutDown"];
+
+    private static QuickMenuModel Menu(bool inGame = true, double? volume = 0.6, bool muted = false, bool online = true, QuickAttention[]? attention = null, string[]? power = null)
+    {
+        var menu = new QuickMenuModel();
+        menu.Reset();
+        menu.Update(new(inGame, volume, muted, online, attention ?? [], power ?? AllPower));
+        return menu;
+    }
+
+    private static string[] Ids(QuickMenuModel menu) => [.. menu.Items.Select(i => i.Id)];
+
+    [Fact]
+    public void Over_a_game_the_way_back_comes_first()
+    {
+        var menu = Menu();
+        Assert.Equal(["back", "close", "volume", "network", "leave", "power"], Ids(menu));
+        Assert.Equal("back", menu.Focused?.Id);
+        Assert.Equal("back", menu.Press(out var handled));
+        Assert.True(handled);
+        Assert.Equal("The game keeps running", menu.Items.Single(i => i.Id == "leave").Value);
+    }
+
+    [Fact]
+    public void Only_what_this_pc_offers_is_shown()
+    {
+        Assert.Equal(["network", "leave"], Ids(Menu(inGame: false, volume: null, power: [])));
+        Assert.Equal(["volume", "network", "leave", "power"], Ids(Menu(inGame: false)));
+        Assert.Equal("No connection", Menu(online: false).Items.Single(i => i.Id == "network").Value);
+        Assert.Equal("Muted", Menu(muted: true).Items.Single(i => i.Id == "volume").Value);
+    }
+
+    [Fact]
+    public void Windows_that_wait_behind_the_game_can_be_shown()
+    {
+        var menu = Menu(attention: [new("w1", "Launcher", "launcher.exe"), new("w2", "", "updater.exe")]);
+        Assert.Equal(["back", "close", "show:w1", "show:w2", "volume", "network", "leave", "power"], Ids(menu));
+        Assert.Equal("Show: Launcher", menu.Items[2].Label);
+        Assert.Equal("Show: updater.exe", menu.Items[3].Label);
+        menu.Move(1);
+        menu.Move(1);
+        Assert.Equal("show:w1", menu.Press(out _));
+        // The focus stays on the same row when the list changes under it, and moves to the top when its row is gone.
+        menu.Move(1);
+        menu.Update(new(true, 0.6, false, true, [new("w2", "", "updater.exe")], AllPower));
+        Assert.Equal("show:w2", menu.Focused?.Id);
+        menu.Update(new(true, 0.6, false, true, [], AllPower));
+        Assert.Equal("back", menu.Focused?.Id);
+    }
+
+    [Theory]
+    [InlineData(0.6, 1, 0.65), InlineData(0.6, -1, 0.55), InlineData(0.62, 1, 0.65), InlineData(0.62, -1, 0.6), InlineData(0.98, 1, 1.0), InlineData(0.03, -1, 0.0)]
+    public void The_volume_moves_in_whole_steps(double from, int direction, double expected)
+    {
+        var menu = Menu(inGame: false, volume: from);
+        Assert.Equal("volume", menu.Focused?.Id);
+        Assert.Equal(expected, menu.Adjust(direction)!.Value, 6);
+    }
+
+    [Fact]
+    public void The_volume_stops_at_its_ends_and_other_rows_have_nothing_to_adjust()
+    {
+        Assert.Null(Menu(inGame: false, volume: 1).Adjust(1));
+        Assert.Null(Menu(inGame: false, volume: 0).Adjust(-1));
+        Assert.Null(Menu().Adjust(1));
+        Assert.Null(Menu(inGame: false).Adjust(0));
+        // Muted at full volume: louder takes the mute off.
+        Assert.Equal(1.0, Menu(inGame: false, volume: 1, muted: true).Adjust(1));
+    }
+
+    [Fact]
+    public void Rows_that_only_inform_do_nothing_when_pressed()
+    {
+        var menu = Menu(inGame: false, volume: null);
+        Assert.Equal("network", menu.Focused?.Id);
+        Assert.Null(menu.Press(out var handled));
+        Assert.False(handled);
+    }
+
+    [Fact]
+    public void Shutting_down_takes_three_deliberate_steps_and_no_is_first()
+    {
+        var menu = Menu();
+        while (menu.Move(1)) { }
+        Assert.Equal("power", menu.Focused?.Id);
+        Assert.Null(menu.Press(out _));
+        Assert.Equal("power", menu.Page);
+        Assert.Equal(["sleep", "restart", "shutDown", "no"], Ids(menu));
+        menu.Move(1);
+        menu.Move(1);
+        Assert.Null(menu.Press(out _));
+        Assert.Equal("shutDown", menu.Page);
+        Assert.Equal("Shut down the PC now?", menu.Question);
+        Assert.Equal(["no", "yes"], Ids(menu));
+        Assert.Equal("Save your game first", menu.Items[1].Value);
+        // Pressing again by habit lands on "no".
+        Assert.Null(menu.Press(out _));
+        Assert.Equal("power", menu.Page);
+        Assert.Equal("shutDown", menu.Focused?.Id);
+        menu.Press(out _);
+        menu.Move(1);
+        Assert.Equal("shutDown", menu.Press(out var handled));
+        Assert.True(handled);
+        Assert.Equal("main", menu.Page);
+    }
+
+    [Fact]
+    public void Sleep_needs_no_question_and_back_leaves_page_by_page()
+    {
+        var menu = Menu(inGame: false);
+        while (menu.Move(1)) { }
+        menu.Press(out _);
+        Assert.Equal("sleep", menu.Press(out _));
+        Assert.True(menu.Back());
+        Assert.Equal("main", menu.Page);
+        Assert.Equal("power", menu.Focused?.Id);
+        Assert.False(menu.Back());
+    }
+
+    [Fact]
+    public void A_host_with_only_some_power_actions_shows_only_those()
+    {
+        var menu = Menu(inGame: false, power: ["sleep"]);
+        while (menu.Move(1)) { }
+        menu.Press(out _);
+        Assert.Equal(["sleep", "no"], Ids(menu));
+        // The Host's offer can change under an open page.
+        menu.Update(new(false, 0.6, false, true, [], []));
+        Assert.Equal("main", menu.Page);
+        Assert.DoesNotContain("power", Ids(menu));
+    }
+}

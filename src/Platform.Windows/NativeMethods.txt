@@ -98,3 +98,9 @@ GetStdHandle
 GetFileType
 AttachConsole
 CreateFile
+IMMDeviceEnumerator
+MMDeviceEnumerator
+IAudioEndpointVolume
+CoCreateInstance
+CoInitializeEx
+CoUninitialize

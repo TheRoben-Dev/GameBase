@@ -25,6 +25,7 @@ public sealed class IpcTests : IAsyncLifetime
     private volatile int _refreshAsked;
     private readonly FakeWeb _web = new();
     private readonly ListLog _log = new();
+    private readonly List<App.Core.Platform.PowerAction> _powerAsked = [];
     private SimSteam _steam = null!;
     private HostLibrary _library = null!;
     private SimWorld _world = null!;
@@ -46,7 +47,8 @@ public sealed class IpcTests : IAsyncLifetime
             return (world.OpenWindow(ui.Pid, "UI").Handle, ui.Pid);
         }, world.Signal, new DiagnosticsExport(new(_home), platform, new(), TimeProvider.System),
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
-            () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"));
+            () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"),
+            platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; });
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -62,6 +64,62 @@ public sealed class IpcTests : IAsyncLifetime
 
     private Task<HostClient> Connect(Action<HostMessage>? received = null) =>
         HostClient.ConnectAsync(_pipe, "test", 1, TimeSpan.FromSeconds(10), Ct, received);
+
+    [Fact]
+    public async Task The_volume_is_read_and_set_within_its_range()
+    {
+        await using var client = await Connect();
+        var before = Assert.IsType<SystemData>(await client.SendAsync(new GetSystem(), Ct));
+        Assert.Equal(0.6, before.Volume!.Value, 3);
+        Assert.False(before.Muted);
+        Assert.Equal(["sleep", "restart", "shutDown"], before.Power);
+        var after = Assert.IsType<SystemData>(await client.SendAsync(new SetVolume(0.25), Ct));
+        Assert.Equal(0.25, after.Volume!.Value, 3);
+        foreach (var level in new[] { -0.01, 1.01, 50, double.MaxValue })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetVolume(level), Ct))).Message);
+        Assert.Equal(0.25, Assert.IsType<SystemData>(await client.SendAsync(new GetSystem(), Ct)).Volume!.Value, 3);
+    }
+
+    [Fact]
+    public async Task Power_takes_three_fixed_words_and_nothing_else()
+    {
+        await using var client = await Connect();
+        foreach (var word in new[] { "Sleep", "hibernate", "shutdown", "shutDown /f", "", "restart now" })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new PowerOff(word), Ct))).Message);
+        lock (_powerAsked) Assert.Empty(_powerAsked);
+        Assert.IsType<Ack>(await client.SendAsync(new PowerOff("sleep"), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new PowerOff("restart"), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new PowerOff("shutDown"), Ct));
+        lock (_powerAsked) Assert.Equal([App.Core.Platform.PowerAction.Sleep, App.Core.Platform.PowerAction.Restart, App.Core.Platform.PowerAction.ShutDown], _powerAsked);
+    }
+
+    [Fact]
+    public void A_restart_waits_until_the_session_has_ended_and_sleep_does_not()
+    {
+        var platform = (SimPlatform)SimPlatform.Create(new SimWorld(TimeProvider.System)).Power;
+        var ended = 0;
+        var requests = new PowerRequests(platform, () => ended++, NullLog.Instance);
+        Assert.True(requests.Ask(App.Core.Platform.PowerAction.Sleep));
+        Assert.Equal(App.Core.Platform.PowerAction.Sleep, platform.LastPowerAction);
+        Assert.Equal(0, ended);
+        Assert.Null(requests.Waiting);
+
+        Assert.True(requests.Ask(App.Core.Platform.PowerAction.Restart));
+        Assert.Equal(1, ended);
+        // Nothing has happened to the PC yet: the session ends first.
+        Assert.Equal(App.Core.Platform.PowerAction.Sleep, platform.LastPowerAction);
+        Assert.Equal(App.Core.Platform.PowerAction.Restart, requests.Waiting);
+        requests.CarryOut(desktopBack: true);
+        Assert.Equal(App.Core.Platform.PowerAction.Restart, platform.LastPowerAction);
+    }
+
+    [Fact]
+    public void Without_a_request_the_end_of_the_host_does_nothing_to_the_pc()
+    {
+        var platform = (SimPlatform)SimPlatform.Create(new SimWorld(TimeProvider.System)).Power;
+        new PowerRequests(platform, () => { }, NullLog.Instance).CarryOut(desktopBack: true);
+        Assert.Null(platform.LastPowerAction);
+    }
 
     [Fact]
     public async Task Settings_are_read_and_only_offered_values_are_stored()
@@ -113,7 +171,7 @@ public sealed class IpcTests : IAsyncLifetime
             lock (seen) seen.Add(u);
             if (u.Ready) ready.TrySetResult();
         });
-        Assert.Equal(["demo", "updates", "stores", "pads", "settings"], client.Welcome.Features);
+        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system"], client.Welcome.Features);
         var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
         Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
         // Nothing was asked of anyone yet. Give it time to prove that.
