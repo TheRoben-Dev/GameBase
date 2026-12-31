@@ -331,6 +331,40 @@ public class UiSettingsTests
         Assert.Equal(new UiSettings { ReducedMotion = true, TextScale = 1.6f, UiVolume = 0, Haptics = false, Scale = "1.25" }, settings);
     }
 
+    [Fact]
+    public void Settings_come_back_from_their_file_as_they_were_saved()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), $"ui-{Guid.NewGuid():N}");
+        var path = Path.Combine(folder, "ui.json");
+        try
+        {
+            var settings = new UiSettings { ReducedMotion = true, TextScale = 1.3f, UiVolume = 0.25f, Haptics = false, Scale = "1.15", Buttons = "accept:1,cancel:0", SetupDone = true };
+            Assert.True(settings.Save(path));
+            Assert.Equal(settings, UiSettings.Load(path));
+            Assert.False(File.Exists(path + ".new"));
+            Assert.True(new UiSettings().Save(path));
+            Assert.Equal(new UiSettings(), UiSettings.Load(path));
+        }
+        finally { Directory.Delete(folder, recursive: true); }
+    }
+
+    [Fact]
+    public void Buttons_in_the_file_that_make_no_sense_are_dropped()
+    {
+        Assert.Equal("", UiSettings.Parse("""{ "buttons": { "accept": 12, "fly": 3, "cancel": "one" } }""").Buttons);
+        Assert.Equal("menu:4", UiSettings.Parse("""{ "buttons": { "menu": 4 } }""").Buttons);
+        Assert.Equal("", UiSettings.Parse("""{ "buttons": [1, 2] }""").Buttons);
+        Assert.True(UiSettings.Parse("""{ "setupDone": true }""").SetupDone);
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_written_is_reported_and_nothing_breaks()
+    {
+        var file = Path.GetTempFileName();
+        try { Assert.False(new UiSettings().Save(Path.Combine(file, "below-a-file", "ui.json"))); }
+        finally { File.Delete(file); }
+    }
+
     [Theory]
     [InlineData(1080, 96, "auto", 1f)]    // a monitor that reports the default density
     [InlineData(2160, 163, "auto", 1f)]   // 27-inch 4K

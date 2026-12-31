@@ -16,7 +16,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     App.Library.LibraryService library, ILog log, Func<Hello, (WindowHandle Window, int Pid)>? mapUi = null,
     Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
-    Action<Core.Input.PadState>? reportPad = null)
+    Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -215,6 +215,22 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 if (updater is not { Status.Supported: true }) return new Failure("unsupported", "No updates in this host");
                 updater.Choose(choose.Automatic, _stop);
                 return ToMessage(updater.Status);
+            case GetSettings:
+                return settingsFile is null ? new Failure("unsupported", "No settings in this host") : Settings();
+            case SetSetting set:
+                if (settingsFile is null) return new Failure("unsupported", "No settings in this host");
+                if (set.Name.Length > 64 || set.Value.Length > 64) return new Failure("invalid", "Not a setting");
+                try
+                {
+                    if (!Core.Config.UserSettings.TrySet(settingsFile, set.Name, set.Value)) return new Failure("invalid", "Not a setting, or not a value it takes");
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+                {
+                    log.Warn("settings.not-saved", ("name", set.Name), ("error", e));
+                    return new Failure("failed", "The setting could not be saved");
+                }
+                log.Info("settings.changed", ("name", set.Name), ("value", set.Value));
+                return Settings();
             case SimControl sim:
                 if (library.Stores.OfType<SimStore>().FirstOrDefault() is not { } store) return new Failure("unsupported", "Not a simulator host");
                 if (sim.Scenario is not null && !SimScenarios.All.Contains(sim.Scenario)) return new Failure("invalid", "Unknown scenario");
@@ -276,6 +292,9 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         return new SignedIn(request.Store, answer.Value ?? "");
     }
 
+    private SettingsData Settings() =>
+        new([.. Core.Config.UserSettings.Read(settingsFile!, AppInfo.IsPreview && platform != "simulator").Select(s => new SettingDto(s.Name, s.Value, s.Allowed))]);
+
     private (IStoreInstaller, Game)? Installer(string gameId) =>
         gameId.Length <= ProtocolInfo.MaxIdLength && library.Find(gameId) is { } game && library.StoreOf(game) is IStoreInstaller installer
             && library.StoreOf(game)!.Features.HasFlag(StoreFeatures.Install) ? (installer, game.Game) : null;
@@ -334,7 +353,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     private static string? Name(StoreProblem problem) => problem == StoreProblem.None ? null : Camel(problem);
 
     private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores",
-        reportPad is not null ? "pads" : null }.OfType<string>()];
+        reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

@@ -40,6 +40,8 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(OpenInStore), "openInStore")]
 [JsonDerivedType(typeof(SignInStore), "signInStore")]
 [JsonDerivedType(typeof(SignOutStore), "signOutStore")]
+[JsonDerivedType(typeof(GetSettings), "getSettings")]
+[JsonDerivedType(typeof(SetSetting), "setSetting")]
 [JsonDerivedType(typeof(SimControl), "simControl")]
 public abstract record Request
 {
@@ -92,6 +94,10 @@ public sealed record OpenInStore(string Store, string What, string? GameId = nul
 /// <param name="Account">The account it is for, where needed. For Steam: a SteamID64, or null for the account signed in on this PC.</param>
 public sealed record SignInStore(string Store, string Secret, string? Account = null) : Request;
 public sealed record SignOutStore(string Store) : Request;
+/// <summary>Asks for the settings a user may change from the UI. Only where welcome lists the feature "settings".</summary>
+public sealed record GetSettings : Request;
+/// <summary>Changes one of them. Only offered names and values are taken. It is written to config.json and holds from the next start.</summary>
+public sealed record SetSetting(string Name, string Value) : Request;
 /// <summary>Simulator only. Forces a scenario for later launches (null clears it), or plays a reserved input: menu or exit.</summary>
 public sealed record SimControl(string? Scenario, string? Signal = null) : Request;
 
@@ -108,6 +114,7 @@ public sealed record SimControl(string? Scenario, string? Signal = null) : Reque
 [JsonDerivedType(typeof(AchievementsData), "achievements")]
 [JsonDerivedType(typeof(FriendsData), "friends")]
 [JsonDerivedType(typeof(SignedIn), "signedIn")]
+[JsonDerivedType(typeof(SettingsData), "settings")]
 public abstract record HostMessage
 {
     public int Seq { get; init; }
@@ -138,6 +145,11 @@ public sealed record AchievementDto(string Id, string Name, string? Description,
 public sealed record FriendsData(IReadOnlyList<FriendDto> Friends, string? Problem, bool Fresh) : HostMessage;
 /// <param name="Status">offline, online, busy, away, snooze, lookingToTrade or lookingToPlay.</param>
 public sealed record FriendDto(string Store, string Id, string Name, string Status, string? GameTitle, string? GameId, string? AvatarUrl, DateTimeOffset? LastSeen);
+/// <summary>A reply to getSettings and setSetting: the settings as they are stored now.</summary>
+public sealed record SettingsData(IReadOnlyList<SettingDto> Settings) : HostMessage;
+/// <param name="Name">The flag's name in config.json.</param>
+/// <param name="Allowed">The values the Host takes for it from the UI.</param>
+public sealed record SettingDto(string Name, string Value, IReadOnlyList<string> Allowed);
 /// <summary>The store accepted what the user entered.</summary>
 /// <param name="Account">The account's display name, as the store gave it.</param>
 public sealed record SignedIn(string Store, string Account) : HostMessage;

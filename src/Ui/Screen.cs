@@ -14,9 +14,22 @@ public sealed class Context
     public required Action Tick { get; init; }
     /// <summary>The focus could not move: the edge sound and a firmer tap.</summary>
     public required Action Bump { get; init; }
-    public required Action<string> Toast { get; init; }
+    /// <summary>A short message at the top of the screen, and for how many seconds.</summary>
+    public required Action<string, double> ToastFor { get; init; }
+    public void Toast(string text, double seconds = 4) => ToastFor(text, seconds);
     /// <summary>Starts a game with the launch transition.</summary>
     public required Action<HomeGame> Launch { get; init; }
+
+    /// <summary>The UI's own settings. Changing them takes effect at once and writes them to their file.</summary>
+    public required Func<UiSettings> Settings { get; init; }
+    public required Action<UiSettings> ChangeSettings { get; init; }
+    /// <summary>What is known about updates, or null where this copy cannot update itself.</summary>
+    public required Func<UpdatesChanged?> Updates { get; init; }
+    public required Action<bool> ChooseUpdates { get; init; }
+    public string Product { get; set; } = "";
+    /// <summary>True when a controller spoke last, false for a keyboard.</summary>
+    public required Func<bool> Pad { get; init; }
+    public bool HostSettings { get; set; }
 
     public IReadOnlyList<HomeGame> Games { get; set; } = [];
     public IReadOnlyList<StoreDto> Stores { get; set; } = [];

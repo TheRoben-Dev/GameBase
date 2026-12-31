@@ -231,7 +231,9 @@ Action? startDemo = (world is not null && !simEmpty) || uiCommand is null || Env
     stop.CancelAfter(TimeSpan.FromSeconds(1));
 };
 var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, mapUi, world is null ? null : world.Signal, diagnostics, updater, startDemo, hostLibrary.RefreshSoon,
-    flags.Get(FeatureFlags.ReportedPads) == "on" ? os.Input.Report : null);
+    flags.Get(FeatureFlags.ReportedPads) == "on" ? os.Input.Report : null,
+    // The simulator has settings of its own, so that trying them in the demo changes nothing about the real thing.
+    world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"));
 
 var entered = false;
 engine.Changed += view =>

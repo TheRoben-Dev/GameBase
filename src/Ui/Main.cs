@@ -20,6 +20,10 @@ public partial class Main : Control
     private readonly Dictionary<string, HomeGame> _library = [];
     private IReadOnlyList<string> _args = [];
     private UiSettings _settings = new();
+    private string _settingsFile = "";
+    private string[] _sectionNames = [];
+    private SettingsData? _hostSettings;
+    private bool _setupWanted, _setupSkipped, _factsAsked;
     private Artwork _art = null!;
     private IReadOnlyList<HomeGame> _row = [];
     private Backdrop _backdrop = null!;
@@ -71,6 +75,9 @@ public partial class Main : Control
     public UpdatesChanged? Updates => _updates;
     public IReadOnlyList<string> Args => _args;
     public bool LibraryLoaded => _libraryLoaded;
+    public UiSettings UiSettingsNow => _settings;
+    public string SettingsFile => _settingsFile;
+    public string Toasted => _hud.ToastText;
     public bool AskingUpdates => _askUpdates;
 
     /// <summary>For a script that got stuck: leave the session if there is one, and end with an error code.</summary>
@@ -85,11 +92,12 @@ public partial class Main : Control
 
     public override void _Ready()
     {
-        Controls.Install();
         _args = OS.GetCmdlineUserArgs();
         _product = UiEnvironment.ProductOf(typeof(Main).Assembly);
         var data = UiEnvironment.Option(_args, "--data") ?? UiEnvironment.DataFolder(_product);
-        _settings = UiSettings.Load(Path.Combine(data, "ui.json"));
+        _settingsFile = Path.Combine(data, "ui.json");
+        _settings = UiSettings.Load(_settingsFile);
+        Controls.Install(_settings.Buttons);
         if (_args.Contains("--reduced-motion")) _settings = _settings with { ReducedMotion = true };
         if (UiEnvironment.Option(_args, "--text-scale") is { } textScale) _settings = UiSettings.Parse($$"""{ "textScale": {{textScale}} }""") with { ReducedMotion = _settings.ReducedMotion };
         _noEnter = _args.Contains("--no-enter");
@@ -116,11 +124,18 @@ public partial class Main : Control
         AddChild(_shelf = new(_art));
         _context = new()
         {
-            Link = _link, Art = _art, Play = Play, Toast = text => _hud.Toast(text), Launch = Launch,
+            Link = _link, Art = _art, Play = Play, ToastFor = (text, seconds) => _hud.Toast(text, seconds), Launch = Launch,
+            Settings = () => _settings, ChangeSettings = ChangeSettings, Updates = () => _canUpdate ? _updates : null, Pad = () => _lastWasPad, Product = _product,
+            ChooseUpdates = automatic =>
+            {
+                (_askUpdates, _updatesAsked) = (false, true);
+                _link.Send(new ChooseUpdates(automatic), reply => { if (reply is UpdatesChanged updates) OnUpdates(updates); });
+            },
             Tick = () => { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); },
             Bump = () => { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); },
         };
-        AddChild(_pages = new(_context) { ZIndex = 1 });
+        AddChild(_pages = new(_context, SetupState, () => ChangeSettings(_settings with { SetupDone = true })) { ZIndex = 1 });
+        _sectionNames = [.. _pages.Bar.Sections.Select(SectionBar.NameOf)];
         _pages.SetHomeCover(() => _shelf.Count > 0 ? (_shelf.FocusCenter, _shelf.FocusSize) : null);
         // The focused card is raised above its neighbours, so everything that covers the row is raised further.
         AddChild(_splash = new(_art) { ZIndex = 2 });
@@ -136,7 +151,12 @@ public partial class Main : Control
         _link.Connect(pipe, DisplayServer.WindowGetNativeHandle(DisplayServer.HandleType.WindowHandle), TimeSpan.FromSeconds(15));
 
         if (UiEnvironment.Option(_args, "--script") is { } script)
+        {
             _script = new(this, script, UiEnvironment.Option(_args, "--shots"));
+            // A scripted run walks the screens themselves. Only the one that is about the setup sees it.
+            (_setupWanted, _setupSkipped) = (script == "setup", script != "setup");
+        }
+        else _setupWanted = !_settings.SetupDone;
         GD.Print($"ui ready, protocol {ProtocolInfo.Version}");
     }
 
@@ -147,8 +167,42 @@ public partial class Main : Control
         if (_sim) _hud.SetWordmark($"{_product}  ·  simulator");
         (_canDemo, _canUpdate) = (welcome.Features.Contains("demo"), welcome.Features.Contains("updates"));
         if (welcome.Features.Contains("pads")) _pads = new();
+        _context.HostSettings = welcome.Features.Contains("settings");
+        if (_context.HostSettings) _link.Send(new GetSettings(), reply => { if (reply is SettingsData data) _hostSettings = data; _factsAsked = true; }, _ => _factsAsked = true);
+        else _factsAsked = true;
         RequestLibrary();
-        if (_canUpdate) _link.Send(new GetUpdates(), reply => { if (reply is UpdatesChanged updates) OnUpdates(updates); });
+        if (_canUpdate) _link.Send(new GetUpdates(), reply => { if (reply is UpdatesChanged updates) OnUpdates(updates); }, _ => _canUpdate = false);
+    }
+
+    private SetupState SetupState()
+    {
+        var steam = _context.Stores.FirstOrDefault(s => s.Id == "steam");
+        var hold = _hostSettings?.Settings.FirstOrDefault(s => s.Name == "input.exitHoldMs")?.Value;
+        return new(_product, int.TryParse(hold, out var ms) ? ms : 0, _canUpdate && _updates is { Choice: "ask" }, steam is { ClientInstalled: true }, steam is { SignedIn: true },
+            _session is { Guarded: false });
+    }
+
+    /// <summary>The UI's own settings changed: they act at once and are written to their file.</summary>
+    private void ChangeSettings(UiSettings settings)
+    {
+        var before = _settings;
+        _settings = settings;
+        if (settings.Buttons != before.Buttons)
+        {
+            Controls.Install(settings.Buttons);
+            // Whatever is held belongs to the old meaning of the buttons and starts nothing.
+            foreach (var name in _held.Keys.ToList()) _held[name] = false;
+        }
+        if (settings.TextScale != before.TextScale) Styles.Apply(settings);
+        if (settings.Scale != before.Scale)
+        {
+            var screen = DisplayServer.WindowGetCurrentScreen();
+            GetWindow().ContentScaleFactor = LayoutScale.For(DisplayServer.ScreenGetSize(screen).Y, DisplayServer.ScreenGetDpi(screen), settings);
+        }
+        _sounds.Volume = settings.UiVolume;
+        if (settings.UiVolume != before.UiVolume) Play(UiSound.Move);
+        if (settings.Haptics && !before.Haptics) Rumble(0.3f, 0.3f, 0.12f);
+        if (!settings.Save(_settingsFile)) _hud.Toast("The settings could not be written to this PC. They hold until you leave.", 7);
     }
 
     private void RequestLibrary()
@@ -175,6 +229,7 @@ public partial class Main : Control
         _context.Stores = data.Stores ?? [];
         _context.LibraryVersion++;
         _pages.Bar.Offer(friends: _context.Stores.Any(s => s.Features.Contains("friends")), downloads: _context.Stores.Any(s => s.Features.Contains("install")));
+        _sectionNames = [.. _pages.Bar.Sections.Select(SectionBar.NameOf)];
         var row = HomeRow.Pick(_library.Values, HomeGames);
         // The row is only rebuilt when it really differs. A picture that arrived changes nothing about it.
         if (!_libraryLoaded || !HomeRow.SameGames(row, _row)) _shelf.SetGames(row);
@@ -190,7 +245,8 @@ public partial class Main : Control
         var before = _updates;
         _updates = updates;
         // Asked once, on the home screen, and never again after an answer.
-        if (updates.Choice == "ask" && !_updatesAsked) _askUpdates = true;
+        // On a first start the setup asks. The home screen asks only those who were never asked there.
+        if (updates.Choice == "ask" && !_updatesAsked && (_settings.SetupDone || _setupSkipped)) _askUpdates = true;
         if (updates.Ready && before?.Ready != true) _updateNote = $"Version {updates.Available} is ready. It installs itself when you leave.";
     }
 
@@ -268,6 +324,12 @@ public partial class Main : Control
         if (e is InputEventJoypadButton || e is InputEventJoypadMotion { AxisValue: > 0.5f or < -0.5f }) (_lastWasPad, _padDevice) = (true, e.Device);
         else if (e is InputEventKey) _lastWasPad = false;
         // While something is being written, a real keyboard types. Ctrl+V brings what was copied.
+        if (_pages.Capturing && e is InputEventJoypadButton { Pressed: true } button)
+        {
+            _pages.Settings.Captured((int)button.ButtonIndex);
+            GetViewport().SetInputAsHandled();
+            return;
+        }
         if (!_pages.Typing || e is not InputEventKey { Pressed: true } key) return;
         if (key.Keycode == Key.Backspace) _erase++;
         else if (key.Keycode == Key.V && (key.CtrlPressed || key.MetaPressed)) _typed += DisplayServer.ClipboardGet();
@@ -305,6 +367,13 @@ public partial class Main : Control
         }
 
         var stage = _stage.Stage;
+        // The first start begins with the setup, once everything it asks about is known.
+        if (_setupWanted && stage == Stage.Home && _libraryLoaded && _factsAsked && (!_canUpdate || _updates is not null) && _pages.AtHome && !_confirmLeave
+            && _pendingLaunch is null && !_splash.Active)
+        {
+            _setupWanted = false;
+            _pages.OpenSetup();
+        }
         if (_script is null) ReadInput(dt, stage);
         else
         {
@@ -343,7 +412,7 @@ public partial class Main : Control
         _shelf.HideFocused = (_splash.Active && !reduced && !fromPage) || _pages.HidesHomeCover;
         _pages.Game.HideCover = _splash.Active && !reduced && fromPage;
         _shelf.Away = reduced || fromPage ? 0 : _splash.Progress;
-        _shelf.Shown = homeSection ? 1 : 0;
+        _shelf.Shown = homeSection && !_pages.SetupOpen ? 1 : 0;
         _backdrop.Dim = stage == Stage.QuickMenu ? 1 : _pages.Typing ? 0.8f : _pages.AtHome ? 0 : 0.5f;
         var colorsOf = _pages.GameOpen ? _pages.Game.GameId : _pages.Section == Section.Library ? _pages.Library.Focused?.Id ?? _shelf.Focused?.Id : _shelf.Focused?.Id;
         if (colorsOf is not null)
@@ -391,9 +460,10 @@ public partial class Main : Control
     private void UpdateText(Stage stage, bool launching)
     {
         var pad = _lastWasPad;
-        string a = pad ? "A" : "Enter", b = pad ? "B" : "Esc", x = "X", y = "Y", menuKey = pad ? "Start" : "Tab";
         var names = new Controls.Names(pad);
-        _hud.SetSections([.. _pages.Bar.Sections.Select(SectionBar.NameOf)], _pages.Bar.Index, names.Previous, names.Next);
+        string a = names.A, b = names.B, x = names.X, y = names.Y, menuKey = names.Menu;
+        // The setup stands alone: no sections to go to while it is up.
+        _hud.SetSections(_pages.SetupOpen ? [] : _sectionNames, _pages.Bar.Index, names.Previous, names.Next);
         if (!_pages.AtHome) _hud.SetHints(_pages.Hints(names));
         else if (_confirmLeave)
         {

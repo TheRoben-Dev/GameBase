@@ -122,6 +122,9 @@ public partial class Hud : Control
         _splashStatus.Text = status;
     }
 
+    /// <summary>The message that is showing now, or nothing.</summary>
+    public string ToastText => _toastLeft > 0 ? _toast.Text : "";
+
     public void Toast(string text, double seconds = 4)
     {
         _toast.Text = text;
@@ -153,7 +156,8 @@ public partial class Hud : Control
 
     private static PanelContainer Cap(string button)
     {
-        var cap = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore };
+        // A cap keeps its own height, whatever the row it sits in was once stretched to.
+        var cap = new PanelContainer { MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkCenter };
         var box = new StyleBoxFlat { BgColor = new(1, 1, 1, 0.88f) };
         box.SetCornerRadiusAll(15);
         box.ContentMarginLeft = box.ContentMarginRight = button.Length == 1 ? 10 : 12;
@@ -175,7 +179,7 @@ public partial class Hud : Control
             if (nodes.Count <= i * 3)
             {
                 row.AddChild(Cap(""));
-                row.AddChild(new Label { LabelSettings = Styles.Hint, MouseFilter = MouseFilterEnum.Ignore });
+                row.AddChild(new Label { LabelSettings = Styles.Hint, MouseFilter = MouseFilterEnum.Ignore, SizeFlagsVertical = SizeFlags.ShrinkCenter });
                 row.AddChild(new Control { CustomMinimumSize = new(22, 0), MouseFilter = MouseFilterEnum.Ignore });
                 nodes = row.GetChildren();
             }
@@ -247,7 +251,7 @@ public partial class Hud : Control
         }
         _tabNext.Position = new(tabX - 12, _tabPrevious.Position.Y);
         _tabNext.Size = _tabNext.GetMinimumSize();
-        _tabLine.Visible = _tabPrevious.Visible = _tabNext.Visible = _tab >= 0 && _tabs.Count > 0;
+        _tabLine.Visible = _tabPrevious.Visible = _tabNext.Visible = _tab >= 0 && _tabs.Count > 0 && _tabs[0].Visible;
 
         var titleY = shelfBottom + 40;
         var titleX = Mathf.Clamp(focusLeft, edge, Mathf.Max(edge, view.X - edge - 720));

@@ -168,6 +168,15 @@ public static class Texts
         _ => string.Create(CultureInfo.InvariantCulture, $"{bytes / (double)(1L << 30):0.#} GB"),
     };
 
+    /// <summary>The size of a small file, such as a log.</summary>
+    public static string FileSize(long bytes) => bytes switch
+    {
+        <= 0 => "empty",
+        < 1024 => "under 1 KB",
+        < 1L << 20 => string.Create(CultureInfo.InvariantCulture, $"{bytes / 1024.0:0} KB"),
+        _ => Size(bytes),
+    };
+
     /// <summary>Why a store's account data is missing, in words that say what to do about it. Null when nothing is wrong.</summary>
     /// <param name="what">What is missing, such as "friends" or "achievements".</param>
     public static string? Problem(string? code, string store, string what) => code switch
@@ -182,6 +191,18 @@ public static class Texts
         "busy" => $"{StoreName(store)} is not answering right now.",
         "dailyLimit" => $"Today's limit of questions to {StoreName(store)} is used up. It starts afresh tomorrow.",
         _ => $"{StoreName(store)} could not answer.",
+    };
+
+    /// <summary>Why Steam did not take a key, by the Host's failure code.</summary>
+    public static string SignInFailure(string code) => code switch
+    {
+        "keyRefused" => "Steam did not accept this key. It has 32 letters and digits.",
+        "notSignedIn" => "No Steam account was found on this PC. Sign in to Steam once, then try again.",
+        "private" => "Steam accepted the key, but the account's profile hides its games from it.",
+        "offline" => "No connection to Steam. The key was not saved.",
+        "busy" => "Steam is not answering right now. The key was not saved.",
+        "dailyLimit" => "Today's limit of questions to Steam is used up. Try again tomorrow.",
+        _ => "The key could not be checked. It was not saved.",
     };
 
     /// <summary>What a friend is doing, in one line.</summary>

@@ -14,11 +14,15 @@ public partial class Pages : Control
     private readonly LibraryScreen _library;
     private readonly GamePage _game;
     private readonly Keyboard _keys;
+    private readonly SettingsScreen _settings;
+    private readonly SetupScreen _setup;
     private Func<(Vector2 Center, Vector2 Size)?> _homeCover = () => null;
     private bool _gameFromHome;
     private int _libraryLaidOut = -1;
 
-    public Pages(Context context)
+    /// <param name="setupState">What the first-time setup needs to know to choose its steps.</param>
+    /// <param name="setupDone">The setup was seen to its end.</param>
+    public Pages(Context context, Func<SetupState> setupState, Action setupDone)
     {
         _context = context;
         MouseFilter = MouseFilterEnum.Ignore;
@@ -26,10 +30,12 @@ public partial class Pages : Control
         _screens[Section.Library] = _library = new(context, OpenGame, Write);
         _screens[Section.Friends] = new FriendsScreen(context);
         _screens[Section.Downloads] = new DownloadsScreen(context, OpenGame);
+        _screens[Section.Settings] = _settings = new(context, Write, () => _setup!.Show(true));
         foreach (var screen in _screens.Values) AddChild(screen);
         AddChild(_game = new(context));
         AddChild(_game.Cover);
         _game.Cover.Visible = false;
+        AddChild(_setup = new(context, setupState, Write, () => { _setup!.Show(false); setupDone(); }));
         AddChild(_keys = new(context) { ZIndex = 1 });
     }
 
@@ -38,12 +44,18 @@ public partial class Pages : Control
     public GamePage Game => _game;
     public LibraryScreen Library => _library;
     public Keyboard Keys => _keys;
+    public SettingsScreen Settings => _settings;
+    public SetupScreen Setup => _setup;
+    public bool SetupOpen => _setup.Showing;
+    public void OpenSetup() => _setup.Show(true);
     public Screen? Screen(Section section) => _screens.GetValueOrDefault(section);
     public bool GameOpen => _game.Showing;
     /// <summary>True while text is being written, when a key is a letter and not a command.</summary>
     public bool Typing => _keys.Showing;
     /// <summary>True while the home row is what the user looks at and steers.</summary>
-    public bool AtHome => Bar.Current == Section.Home && !_game.Showing && !_keys.Showing;
+    public bool AtHome => Bar.Current == Section.Home && !_game.Showing && !_keys.Showing && !_setup.Showing;
+    /// <summary>True while the next controller button is taken as a choice of button, and means nothing else.</summary>
+    public bool Capturing => _settings.Capturing && !_setup.Showing && !_keys.Showing && Bar.Current == Section.Settings;
     /// <summary>The home row's focused card is drawn by the game page while its cover travels from or to it.</summary>
     public bool HidesHomeCover => _gameFromHome && (_game.Showing || _game.Progress > 0.002f);
 
@@ -98,6 +110,7 @@ public partial class Pages : Control
     public void Act(in Pressed pressed, float dt)
     {
         if (_keys.Showing) { _keys.Act(pressed, dt); return; }
+        if (_setup.Showing) { _setup.Act(pressed, dt); return; }
         if (_game.Showing)
         {
             if (!_game.Act(pressed, dt) && pressed.Cancel)
@@ -121,7 +134,7 @@ public partial class Pages : Control
     }
 
     public (string Button, string Does)[] Hints(Controls.Names names) =>
-        _keys.Showing ? _keys.Hints(names) : _game.Showing ? _game.Hints(names) : _screens.TryGetValue(Bar.Current, out var screen) ? screen.Hints(names) : [];
+        _keys.Showing ? _keys.Hints(names) : _setup.Showing ? _setup.Hints(names) : _game.Showing ? _game.Hints(names) : _screens.TryGetValue(Bar.Current, out var screen) ? screen.Hints(names) : [];
 
     public int? Priority(string key)
     {
@@ -153,6 +166,8 @@ public partial class Pages : Control
             _libraryLaidOut = _context.LibraryVersion;
             _library.Step(0, view, reducedMotion);
         }
+        _setup.StepShown(dt, reducedMotion);
+        if (_setup.Visible) _setup.Step(dt, view, reducedMotion);
         _keys.StepShown(dt, reducedMotion);
         if (_keys.Visible) _keys.Step(dt, view, reducedMotion);
     }

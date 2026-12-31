@@ -20,6 +20,41 @@ public class FeatureFlagsTests
     }
 
     [Fact]
+    public void What_the_settings_screen_offers_are_values_the_flags_take()
+    {
+        Assert.Equal(UserSettings.Offered.Count, UserSettings.Offered.Select(o => o.Flag.Name).Distinct().Count());
+        foreach (var offered in UserSettings.Offered)
+        {
+            Assert.Contains(offered.Flag, FeatureFlags.All);
+            Assert.True(offered.Values.Length >= 2, offered.Flag.Name);
+            Assert.Contains(offered.Flag.Default, offered.Values);
+            if (offered.Flag.Allowed.Length > 0) Assert.All(offered.Values, v => Assert.Contains(v, offered.Flag.Allowed));
+        }
+        // A controller's way out of a frozen game can't be switched off from the screen.
+        Assert.DoesNotContain("0", UserSettings.Offered.Single(o => o.Flag == FeatureFlags.ExitHoldMs).Values);
+    }
+
+    [Fact]
+    public void Settings_read_what_the_next_start_will_use()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"settings-{Guid.NewGuid():N}.json");
+        try
+        {
+            Assert.Equal("on", UserSettings.Read(path, safeModeUnlessSet: true).Single(s => s.Name == "session.safeMode").Value);
+            Assert.Equal("off", UserSettings.Read(path, safeModeUnlessSet: false).Single(s => s.Name == "session.safeMode").Value);
+            Assert.True(UserSettings.TrySet(path, "session.safeMode", "off"));
+            // Once the user has said it, a preview's own default no longer counts.
+            Assert.Equal("off", UserSettings.Read(path, safeModeUnlessSet: true).Single(s => s.Name == "session.safeMode").Value);
+            Assert.False(UserSettings.TrySet(path, "session.safeMode", "sometimes"));
+            Assert.False(UserSettings.TrySet(path, "explorer.closeMethod", "taskkill"));
+            Assert.False(UserSettings.TrySet(path, "focus.pollMs", "5"));
+            Assert.True(UserSettings.TrySet(path, "explorer.closeMethod", "hide"));
+            Assert.Equal("hide", FeatureFlags.Load(path).Get(FeatureFlags.ExplorerClose));
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
     public void Reads_strings_numbers_comments_and_trailing_commas()
     {
         var flags = Load("""{ "flags": { /* why */ "focus.exitGraceMs": 3500, "focus.exitDetection": "process", } }""");

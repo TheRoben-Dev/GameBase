@@ -15,6 +15,10 @@ public sealed record UiSettings
     public bool Haptics { get; init; } = true;
     /// <summary>"auto" picks a larger scale on handheld-sized screens. A number forces one.</summary>
     public string Scale { get; init; } = "auto";
+    /// <summary>Controller buttons that differ from the usual ones, as <see cref="ButtonMap"/> writes them. Empty means none do.</summary>
+    public string Buttons { get; init; } = "";
+    /// <summary>The first-time setup was seen to its end.</summary>
+    public bool SetupDone { get; init; }
 
     /// <summary>A missing or damaged file gives the defaults. Values outside their range are pulled back into it.</summary>
     public static UiSettings Load(string path)
@@ -41,9 +45,38 @@ public sealed record UiSettings
                 UiVolume = Math.Clamp(Read(o, "uiVolume", defaults.UiVolume), 0f, 1f),
                 Haptics = Read(o, "haptics", defaults.Haptics),
                 Scale = Read(o, "scale", defaults.Scale),
+                Buttons = ButtonMap.Format(ButtonMap.Parse(o["buttons"] is JsonObject buttons
+                    ? string.Join(",", buttons.Where(b => b.Value is JsonValue v && v.TryGetValue<int>(out _)).Select(b => $"{b.Key}:{b.Value}")) : "")),
+                SetupDone = Read(o, "setupDone", defaults.SetupDone),
             };
         }
         catch (JsonException) { return new(); }
+    }
+
+    public string ToJson()
+    {
+        var buttons = new JsonObject();
+        foreach (var (action, button) in ButtonMap.Parse(Buttons).Where(b => ButtonMap.Defaults[b.Key] != b.Value)) buttons[action] = button;
+        var o = new JsonObject
+        {
+            ["reducedMotion"] = ReducedMotion, ["textScale"] = MathF.Round(TextScale, 2), ["uiVolume"] = MathF.Round(UiVolume, 2), ["haptics"] = Haptics,
+            ["scale"] = Scale, ["buttons"] = buttons, ["setupDone"] = SetupDone,
+        };
+        return o.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
+    }
+
+    /// <summary>Written beside the file and moved over it, so a crash can't leave half a file.</summary>
+    /// <returns>False when the file could not be written. The settings then hold until the program ends.</returns>
+    public bool Save(string path)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            File.WriteAllText(path + ".new", ToJson());
+            File.Move(path + ".new", path, overwrite: true);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private static T Read<T>(JsonObject o, string name, T fallback)

@@ -297,3 +297,207 @@ public class KeyboardModelTests
         Assert.Equal("abc", keys.Shown(secret: true));
     }
 }
+
+public class ButtonMapTests
+{
+    [Fact]
+    public void Nothing_written_means_the_usual_buttons()
+    {
+        var map = ButtonMap.Parse("");
+        Assert.Equal(ButtonMap.Defaults, map);
+        Assert.Equal("", ButtonMap.Format(map));
+    }
+
+    [Fact]
+    public void Giving_an_action_a_used_button_swaps_the_two()
+    {
+        var map = ButtonMap.Assign(ButtonMap.Defaults, ButtonMap.Accept, 1);
+        Assert.Equal(1, map[ButtonMap.Accept]);
+        Assert.Equal(0, map[ButtonMap.Cancel]);
+        Assert.Equal("accept:1,cancel:0", ButtonMap.Format(map));
+        Assert.Equal(map, ButtonMap.Parse(ButtonMap.Format(map)));
+        // Every action still has a button of its own.
+        Assert.Equal(map.Count, map.Values.Distinct().Count());
+    }
+
+    [Theory]
+    [InlineData(5), InlineData(11), InlineData(12), InlineData(13), InlineData(14), InlineData(-1), InlineData(21), InlineData(400)]
+    public void Directions_and_the_middle_button_cannot_be_given_a_job(int button)
+    {
+        Assert.False(ButtonMap.CanUse(button));
+        Assert.Equal(ButtonMap.Defaults, ButtonMap.Assign(ButtonMap.Defaults, ButtonMap.Accept, button));
+    }
+
+    [Theory]
+    [InlineData("accept:11"), InlineData("nonsense"), InlineData("jump:3"), InlineData("accept:x"), InlineData("accept:1:2"), InlineData(",,,")]
+    public void What_makes_no_sense_in_the_file_is_left_out(string text) => Assert.Equal(ButtonMap.Defaults, ButtonMap.Parse(text));
+
+    [Fact]
+    public void A_file_that_gives_two_actions_one_button_still_ends_with_one_each()
+    {
+        var map = ButtonMap.Parse("accept:4,cancel:4,x:4");
+        Assert.Equal(map.Count, map.Values.Distinct().Count());
+    }
+
+    [Fact]
+    public void A_free_button_can_be_used_and_is_named()
+    {
+        var map = ButtonMap.Assign(ButtonMap.Defaults, ButtonMap.Menu, 4);
+        Assert.Equal("menu:4", ButtonMap.Format(map));
+        Assert.Equal("Back", ButtonMap.NameOf(map[ButtonMap.Menu]));
+        Assert.Equal("P1", ButtonMap.NameOf(16));
+    }
+}
+
+public class SettingsModelTests
+{
+    private static readonly IReadOnlyList<string> OnOff = ["on", "off"];
+
+    private static SettingsState State(UiSettings? ui = null, bool host = true, bool steam = false, bool signedIn = false, string? updates = null) => new(ui ?? new UiSettings(),
+        host ? new Dictionary<string, (string, IReadOnlyList<string>)>
+        {
+            ["focus.guard"] = ("on", OnOff), ["input.exitHoldMs"] = ("3000", ["0", "2000", "3000", "5000"]), ["session.safeMode"] = ("on", OnOff),
+            ["explorer.closeMethod"] = ("auto", ["auto", "hide"]), ["input.menuHoldMs"] = ("700", ["0", "400", "600", "1000"]),
+        } : null,
+        steam ? [new StoreState("steam", true, signedIn, null)] : [], updates, "0.3.0", null, false, true, "GameBase");
+
+    private static SettingItem Item(IReadOnlyList<SettingsGroup> groups, string id) => groups.SelectMany(g => g.Items).Single(i => i.Id == id);
+
+    [Fact]
+    public void Every_row_has_an_id_of_its_own_and_says_what_it_does()
+    {
+        var groups = SettingsModel.Build(State(steam: true, signedIn: true, updates: "on"));
+        var items = groups.SelectMany(g => g.Items).ToList();
+        Assert.Equal(items.Count, items.Select(i => i.Id).Distinct().Count());
+        Assert.All(items.Where(i => i.Kind != SettingKind.Info), i => Assert.NotEmpty(i.About));
+        Assert.All(items.Where(i => i.Kind == SettingKind.Choice), i => Assert.NotNull(i.Next));
+        Assert.All(groups, g => Assert.NotEmpty(g.Items));
+    }
+
+    [Fact]
+    public void The_text_size_steps_through_its_sizes_and_starts_over()
+    {
+        var ui = new UiSettings();
+        var seen = new List<float>();
+        for (var i = 0; i < 4; i++)
+        {
+            ui = SettingsModel.Apply(ui, Item(SettingsModel.Build(State(ui)), "ui.textScale"))!;
+            seen.Add(ui.TextScale);
+        }
+        Assert.Equal([1.15f, 1.3f, 1.5f, 1f], seen);
+    }
+
+    [Fact]
+    public void A_text_size_from_the_file_that_is_no_step_moves_on_from_the_nearest()
+    {
+        var ui = SettingsModel.Apply(new UiSettings { TextScale = 1.2f }, Item(SettingsModel.Build(State(new UiSettings { TextScale = 1.2f })), "ui.textScale"))!;
+        Assert.Equal(1.3f, ui.TextScale);
+    }
+
+    [Fact]
+    public void Switches_of_the_interface_flip()
+    {
+        var ui = new UiSettings();
+        var groups = SettingsModel.Build(State(ui));
+        Assert.True(SettingsModel.Apply(ui, Item(groups, "ui.reducedMotion"))!.ReducedMotion);
+        Assert.False(SettingsModel.Apply(ui, Item(groups, "ui.haptics"))!.Haptics);
+        Assert.Equal(1f, SettingsModel.Apply(ui, Item(groups, "ui.volume"))!.UiVolume);
+        Assert.Equal("1", SettingsModel.Apply(ui, Item(groups, "ui.scale"))!.Scale);
+        Assert.Equal("Off", Item(SettingsModel.Build(State(ui with { UiVolume = 0 })), "ui.volume").Value);
+    }
+
+    [Fact]
+    public void The_hosts_settings_step_through_what_the_host_allows()
+    {
+        var groups = SettingsModel.Build(State());
+        Assert.Equal(("focus.guard", "off"), SettingsModel.HostChange(Item(groups, "host.focus.guard")));
+        Assert.Equal(("input.exitHoldMs", "5000"), SettingsModel.HostChange(Item(groups, "host.input.exitHoldMs")));
+        Assert.Equal("3 s", Item(groups, "host.input.exitHoldMs").Value);
+        Assert.Equal(("explorer.closeMethod", "hide"), SettingsModel.HostChange(Item(groups, "host.explorer.closeMethod")));
+        // A value written into the file by hand is shown as it is, and the first press brings an offered one.
+        Assert.Equal("0.7 s", Item(groups, "host.input.menuHoldMs").Value);
+        Assert.Equal(("input.menuHoldMs", "0"), SettingsModel.HostChange(Item(groups, "host.input.menuHoldMs")));
+        Assert.Null(SettingsModel.HostChange(Item(groups, "ui.textScale")));
+        Assert.Null(SettingsModel.Apply(new UiSettings(), Item(groups, "host.focus.guard")));
+        Assert.Contains("next start", Item(groups, "host.focus.guard").About);
+    }
+
+    [Fact]
+    public void Without_host_settings_only_the_interfaces_own_are_listed()
+    {
+        var groups = SettingsModel.Build(State(host: false));
+        Assert.DoesNotContain(groups.SelectMany(g => g.Items), i => i.Id.StartsWith("host.", StringComparison.Ordinal));
+        Assert.DoesNotContain(groups, g => g.Id is "focus" or "stores");
+        Assert.Contains(groups, g => g.Id == "safety");
+    }
+
+    [Fact]
+    public void Steam_rows_follow_whether_a_key_is_there()
+    {
+        Assert.DoesNotContain(SettingsModel.Build(State()).SelectMany(g => g.Items), i => i.Id.StartsWith("steam.", StringComparison.Ordinal));
+        var without = SettingsModel.Build(State(steam: true));
+        Assert.Equal("Not connected", Item(without, "steam.status").Value);
+        Assert.DoesNotContain(without.SelectMany(g => g.Items), i => i.Id == "steam.signOut");
+        var with = SettingsModel.Build(State(steam: true, signedIn: true));
+        Assert.Equal("Connected", Item(with, "steam.status").Value);
+        Assert.Equal(SettingKind.Action, Item(with, "steam.signOut").Kind);
+    }
+
+    [Fact]
+    public void Updates_are_only_offered_where_this_copy_can_update_itself()
+    {
+        Assert.DoesNotContain(SettingsModel.Build(State()).SelectMany(g => g.Items), i => i.Id == "updates.auto");
+        Assert.Equal("off", Item(SettingsModel.Build(State(updates: "on")), "updates.auto").Next);
+        Assert.Equal("on", Item(SettingsModel.Build(State(updates: "ask")), "updates.auto").Next);
+    }
+
+    [Fact]
+    public void Changed_buttons_show_in_the_list_and_can_be_put_back()
+    {
+        var ui = new UiSettings { Buttons = "accept:1,cancel:0" };
+        var groups = SettingsModel.Build(State(ui));
+        Assert.Equal("B", Item(groups, "button.accept").Value);
+        Assert.Equal("A", Item(groups, "button.cancel").Value);
+        Assert.Equal("", SettingsModel.Apply(ui, Item(groups, "buttons.reset"))!.Buttons);
+    }
+}
+
+public class SetupModelTests
+{
+    private static string[] Ids(SetupState state) => [.. SetupModel.Build(state).Select(s => s.Id)];
+
+    [Fact]
+    public void The_shortest_setup_says_what_this_is_and_how_to_leave()
+    {
+        var steps = SetupModel.Build(new("GameBase", 3000, false, false, false, false));
+        Assert.Equal(["welcome", "desktop", "done"], steps.Select(s => s.Id));
+        Assert.Contains(steps[1].Lines, l => l.Contains("Ctrl + Alt + Backspace"));
+        Assert.Contains(steps[1].Lines, l => l.Contains("for 3 seconds"));
+        Assert.All(steps, s => Assert.InRange(s.Options.Count, 1, 2));
+        Assert.All(steps, s => Assert.InRange(s.Lines.Count, 1, 4));
+    }
+
+    [Fact]
+    public void Questions_are_only_asked_where_there_is_something_to_decide()
+    {
+        Assert.Equal(["welcome", "desktop", "updates", "steam", "done"], Ids(new("GameBase", 3000, true, true, false, true)));
+        Assert.Equal(["welcome", "desktop", "done"], Ids(new("GameBase", 3000, false, true, true, true)));
+        Assert.Equal(["welcome", "desktop", "steam", "done"], Ids(new("GameBase", 3000, false, true, false, true)));
+    }
+
+    [Fact]
+    public void A_switched_off_hold_is_not_promised()
+    {
+        var desktop = SetupModel.Build(new("GameBase", 0, false, false, false, false))[1];
+        Assert.DoesNotContain(desktop.Lines, l => l.Contains("hold Back and Start"));
+        Assert.Contains(desktop.Lines, l => l.Contains("quick menu"));
+        Assert.Contains(SetupModel.Build(new("GameBase", 2500, false, false, false, false))[1].Lines, l => l.Contains("2.5 seconds"));
+    }
+
+    [Fact]
+    public void Safe_mode_is_named_while_it_is_the_way_a_preview_runs()
+    {
+        Assert.Contains(SetupModel.Build(new("GameBase", 3000, false, false, false, true))[0].Lines, l => l.Contains("safe mode"));
+        Assert.DoesNotContain(SetupModel.Build(new("GameBase", 3000, false, false, false, false))[0].Lines, l => l.Contains("safe mode"));
+    }
+}

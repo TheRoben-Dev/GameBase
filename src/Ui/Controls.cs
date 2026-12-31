@@ -1,3 +1,4 @@
+using App.Ui.Logic;
 using Godot;
 
 namespace App.Ui;
@@ -37,10 +38,22 @@ public static class Controls
             ["gm_page_next"] = ([Key.Pagedown], [], (JoyAxis.TriggerRight, 1)),
         };
 
-    public static void Install()
+    /// <summary>Which of the user's choosable actions each engine action is.</summary>
+    private static readonly Dictionary<string, string> Choosable = new()
     {
-        foreach (var (name, (keys, buttons, stick)) in Map)
+        ["gm_accept"] = ButtonMap.Accept, ["gm_cancel"] = ButtonMap.Cancel, ["gm_x"] = ButtonMap.X, ["gm_y"] = ButtonMap.Y,
+        ["gm_menu"] = ButtonMap.Menu, ["gm_prev"] = ButtonMap.Previous, ["gm_next"] = ButtonMap.Next,
+    };
+
+    private static IReadOnlyDictionary<string, int> _chosen = ButtonMap.Defaults;
+
+    /// <param name="chosen">The user's own buttons, as <see cref="ButtonMap"/> writes them. Empty for the usual ones.</param>
+    public static void Install(string chosen = "")
+    {
+        _chosen = ButtonMap.Parse(chosen);
+        foreach (var (name, (keys, usual, stick)) in Map)
         {
+            var buttons = Choosable.TryGetValue(name, out var action) ? [(JoyButton)_chosen[action]] : usual;
             if (InputMap.HasAction(name)) InputMap.EraseAction(name);
             InputMap.AddAction(name, StickThreshold);
             foreach (var key in keys) InputMap.ActionAddEvent(name, new InputEventKey { Keycode = key });
@@ -53,6 +66,9 @@ public static class Controls
             InputMap.AddAction(pad, StickThreshold);
             foreach (var button in buttons) InputMap.ActionAddEvent(pad, new InputEventJoypadButton { ButtonIndex = button, Device = -1 });
             if (stick is { } t) InputMap.ActionAddEvent(pad, new InputEventJoypadMotion { Axis = t.Axis, AxisValue = t.Way, Device = -1 });
+            // A button that is down while its meaning changes would otherwise stay "down" for its old action for good.
+            Input.ActionRelease(name);
+            Input.ActionRelease(pad);
         }
     }
 
@@ -61,13 +77,14 @@ public static class Controls
     /// <summary>What the buttons are called on the device that spoke last, for the hints.</summary>
     public readonly record struct Names(bool Pad)
     {
-        public string A => Pad ? "A" : "Enter";
-        public string B => Pad ? "B" : "Esc";
-        public string X => "X";
-        public string Y => "Y";
-        public string Menu => Pad ? "Start" : "Tab";
-        public string Previous => Pad ? "LB" : "Q";
-        public string Next => Pad ? "RB" : "E";
+        public string A => Pad ? Button(ButtonMap.Accept) : "Enter";
+        public string B => Pad ? Button(ButtonMap.Cancel) : "Esc";
+        public string X => Pad ? Button(ButtonMap.X) : "X";
+        public string Y => Pad ? Button(ButtonMap.Y) : "Y";
+        public string Menu => Pad ? Button(ButtonMap.Menu) : "Tab";
+        public string Previous => Pad ? Button(ButtonMap.Previous) : "Q";
+        public string Next => Pad ? Button(ButtonMap.Next) : "E";
+        private static string Button(string action) => ButtonMap.NameOf(_chosen[action]);
         public string PageBack => Pad ? "LT" : "PgUp";
         public string PageOn => Pad ? "RT" : "PgDn";
     }

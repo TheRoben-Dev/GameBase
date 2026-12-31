@@ -46,7 +46,7 @@ public sealed class IpcTests : IAsyncLifetime
             return (world.OpenWindow(ui.Pid, "UI").Handle, ui.Pid);
         }, world.Signal, new DiagnosticsExport(new(_home), platform, new(), TimeProvider.System),
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
-            () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report);
+            () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"));
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -64,6 +64,45 @@ public sealed class IpcTests : IAsyncLifetime
         HostClient.ConnectAsync(_pipe, "test", 1, TimeSpan.FromSeconds(10), Ct, received);
 
     [Fact]
+    public async Task Settings_are_read_and_only_offered_values_are_stored()
+    {
+        await using var client = await Connect();
+        Assert.Contains("settings", client.Welcome.Features);
+        var config = Path.Combine(_home, "config.json");
+        var before = Assert.IsType<SettingsData>(await client.SendAsync(new GetSettings(), Ct));
+        Assert.False(File.Exists(config));
+        Assert.Equal("on", before.Settings.Single(s => s.Name == "focus.guard").Value);
+        Assert.Equal(["2000", "3000", "5000"], before.Settings.Single(s => s.Name == "input.exitHoldMs").Allowed);
+        Assert.All(before.Settings, s => Assert.NotEmpty(s.Allowed));
+
+        var after = Assert.IsType<SettingsData>(await client.SendAsync(new SetSetting("focus.guard", "off"), Ct));
+        Assert.Equal("off", after.Settings.Single(s => s.Name == "focus.guard").Value);
+        Assert.Equal("off", App.Core.Config.FeatureFlags.Load(config).Get(App.Core.Config.FeatureFlags.GuardEnabled));
+        lock (_log.Lines) Assert.Contains(_log.Lines, l => l.StartsWith("settings.changed name=focus.guard value=off", StringComparison.Ordinal));
+
+        // What the settings screen does not offer is refused, whoever asks: other flags, other values, and anything long.
+        var written = File.ReadAllText(config);
+        foreach (var (name, value) in new[]
+                 {
+                     ("input.exitHoldMs", "0"), ("input.exitHoldMs", "1"), ("input.exitShortcut", "f1"), ("update.source", "https://example.com"),
+                     ("focus.guard", "maybe"), ("no.such.flag", "on"), ("", ""), (new string('a', 65), "on"), ("focus.guard", new string('o', 65)),
+                 })
+        {
+            var refused = await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetSetting(name, value), Ct));
+            Assert.StartsWith("invalid", refused.Message);
+        }
+        Assert.Equal(written, File.ReadAllText(config));
+
+        // Other values in the file stay as they are when one is changed.
+        File.WriteAllText(config, """{ "flags": { "focus.guard": "off", "focus.exitGraceMs": 3500 }, "note": "mine" }""");
+        await client.SendAsync(new SetSetting("input.exitHoldMs", "5000"), Ct);
+        var flags = App.Core.Config.FeatureFlags.Load(config);
+        Assert.Equal("5000", flags.Get(App.Core.Config.FeatureFlags.ExitHoldMs));
+        Assert.Equal("off", flags.Get(App.Core.Config.FeatureFlags.GuardEnabled));
+        Assert.Equal("3500", flags.Get(App.Core.Config.FeatureFlags.ExitGraceMs));
+    }
+
+    [Fact]
     public async Task Updates_wait_for_the_users_yes_and_then_report_each_step()
     {
         var seen = new List<UpdatesChanged>();
@@ -74,7 +113,7 @@ public sealed class IpcTests : IAsyncLifetime
             lock (seen) seen.Add(u);
             if (u.Ready) ready.TrySetResult();
         });
-        Assert.Equal(["demo", "updates", "stores", "pads"], client.Welcome.Features);
+        Assert.Equal(["demo", "updates", "stores", "pads", "settings"], client.Welcome.Features);
         var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
         Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
         // Nothing was asked of anyone yet. Give it time to prove that.

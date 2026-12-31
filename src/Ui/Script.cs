@@ -41,7 +41,8 @@ public sealed class Script
             case "preview": Preview(); break;
             case "pad": Pad(); break;
             case "screens": Screens(); break;
-            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens."); break;
+            case "setup": Setup(); break;
+            default: GD.PrintErr($"Unknown script '{name}'. Known: tour, launcher, scroll, idle, updates, empty, preview, pad, screens, setup."); break;
         }
     }
 
@@ -247,13 +248,167 @@ public sealed class Script
         Tap(() => _accept = true, 0.9);
         Expect("a download opens its game's page", () => pages.GameOpen && pages.Game.GameId == wanted);
         Tap(() => _cancel = true, 0.6);
+
+        // Settings: the UI's own act at once, the Host's are stored by the Host, and a controller button gets another job.
+        var settings = pages.Settings;
+        void Down(int times) { for (var i = 0; i < times; i++) { Tap(() => _vertical = 1, 0.05); Tap(() => _vertical = 0, 0.2); } }
+        void Group(int index)
+        {
+            Tap(() => _cancel = true, 0.4);
+            Down(index);
+            Tap(() => _accept = true, 0.5);
+        }
+        string Value(string id) => settings.Shown.SelectMany(g => g.Items).FirstOrDefault(i => i.Id == id)?.Value ?? "";
+        Tap(() => _section = 1, 1.0);
+        Expect("settings come last", () => pages.Section == Section.Settings && settings.Shown.Count >= 4);
+        Expect("the Host's settings arrive", () => Value("host.focus.guard") == "On");
+        Shot("15-settings");
+        Tap(() => _accept = true, 0.5);
+        Expect("a group opens", () => settings.InItems && settings.Focused?.Id == "ui.textScale");
+        Tap(() => _accept = true, 0.6);
+        Expect("the text grows at once", () => _main.UiSettingsNow.TextScale > 1.1f && Styles.TextScale > 1.1f);
+        Shot("16-settings-larger-text");
+        for (var i = 0; i < 3; i++) Tap(() => _accept = true, 0.3);
+        Expect("and comes back to normal after the last size", () => _main.UiSettingsNow.TextScale == 1f);
+        Expect("the settings file is written", () => File.Exists(_main.SettingsFile) && UiSettings.Load(_main.SettingsFile) == _main.UiSettingsNow);
+
+        Group(1);
+        Expect("the controller's buttons are listed", () => settings.Focused?.Id == "button.accept" && settings.Focused.Value == "A");
+        Tap(() => _accept = true, 0.5);
+        Expect("the next button pressed is taken as the choice", () => settings.Capturing);
+        Shot("17-settings-choosing-a-button");
+        Do(() => settings.Captured((int)JoyButton.DpadUp));
+        Expect("a direction is refused", () => settings.Capturing && _main.Toasted.Length > 0);
+        Do(() => settings.Captured((int)JoyButton.B));
+        Expect("B now confirms and A goes back", () => !settings.Capturing && Value("button.accept") == "B" && Value("button.cancel") == "A"
+            && new Controls.Names(true) is { A: "B", B: "A" });
+        Down(7);
+        Tap(() => _accept = true, 0.5);
+        Expect("the usual buttons come back", () => _main.UiSettingsNow.Buttons == "" && Value("button.accept") == "A");
+
+        Group(1);
+        Expect("the focus group is open", () => settings.Focused?.Id == "host.focus.guard");
+        Tap(() => _accept = true, 0.3);
+        Expect("the Host stores a changed setting", () => Value("host.focus.guard") == "Off", realSeconds: 5);
+        Shot("18-settings-focus");
+        Tap(() => _accept = true, 0.3);
+        Expect("and stores it again when it is changed back", () => Value("host.focus.guard") == "On", realSeconds: 5);
+
+        // The last group: what a diagnostics file would contain, and the first-time setup once more.
+        Tap(() => _cancel = true, 0.4);
+        Do(() => _vertical = 1);
+        Pause(1.6);
+        Tap(() => _vertical = 0, 0.3);
+        Tap(() => _accept = true, 0.5);
+        Do(() => _vertical = 1);
+        When(() => settings.Focused?.Id == "diag.preview" || settings.Focused?.Id == "setup.again", () => _vertical = 0);
+        Pause(0.3);
+        Expect("the diagnostics row is reached", () => settings.Focused?.Id == "diag.preview");
+        Tap(() => _accept = true, 0.3);
+        Expect("the parts of a diagnostics file are listed", () => settings.Previewing > 0, realSeconds: 8);
+        Pause(0.4);
+        Shot("19-settings-diagnostics");
+        Tap(() => _cancel = true, 0.5);
+        Expect("back returns to the rows", () => settings.Previewing == 0 && settings.InItems);
+        Do(() => _vertical = 1);
+        When(() => settings.Focused?.Id == "setup.again", () => _vertical = 0);
+        Pause(0.3);
+        Tap(() => _accept = true, 0.8);
+        Expect("the setup can be seen again", () => pages.SetupOpen && pages.Setup.Current?.Id == "welcome");
+        Shot("20-setup-again");
+        Tap(() => _cancel = true, 0.3);
+        Expect("back does not leave the setup", () => pages.SetupOpen);
+        for (var i = 0; i < 6; i++)
+            Do(() => { if (pages.SetupOpen) { _accept = true; _wait = 0.5; } });
+        Expect("its last step closes it and is remembered", () => !pages.SetupOpen && _main.UiSettingsNow.SetupDone && UiSettings.Load(_main.SettingsFile).SetupDone);
+        Tap(() => _cancel = true, 0.4);
         Tap(() => _cancel = true, 1.0);
         Expect("back leads home", () => pages.AtHome);
-        Shot("15-home-again");
+        Shot("21-home-again");
         Do(() =>
         {
             GD.Print("screens: every step did its job");
             if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "screens-passed.txt"), "every step did its job\n");
+        });
+        Tap(() => _cancel = true, 0.6);
+        Do(() => _accept = true);
+    }
+
+    /// <summary>
+    /// A first start: the setup comes by itself, asks about updates and Steam where there is something to ask, and
+    /// is not shown a second time. Run with --sim-update and --sim-steam to see every step.
+    /// </summary>
+    private void Setup()
+    {
+        var pages = _main.Pages;
+        var setup = pages.Setup;
+        When(HomeReady, () => { });
+        Expect("a first start opens the setup", () => pages.SetupOpen && setup.Current?.Id == "welcome");
+        Pause(0.6);
+        Shot("01-welcome");
+        Tap(() => _accept = true, 0.6);
+        Expect("then how to get back to the desktop", () => setup.Current?.Id == "desktop");
+        Shot("02-desktop");
+        Tap(() => _cancel = true, 0.5);
+        Expect("back goes one step back", () => setup.Current?.Id == "welcome");
+        Tap(() => _accept = true, 0.5);
+        Tap(() => _accept = true, 0.6);
+        Do(() =>
+        {
+            if (setup.Current?.Id != "updates") { GD.Print("setup: this host cannot update itself, so the question is not asked"); return; }
+            RenderingServer.RenderLoopEnabled = true;
+        });
+        Pause(4 / 60.0);
+        Do(() =>
+        {
+            if (setup.Current?.Id != "updates") return;
+            if (_shots is not null) _main.SaveShot(Path.Combine(_shots, "03-updates.png"));
+            RenderingServer.RenderLoopEnabled = !_fast;
+            _vertical = 1;
+        });
+        Pause(0.1);
+        Do(() => _vertical = 0);
+        Pause(0.3);
+        Expect("the second answer can be chosen", () => setup.Current?.Id != "updates" || setup.Option == 1);
+        Do(() => { if (setup.Current?.Id == "updates") _accept = true; });
+        Expect("the answer about updates reaches the Host", () => setup.Current?.Id != "updates" && _main.Updates is not { Choice: "ask" }, realSeconds: 5);
+        Pause(0.5);
+        Do(() =>
+        {
+            if (setup.Current?.Id != "steam") { GD.Print("setup: no Steam here, or already connected, so the question is not asked"); return; }
+            RenderingServer.RenderLoopEnabled = true;
+        });
+        Pause(4 / 60.0);
+        Do(() =>
+        {
+            if (setup.Current?.Id != "steam") return;
+            if (_shots is not null) _main.SaveShot(Path.Combine(_shots, "04-steam.png"));
+            RenderingServer.RenderLoopEnabled = !_fast;
+            _accept = true;
+        });
+        Pause(0.8);
+        Expect("the key is written on the keyboard", () => setup.Current?.Id != "steam" || pages.Typing);
+        // Not a key: too short. The store refuses it by its shape, without asking anyone.
+        Do(() => { if (pages.Typing) _typed = "abc123"; });
+        Pause(0.4);
+        Do(() => { if (pages.Typing) _menu = true; });
+        Expect("what is no key is refused in words", () => setup.Current?.Id != "steam" || (!pages.Typing && _main.Toasted.Contains("32")), realSeconds: 6);
+        Pause(0.4);
+        Do(() => { if (setup.Current?.Id == "steam") _vertical = 1; });
+        Pause(0.1);
+        Do(() => _vertical = 0);
+        Pause(0.3);
+        Do(() => { if (setup.Current?.Id == "steam") _accept = true; });
+        Pause(0.6);
+        Expect("the last step is reached", () => setup.Current?.Id == "done");
+        Shot("05-done");
+        Tap(() => _accept = true, 1.0);
+        Expect("the setup closes and is remembered", () => !pages.SetupOpen && pages.AtHome && UiSettings.Load(_main.SettingsFile).SetupDone);
+        Shot("06-home");
+        Do(() =>
+        {
+            GD.Print("setup: every step did its job");
+            if (_shots is not null) File.WriteAllText(Path.Combine(_shots, "setup-passed.txt"), "every step did its job\n");
         });
         Tap(() => _cancel = true, 0.6);
         Do(() => _accept = true);
