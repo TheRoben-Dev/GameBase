@@ -65,6 +65,11 @@ public interface IProcessTracker
     IReadOnlyList<ProcessInfo> Snapshot();
     /// <summary>Starts a process inside a new job, so that every descendant can be followed.</summary>
     (ProcessKey Root, string JobId) StartTracked(ProcessLaunch launch);
+    /// <summary>
+    /// Starts a program the way a double-click does. The only way for a program that asks for administrator
+    /// rights, which Windows then confirms with the user. It is not put into a job.
+    /// </summary>
+    void StartThroughShell(ProcessLaunch launch);
     /// <summary>Opens a URI or file with its registered handler.</summary>
     void OpenUri(string uri);
     /// <summary>Asks the windows of these processes to close, as if the user had closed them.</summary>
@@ -189,6 +194,50 @@ public interface INetworkStatus
     bool IsOnline { get; }
 }
 
+public enum RegistryRoot { CurrentUser, LocalMachine }
+
+/// <summary>
+/// Reads the Windows registry, where most launchers note what they installed. Reading only: nothing in this
+/// program writes there. Missing keys and keys that may not be read answer with nothing instead of an error.
+/// </summary>
+public interface IRegistryReader
+{
+    /// <param name="wow32">Look in the part of the registry that 32-bit programs see (WOW6432Node).</param>
+    IReadOnlyList<string> SubKeys(RegistryRoot root, string path, bool wow32 = false);
+    /// <summary>A text value, or a number as decimal text. Null when the key or the value is not there.</summary>
+    string? Value(RegistryRoot root, string path, string name, bool wow32 = false);
+}
+
+/// <summary>Where there is no registry: nothing is ever found.</summary>
+public sealed class NoRegistry : IRegistryReader
+{
+    public static NoRegistry Instance { get; } = new();
+    public IReadOnlyList<string> SubKeys(RegistryRoot root, string path, bool wow32 = false) => [];
+    public string? Value(RegistryRoot root, string path, string name, bool wow32 = false) => null;
+}
+
+/// <summary>Starts apps that Windows installed as packages, such as games from the Xbox app.</summary>
+public interface IPackagedApps
+{
+    /// <summary>
+    /// Asks Windows to start the app with this application user model id (package family, "!", app id).
+    /// https://learn.microsoft.com/windows/win32/api/shobjidl_core/nf-shobjidl_core-iapplicationactivationmanager-activateapplication
+    /// </summary>
+    /// <returns>The process Windows started for it, or null when Windows refused.</returns>
+    int? Activate(string appUserModelId);
+}
+
+/// <summary>A program in the Start menu, as the user would recognize it.</summary>
+/// <param name="Shortcut">The shortcut file itself.</param>
+/// <param name="Target">The program the shortcut starts.</param>
+public sealed record StartMenuProgram(string Name, string Shortcut, string Target, string? Arguments, string? WorkingDirectory);
+
+public interface IProgramList
+{
+    /// <summary>The programs in the Start menu of this user and of all users. Only shortcuts to programs, no documents or web links.</summary>
+    IReadOnlyList<StartMenuProgram> StartMenu();
+}
+
 /// <summary>Everything the session engine needs from the operating system.</summary>
 public sealed record PlatformServices(
     string Name,
@@ -211,4 +260,37 @@ public sealed record PlatformServices(
 
     /// <summary>Null where the system's volume can't be reached.</summary>
     public IAudioControl? Audio { get; init; }
+
+    public IRegistryReader Registry { get; init; } = NoRegistry.Instance;
+
+    /// <summary>Null where Windows' packaged apps don't exist.</summary>
+    public IPackagedApps? Apps { get; init; }
+
+    /// <summary>Null where there is no Start menu to read.</summary>
+    public IProgramList? Programs { get; init; }
+}
+
+/// <summary>A registry that exists only in memory, for the simulator and for tests.</summary>
+public sealed class MemoryRegistry : IRegistryReader
+{
+    private readonly Dictionary<string, Dictionary<string, string>> _keys = new(StringComparer.OrdinalIgnoreCase);
+
+    private static string Name(RegistryRoot root, string path, bool wow32) => $"{root}|{wow32}|{path.Trim('\\')}";
+
+    public MemoryRegistry Set(RegistryRoot root, string path, string name, string value, bool wow32 = false)
+    {
+        var key = Name(root, path, wow32);
+        if (!_keys.TryGetValue(key, out var values)) _keys[key] = values = new(StringComparer.OrdinalIgnoreCase);
+        values[name] = value;
+        return this;
+    }
+
+    public IReadOnlyList<string> SubKeys(RegistryRoot root, string path, bool wow32 = false)
+    {
+        var prefix = Name(root, path, wow32) + "\\";
+        return [.. _keys.Keys.Where(k => k.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)).Select(k => k[prefix.Length..].Split('\\')[0]).Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    public string? Value(RegistryRoot root, string path, string name, bool wow32 = false) =>
+        _keys.TryGetValue(Name(root, path, wow32), out var values) && values.TryGetValue(name, out var value) ? value : null;
 }

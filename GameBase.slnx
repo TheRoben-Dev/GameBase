@@ -8,6 +8,13 @@
     <Project Path="src/Platform.Windows/Platform.Windows.csproj" />
     <Project Path="src/Protocol/Protocol.csproj" />
     <Project Path="src/Stores/Steam/Stores.Steam.csproj" />
+    <Project Path="src/Stores/BattleNet/Stores.BattleNet.csproj" />
+    <Project Path="src/Stores/Ea/Stores.Ea.csproj" />
+    <Project Path="src/Stores/Epic/Stores.Epic.csproj" />
+    <Project Path="src/Stores/Gog/Stores.Gog.csproj" />
+    <Project Path="src/Stores/Manual/Stores.Manual.csproj" />
+    <Project Path="src/Stores/Ubisoft/Stores.Ubisoft.csproj" />
+    <Project Path="src/Stores/Xbox/Stores.Xbox.csproj" />
     <Project Path="src/Ui.Logic/Ui.Logic.csproj" />
     <Project Path="src/Ui/Ui.csproj" />
     <Project Path="src/Watchdog/Watchdog.csproj" />

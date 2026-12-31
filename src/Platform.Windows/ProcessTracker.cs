@@ -80,6 +80,12 @@ public sealed class ProcessTracker : IProcessTracker, IDisposable
         return (key, id);
     }
 
+    public void StartThroughShell(ProcessLaunch launch) => Process.Start(new ProcessStartInfo(launch.FileName)
+    {
+        UseShellExecute = true, Arguments = CommandLine.Arguments(launch.Arguments),
+        WorkingDirectory = launch.WorkingDirectory ?? System.IO.Path.GetDirectoryName(launch.FileName) ?? "",
+    })?.Dispose();
+
     public void OpenUri(string uri) => Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })?.Dispose();
 
     public unsafe void RequestClose(IReadOnlyCollection<ProcessKey> processes)

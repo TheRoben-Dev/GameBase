@@ -10,6 +10,13 @@
     <ProjectReference Include="../../src/Ui.Logic/Ui.Logic.csproj" /><ProjectReference Include="../../src/Protocol/Protocol.csproj" />
     <ProjectReference Include="../../src/Stores/Steam/Stores.Steam.csproj" />
     <ProjectReference Include="../../src/Library/Library.csproj" />
+    <ProjectReference Include="../../src/Stores/Gog/Stores.Gog.csproj" />
+    <ProjectReference Include="../../src/Stores/Epic/Stores.Epic.csproj" />
+    <ProjectReference Include="../../src/Stores/Manual/Stores.Manual.csproj" />
+    <ProjectReference Include="../../src/Stores/Xbox/Stores.Xbox.csproj" />
+    <ProjectReference Include="../../src/Stores/Ea/Stores.Ea.csproj" />
+    <ProjectReference Include="../../src/Stores/Ubisoft/Stores.Ubisoft.csproj" />
+    <ProjectReference Include="../../src/Stores/BattleNet/Stores.BattleNet.csproj" />
     <PackageReference Include="xunit.v3" />
     <Using Include="Xunit" />
   </ItemGroup>

@@ -246,5 +246,5 @@ public static class WindowsPlatform
 {
     public static PlatformServices Create(string dataFolder) => new("windows", new ForegroundGuard(new(FocusHelperClient.DefaultPath)), new ProcessTracker(), new SteamRuntime(),
         new ShellController(), new DisplayController(), new PowerController(), new SecretStore(Path.Combine(dataFolder, "secrets")), new NetworkStatus(), new InputGuard(), new SystemInfo())
-    { Elevated = Elevation.IsElevated(), Audio = new AudioControl() };
+    { Elevated = Elevation.IsElevated(), Audio = new AudioControl(), Registry = new RegistryReader(), Apps = new PackagedApps(), Programs = App.Core.Stores.StartMenuList.ForThisPc() };
 }

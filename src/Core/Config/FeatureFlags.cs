@@ -76,6 +76,16 @@ public sealed class FeatureFlags
         "Start the Steam client without its window when a session begins and Steam is installed but not running.", "on", "off");
     public static readonly FlagDefinition SteamHiddenApps = new("steam.hiddenApps", "228980",
         "App ids that are installed through Steam but are not games, such as shared redistributables. Comma-separated.");
+    public static readonly FlagDefinition StoresOff = new("stores.off", "",
+        "Stores to leave out entirely, comma-separated: steam, gog, epic, manual, xbox, ea, ubisoft, battlenet.");
+    public static readonly FlagDefinition StoreArtDownload = new("stores.artDownload", "on",
+        "Fetch cover pictures for GOG and Epic games from the addresses those stores' own files name.", "on", "off");
+    public static readonly FlagDefinition GogLaunch = new("gog.launch", "direct",
+        "How an installed GOG game starts: 'direct' starts the game's own program, 'galaxy' asks GOG Galaxy to start it (for cloud saves and playtime in Galaxy).", "direct", "galaxy");
+    public static readonly FlagDefinition EpicLegendaryPath = new("epic.legendaryPath", "",
+        "The full path of legendary.exe, if it is not found by itself. Legendary lists the Epic games an account owns.");
+    public static readonly FlagDefinition XboxFind = new("xbox.find", "auto",
+        "How installed Xbox app games are found: 'registry' reads Windows' list of the user's packages, 'folders' looks into the XboxGames folder of each drive, 'auto' does both.", "auto", "registry", "folders");
     public static readonly FlagDefinition SteamArtDownload = new("steam.artDownload", "on",
         "Fetch cover and background pictures from Steam's public image servers when Steam's own files don't have them.", "on", "off");
     public static readonly FlagDefinition SteamCallsPerDay = new("steam.callsPerDay", "10000",
@@ -86,7 +96,8 @@ public sealed class FeatureFlags
          TakeMethods, GuardEnabled, BlockKeys, ExplorerClose, ExplorerRecloseLimit, HeartbeatTimeoutMs, SafeMode,
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
          SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, ReportedPads, UpdateCheck, UpdateSource,
-         SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay];
+         SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay,
+         StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind];
 
     private readonly Dictionary<string, string> _values;
 

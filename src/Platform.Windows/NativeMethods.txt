@@ -104,3 +104,5 @@ IAudioEndpointVolume
 CoCreateInstance
 CoInitializeEx
 CoUninitialize
+IApplicationActivationManager
+ApplicationActivationManager

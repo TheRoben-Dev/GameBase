@@ -16,6 +16,14 @@ public static class CommandLine
         return line.ToString();
     }
 
+    /// <summary>Only the arguments, for the calls that take the program separately.</summary>
+    public static string Arguments(IEnumerable<string> arguments)
+    {
+        var line = new StringBuilder();
+        foreach (var argument in arguments) Append(line.Length > 0 ? line.Append(' ') : line, argument);
+        return line.ToString();
+    }
+
     private static void Append(StringBuilder line, string argument)
     {
         if (argument.Length > 0 && argument.AsSpan().IndexOfAny(" \t\n\v\"") < 0) { line.Append(argument); return; }
