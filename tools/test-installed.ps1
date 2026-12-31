@@ -152,7 +152,7 @@ Write-Host $first.Text
 Check ($first.Code -eq 0) "a start with the real UI ends cleanly after the script leaves (code $($first.Code))"
 $log = LastLog
 Check ($log -match '"ui\.started"') "the Host started the installed UI"
-Check ($log -match '"session\.unguarded".*"safe-mode"') "the session ran in safe mode, the preview's default"
+Check ($log -match '"session\.unguarded".*"safe-mode"') "the session ran in safe mode, as every session does until the full one is chosen"
 Check ($log -notmatch '"ui\.ended-early"') "the UI did not end before its time"
 Check (@(Pictures 'first-start').Count -ge 3) "the UI drew and saved its pictures ($(@(Pictures 'first-start').Count))"
 $config = Get-Content (Join-Path $data 'config.json') -Raw
@@ -211,7 +211,7 @@ Write-Host $typing.Text
 Check ($typing.Code -eq 0 -and (Test-Path (Join-Path $Shots 'typing\typing-passed.txt'))) "a simulated launcher that asks for a name got it from the on-screen keyboard and started the game (code $($typing.Code))"
 Say "Installed copy: writing for a simulated launcher with the on-screen keyboard passed all its checks, with $(@(Pictures 'typing').Count) screenshots"
 
-$setup = RunHost (@('--demo', '--sim-update', '--sim-steam') + (UiArgs 'setup' 'setup')) 300
+$setup = RunHost (@('--demo', '--sim-update', '--sim-steam', '--sim-session-choice') + (UiArgs 'setup' 'setup')) 300
 Write-Host $setup.Text
 Check ($setup.Code -eq 0 -and (Test-Path (Join-Path $Shots 'setup\setup-passed.txt'))) "a first start shows the setup, takes the answers and does not show it again (code $($setup.Code))"
 Say "Installed copy: the first-time setup ran through welcome, the way out, updates and Steam"
@@ -261,6 +261,23 @@ $again = RunHost (UiArgs 'preview' 'after-update') 240
 Check ($again.Code -eq 0) "the updated version starts its UI and leaves cleanly (code $($again.Code))"
 
 # ---------------------------------------------------------------- uninstall
+# Two things a session can leave when the program is removed in the middle of one: the copy of a power plan that the
+# processor limit works on, and a tool still running out of the data folder. Both are made here by hand.
+$limitedPlan = '8dddab0c-5a2c-4794-943a-37b7050e3444'
+$activePlan = if ((powercfg /getactivescheme) -match '([0-9a-fA-F-]{36})') { $Matches[1] } else { $null }
+$planMade = $false
+if ($activePlan) {
+    powercfg /duplicatescheme $activePlan $limitedPlan | Out-Null
+    $planMade = [bool]((powercfg /list) -match $limitedPlan)
+}
+$toolsFolder = New-Item -ItemType Directory -Force (Join-Path $data 'tools')
+$tool = Join-Path $toolsFolder.FullName 'LongTool.exe'
+Copy-Item (Join-Path $env:WINDIR 'System32\PING.EXE') $tool
+$toolRun = Start-Process -FilePath $tool -ArgumentList @('-n', '600', '127.0.0.1') -PassThru -WindowStyle Hidden
+$null = $toolRun.Handle
+Start-Sleep -Milliseconds 500
+Check (-not $toolRun.HasExited) "a tool started out of the data folder is running before the uninstall"
+
 $quiet = (Get-ItemProperty $uninstallKey).QuietUninstallString
 Check (-not [string]::IsNullOrWhiteSpace($quiet)) "Windows knows how to uninstall it quietly"
 Write-Host "Uninstalling with: $quiet"
@@ -276,4 +293,40 @@ $toolLog = Join-Path $env:LOCALAPPDATA "velopack\velopack_$product.App.log"
 Check (WaitUntil { -not (Test-Path $toolLog) } 60) "the installer tool's own log is gone too"
 Check (@(Running).Count -eq 0) "none of its processes is running"
 Check (@(Get-Process explorer -ErrorAction SilentlyContinue).Count -gt 0) "Explorer is running"
-Say "Uninstall: program folder, Start menu entry, uninstall entry, settings, logs, the UI's folder and the installer tool's log are all gone; Explorer is running"
+Check ($toolRun.WaitForExit(15000)) "the tool that ran out of the data folder was ended"
+if ($planMade) { Check (-not ((powercfg /list) -match $limitedPlan)) "the processor limit's copy of a power plan is gone from Windows' list" }
+if ($activePlan) { Check ((powercfg /getactivescheme) -match $activePlan) "the power plan in use is the one from before" }
+Say "Uninstall: program folder, Start menu entry, uninstall entry, settings, logs, the UI's folder and the installer tool's log are all gone; a tool running out of the data folder was ended; the processor limit's plan copy $(if ($planMade) { 'was removed' } else { 'could not be made here, so its removal was not seen' }); Explorer is running"
+
+# ---------------------------------------------------------------- the portable package
+# The same program as a folder: unpacked, run and deleted again, with nothing installed. Its settings, library and
+# logs belong into "data" inside that folder, not into the user's folders (which the uninstall above just emptied).
+$portableZip = Get-ChildItem (Join-Path $Packages 'release') -Filter '*-Portable.zip' | Select-Object -First 1
+Check ($null -ne $portableZip) "the packages contain a portable zip"
+$portable = Join-Path $env:TEMP "portable-$product"
+if (Test-Path $portable) { Remove-Item $portable -Recurse -Force }
+Expand-Archive -Path $portableZip.FullName -DestinationPath $portable
+$installedProgram = $program; $installedData = $data
+$program = Join-Path $portable "current\$product.Host.exe"
+$data = Join-Path $portable 'data'
+try {
+    Check (Test-Path $program) "the portable folder holds the program"
+    Check (Test-Path (Join-Path $portable '.portable')) "the portable folder holds the marker that tells the program it is one"
+    $portableVersion = (RunHost @('--version') 30).Text
+    Check ($portableVersion -match [regex]::Escape($version)) "the portable program says it is version $version (it said: $portableVersion)"
+    $portableDemo = RunHost (@('--demo') + (UiArgs 'tour' 'portable')) 300
+    Write-Host $portableDemo.Text
+    Check ($portableDemo.Code -eq 0) "the portable program ran the demo with its UI and ended by itself (code $($portableDemo.Code))"
+    Check (@(Pictures 'portable').Count -gt 0) "the portable program's UI drew its screens"
+    Check (@(Get-ChildItem (Join-Path $data 'logs') -Filter '*.jsonl' -ErrorAction SilentlyContinue).Count -gt 0) "its logs are in the data folder beside it"
+    Check (-not (Test-Path $installedData)) "it made no data folder in the user's local application data"
+    Check (-not (Test-Path $uninstallKey)) "nothing was added to Windows' list of installed apps"
+    Check (-not (Test-Path $shortcut)) "nothing was added to the Start menu"
+    Check (@(Running).Count -eq 0) "none of its processes is running afterwards"
+    $leftInRoaming = Test-Path $roaming
+    Remove-Item $portable -Recurse -Force
+    Check (-not (Test-Path $portable)) "the portable folder can be deleted as a whole"
+    Say "Portable package: unpacked, ran the demo with $(@(Pictures 'portable').Count) screenshots, kept settings and logs in its own data folder, added nothing to Windows' app list or the Start menu, and was deleted as a whole. The UI engine's own folder in the roaming application data was $(if ($leftInRoaming) { 'created (compiled shaders; it stays behind)' } else { 'not created' })"
+    if ($leftInRoaming) { Remove-Item $roaming -Recurse -Force -ErrorAction SilentlyContinue }
+}
+finally { $program = $installedProgram; $data = $installedData }

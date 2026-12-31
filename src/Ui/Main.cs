@@ -26,9 +26,10 @@ public partial class Main : Control
     private string _settingsFile = "";
     private string[] _sectionNames = [];
     private SettingsData? _hostSettings;
-    private bool _setupWanted, _setupSkipped, _setupForced, _simPlatform, _factsAsked;
+    private bool _setupWanted, _setupSkipped, _setupForced, _simPlatform, _factsAsked, _onlyOpen;
     /// <summary>The demo keeps its own note of the setup, so that it never answers for the real first start.</summary>
     private bool SetupSeen => _settings.SetupDone || (_simPlatform && _settings.DemoSetupDone);
+    public bool SessionUndecided => _hostSettings is { SessionUndecided: true };
     public bool SetupRemembered => UiSettings.Load(_settingsFile) is var saved && (_simPlatform ? saved.DemoSetupDone : saved.SetupDone);
     private Artwork _art = null!;
     private IReadOnlyList<HomeGame> _row = [];
@@ -143,10 +144,20 @@ public partial class Main : Control
                 (_askUpdates, _updatesAsked) = (false, true);
                 _link.Send(new ChooseUpdates(automatic), reply => { if (reply is UpdatesChanged updates) OnUpdates(updates); });
             },
+            ChooseSession = full =>
+            {
+                _link.Send(new SetSetting("session.safeMode", full ? "off" : "on"), reply => { if (reply is SettingsData data) _hostSettings = data; },
+                    _ => _hud.Toast("The choice could not be saved. Settings, Safety and recovery has it too.", 7));
+                _hud.Toast(full ? "The full session begins with the next start." : "Safe mode it is. Settings, Safety and recovery changes that.", 6);
+            },
             Tick = () => { Play(UiSound.Move); Rumble(0.12f, 0, 0.02f); },
             Bump = () => { Play(UiSound.Edge); Rumble(0, 0.35f, 0.06f); },
         };
-        AddChild(_pages = new(_context, SetupState, () => ChangeSettings(_simPlatform ? _settings with { DemoSetupDone = true } : _settings with { SetupDone = true })) { ZIndex = 1 });
+        AddChild(_pages = new(_context, SetupState, () =>
+        {
+            _onlyOpen = false;
+            ChangeSettings(_simPlatform ? _settings with { DemoSetupDone = true } : _settings with { SetupDone = true });
+        }) { ZIndex = 1 });
         _sectionNames = [.. _pages.Bar.Sections.Select(SectionBar.NameOf)];
         _pages.SetHomeCover(() => _shelf.Count > 0 ? (_shelf.FocusCenter, _shelf.FocusSize) : null);
         // The focused card is raised above its neighbours, so everything that covers the row is raised further.
@@ -190,7 +201,16 @@ public partial class Main : Control
         _context.Programs = welcome.Features.Contains("programs");
         _context.Interrupters = welcome.Features.Contains("interrupters");
         _strict = welcome.Features.Contains("strict");
-        if (_context.HostSettings) _link.Send(new GetSettings(), reply => { if (reply is SettingsData data) _hostSettings = data; _factsAsked = true; }, _ => _factsAsked = true);
+        if (_context.HostSettings) _link.Send(new GetSettings(), reply =>
+        {
+            if (reply is SettingsData data)
+            {
+                _hostSettings = data;
+                // Whoever went through the setup before the question about the full session existed is asked that one thing.
+                if (data.SessionUndecided && SetupSeen && !_setupSkipped && !_setupForced) (_onlyOpen, _setupWanted) = (true, true);
+            }
+            _factsAsked = true;
+        }, _ => _factsAsked = true);
         else _factsAsked = true;
         RequestLibrary();
         if (_canUpdate) _link.Send(new GetUpdates(), reply => { if (reply is UpdatesChanged updates) OnUpdates(updates); }, _ => _canUpdate = false);
@@ -201,7 +221,7 @@ public partial class Main : Control
         var steam = _context.Stores.FirstOrDefault(s => s.Id == "steam");
         var hold = _hostSettings?.Settings.FirstOrDefault(s => s.Name == "input.exitHoldMs")?.Value;
         return new(_product, int.TryParse(hold, out var ms) ? ms : 0, _canUpdate && _updates is { Choice: "ask" }, steam is { ClientInstalled: true }, steam is { SignedIn: true },
-            _session is { Guarded: false });
+            _session is { Guarded: false }, _hostSettings is { SessionUndecided: true }, _onlyOpen);
     }
 
     /// <summary>The UI's own settings changed: they act at once and are written to their file.</summary>

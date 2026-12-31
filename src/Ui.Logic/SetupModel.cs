@@ -1,15 +1,18 @@
 namespace App.Ui.Logic;
 
-/// <param name="Id">What choosing it does: next, updatesOn, updatesOff, steamKey, later, done.</param>
+/// <param name="Id">What choosing it does: next, sessionFull, sessionSafe, updatesOn, updatesOff, steamKey, later, done.</param>
 public sealed record SetupOption(string Id, string Label);
 
-/// <param name="Id">welcome, desktop, updates, steam or done.</param>
+/// <param name="Id">welcome, desktop, session, updates, steam or done.</param>
 public sealed record SetupStep(string Id, string Title, IReadOnlyList<string> Lines, IReadOnlyList<SetupOption> Options);
 
 /// <param name="ExitHoldMs">How long Back and Start are held to leave. 0 where that is switched off or not known.</param>
 /// <param name="AskUpdates">This copy can update itself and nobody has answered yet whether it should.</param>
 /// <param name="SteamFound">Steam is on this PC.</param>
-public sealed record SetupState(string Product, int ExitHoldMs, bool AskUpdates, bool SteamFound, bool SteamConnected, bool SafeMode);
+/// <param name="AskSession">Nobody has chosen yet between the full session and safe mode.</param>
+/// <param name="OnlyOpen">The setup was gone through before. Only what is still unanswered is asked.</param>
+public sealed record SetupState(string Product, int ExitHoldMs, bool AskUpdates, bool SteamFound, bool SteamConnected, bool SafeMode,
+    bool AskSession = false, bool OnlyOpen = false);
 
 /// <summary>
 /// The first-time setup, as plain steps. It is short on purpose: what this is, how to get the desktop back, and the
@@ -19,12 +22,20 @@ public static class SetupModel
 {
     public static IReadOnlyList<SetupStep> Build(SetupState state)
     {
+        var session = new SetupStep("session", "How should a session run?",
+        [
+            $"The full session is what {state.Product} is made for: Windows' desktop, taskbar and notifications are closed while you play, and put back exactly as they were when you leave.",
+            "Safe mode only shows itself over the desktop and changes nothing on the PC. Other windows can still come up over a game.",
+            "The full session has run on Windows test machines, but on few real PCs so far. Your choice counts from the next start, and the settings can change it at any time.",
+        ], [new("sessionFull", "The full session"), new("sessionSafe", "Safe mode")]);
+        // Whoever went through the setup before this question existed is asked this one thing.
+        if (state.OnlyOpen) return state.AskSession ? [session] : [];
         var steps = new List<SetupStep>
         {
             new("welcome", $"Welcome to {state.Product}",
             [
                 "This turns the PC into a console for as long as you play: your games, a controller, and nothing in between.",
-                state.SafeMode ? "This is a preview. It runs in safe mode, which shows itself over the desktop and changes nothing on the PC."
+                state.SafeMode ? "This time it runs in safe mode, which shows itself over the desktop and changes nothing on the PC."
                     : "When you leave, the desktop is put back exactly as it was.",
             ], [new("next", "Continue")]),
             new("desktop", "You can always get back to the desktop",
@@ -35,6 +46,7 @@ public static class SetupModel
                 "Both work from anywhere, in a game too, and even if this program should ever stop answering.",
             ], [new("next", "Understood")]),
         };
+        if (state.AskSession) steps.Add(session);
         if (state.AskUpdates)
         {
             steps.Add(new("updates", "Install new versions automatically?",

@@ -464,6 +464,22 @@ public class SettingsModelTests
 
 public class SetupModelTests
 {
+    [Fact]
+    public void The_setup_asks_about_the_full_session_only_while_nobody_has_chosen()
+    {
+        Assert.DoesNotContain("session", Ids(new("GameBase", 3000, true, true, false, true)));
+        // Asked after how to get back to the desktop, and before anything else.
+        Assert.Equal(["welcome", "desktop", "session", "updates", "steam", "done"], Ids(new("GameBase", 3000, true, true, false, true, AskSession: true)));
+        var step = SetupModel.Build(new("GameBase", 3000, false, false, false, true, AskSession: true)).Single(s => s.Id == "session");
+        Assert.Equal(["sessionFull", "sessionSafe"], step.Options.Select(o => o.Id));
+        // It says what the full session does, that it holds from the next start, and that it is new on real PCs.
+        Assert.Contains(step.Lines, l => l.Contains("put back"));
+        Assert.Contains(step.Lines, l => l.Contains("next start") && l.Contains("few real PCs"));
+        // Whoever went through the setup before is asked this one thing, and nothing if it is answered.
+        Assert.Equal(["session"], Ids(new("GameBase", 3000, true, true, false, true, AskSession: true, OnlyOpen: true)));
+        Assert.Empty(Ids(new("GameBase", 3000, true, true, false, true, AskSession: false, OnlyOpen: true)));
+    }
+
     private static string[] Ids(SetupState state) => [.. SetupModel.Build(state).Select(s => s.Id)];
 
     [Fact]

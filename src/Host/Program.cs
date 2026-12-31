@@ -17,9 +17,9 @@ using System.Runtime.InteropServices;
 string Usage = """
     Options:
       --simulate     Run against a simulated Windows with a fake library. Works on macOS and Linux.
-      --safe-mode    Never close Explorer or change system settings. Preview versions (before 1.0) do this by
-                     default.
-      --full         In a preview version: close Explorer and change settings as the finished program will.
+      --safe-mode    Never close Explorer or change system settings. This is how every session runs until the
+                     full session is chosen in the setup or the settings.
+      --full         Run the full session this time, whatever the setting says: Explorer is closed for the session.
       --restore      Put the desktop back as it was before the last session, then exit.
       --self-test    Check each system feature and print pass, fail or skipped. Changes nothing.
                      Add --with-explorer to also close and restore Explorer once.
@@ -45,6 +45,9 @@ string Usage = """
     """ + "\n" + StoreCommand.Usage;
 
 var paths = AppPaths.Default();
+// A portable copy keeps its data beside itself. The programs it starts (the UI, the Watchdog) are told where.
+if (AppPaths.PortableData(AppContext.BaseDirectory) is { } portable && portable == paths.Root)
+    Environment.SetEnvironmentVariable(AppInfo.HomeVariable, paths.Root);
 // First of all: the installer and the updater start this program with arguments of their own.
 HostPlatform.InstalledStartup(paths, FeatureFlags.Load(paths.Config));
 HostPlatform.UseParentConsole();
@@ -180,7 +183,8 @@ if (args.Contains("--restore"))
 
 // Before 1.0 a session leaves Explorer and the system's settings alone, unless the user asked for the full thing
 // on the command line or in config.json.
-var safeMode = args.Contains("--safe-mode") || (world is null && AppInfo.IsPreview && !args.Contains("--full") && !flags.IsSet(FeatureFlags.SafeMode))
+// Until the user has chosen the full session (in the setup or the settings), a session is in safe mode.
+var safeMode = args.Contains("--safe-mode") || (world is null && !args.Contains("--full") && !flags.IsSet(FeatureFlags.SafeMode))
     || flags.IsOn(FeatureFlags.SafeMode);
 
 // Strict mode (experimental, off unless asked for): the session runs on a Windows desktop of its own. This copy
@@ -335,7 +339,8 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore,
     strictDesktop: os.SessionDesktop, display: os.Display, quick: os.Quick, plans: sessionPower, frames: os.Frames,
     // The simulator has it on, so that the demo and the scripted runs show the row.
-    processorLimit: world is not null || flags.IsOn(FeatureFlags.ProcessorLimit), processes: os.Processes);
+    processorLimit: world is not null || flags.IsOn(FeatureFlags.ProcessorLimit), processes: os.Processes,
+    askSessionInSimulator: args.Contains("--sim-session-choice"));
 // Asked once now, so that the quick menu has brightness and radios when it is first opened.
 _ = os.Quick?.Read();
 

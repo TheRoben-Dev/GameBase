@@ -26,6 +26,8 @@ public sealed class Context
     /// <summary>What is known about updates, or null where this copy cannot update itself.</summary>
     public required Func<UpdatesChanged?> Updates { get; init; }
     public required Action<bool> ChooseUpdates { get; init; }
+    /// <summary>The answer to the setup's question about the full session. It is saved and holds from the next start.</summary>
+    public required Action<bool> ChooseSession { get; init; }
     public string Product { get; set; } = "";
     /// <summary>True when a controller spoke last, false for a keyboard.</summary>
     public required Func<bool> Pad { get; init; }

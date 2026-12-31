@@ -162,9 +162,9 @@ public sealed class SafetyProcessTests : IDisposable
         Assert.NotNull(window);
 
         var pipe = "gm-ci-" + Guid.NewGuid().ToString("N")[..8];
-        // Preview versions start in safe mode. The tests of the real thing ask for it by name.
-        string[] mode = hostArgs.Contains("--safe-mode") || hostArgs.Contains("--preview-default") ? [] : ["--full"];
-        var host = Start(Support.HostProgram("Host"), [.. hostArgs.Where(a => a != "--preview-default"), .. mode, "--no-ui", "--pipe", pipe]);
+        // A copy whose user has not chosen yet starts in safe mode. The tests of the real thing ask for it by name.
+        string[] mode = hostArgs.Contains("--safe-mode") || hostArgs.Contains("--undecided") ? [] : ["--full"];
+        var host = Start(Support.HostProgram("Host"), [.. hostArgs.Where(a => a != "--undecided"), .. mode, "--no-ui", "--pipe", pipe]);
         var states = new List<SessionChanged>();
         var client = await HostClient.ConnectAsync(pipe, "ci", window.Handle.Value, TimeSpan.FromSeconds(30), Ct,
             m => { if (m is SessionChanged s) lock (states) states.Add(s); });
@@ -227,11 +227,10 @@ public sealed class SafetyProcessTests : IDisposable
     }
 
     [Fact]
-    public async Task A_preview_version_starts_in_safe_mode_unless_asked_for_the_full_session()
+    public async Task A_copy_whose_user_has_not_chosen_starts_in_safe_mode()
     {
         RequireExplorer();
-        Assert.True(AppInfo.IsPreview, "This rule is for versions before 1.0. From 1.0 on, remove the test with the rule.");
-        var (_, client, state) = await StartSession("--preview-default");
+        var (_, client, state) = await StartSession("--undecided");
         await using var _c = client;
         await client.SendAsync(new EnterSession(), Ct);
         await state("home");

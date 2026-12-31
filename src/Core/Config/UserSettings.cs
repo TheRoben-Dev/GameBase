@@ -36,7 +36,7 @@ public static class UserSettings
     ];
 
     /// <summary>The settings as config.json has them now, which is what the next start will use.</summary>
-    /// <param name="safeModeUnlessSet">Before version 1.0 a session is in safe mode until the user says otherwise.</param>
+    /// <param name="safeModeUnlessSet">A session is in safe mode until the user says otherwise. Not so in the simulator, where nothing real can be changed.</param>
     public static IReadOnlyList<SettingValue> Read(string configPath, bool safeModeUnlessSet)
     {
         var flags = FeatureFlags.Load(configPath);
@@ -46,6 +46,9 @@ public static class UserSettings
                 o.Flag == FeatureFlags.SafeMode && !flags.IsSet(o.Flag) ? safeModeUnlessSet ? "on" : "off" : flags.Get(o.Flag), o.Values)),
         ];
     }
+
+    /// <summary>Whether the user ever chose between the full session and safe mode.</summary>
+    public static bool SessionDecided(string configPath) => FeatureFlags.Load(configPath).IsSet(FeatureFlags.SafeMode);
 
     /// <returns>False for a name or a value that is not offered. Nothing is written then.</returns>
     public static bool TrySet(string configPath, string name, string value)

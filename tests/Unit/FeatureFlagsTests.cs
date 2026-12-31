@@ -42,8 +42,12 @@ public class FeatureFlagsTests
         {
             Assert.Equal("on", UserSettings.Read(path, safeModeUnlessSet: true).Single(s => s.Name == "session.safeMode").Value);
             Assert.Equal("off", UserSettings.Read(path, safeModeUnlessSet: false).Single(s => s.Name == "session.safeMode").Value);
+            Assert.False(UserSettings.SessionDecided(path));
+            Assert.True(UserSettings.TrySet(path, "focus.guard", "off"));
+            Assert.False(UserSettings.SessionDecided(path));
             Assert.True(UserSettings.TrySet(path, "session.safeMode", "off"));
-            // Once the user has said it, a preview's own default no longer counts.
+            Assert.True(UserSettings.SessionDecided(path));
+            // Once the user has said it, the default of an undecided copy no longer counts.
             Assert.Equal("off", UserSettings.Read(path, safeModeUnlessSet: true).Single(s => s.Name == "session.safeMode").Value);
             Assert.False(UserSettings.TrySet(path, "session.safeMode", "sometimes"));
             Assert.False(UserSettings.TrySet(path, "explorer.closeMethod", "taskkill"));

@@ -19,7 +19,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
     Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false, IDisplayController? display = null,
     IQuickSettings? quick = null, SessionPower? plans = null, IFrameMeter? frames = null, bool processorLimit = false,
-    IProcessTracker? processes = null)
+    IProcessTracker? processes = null, bool askSessionInSimulator = false)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -526,7 +526,9 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     }
 
     private SettingsData Settings() =>
-        new([.. Core.Config.UserSettings.Read(settingsFile!, AppInfo.IsPreview && platform != "simulator").Select(s => new SettingDto(s.Name, s.Value, s.Allowed))]);
+        new([.. Core.Config.UserSettings.Read(settingsFile!, platform != "simulator").Select(s => new SettingDto(s.Name, s.Value, s.Allowed))],
+            // The simulator has nothing to decide, unless a scripted run wants to see the question.
+            (platform != "simulator" || askSessionInSimulator) && !Core.Config.UserSettings.SessionDecided(settingsFile!));
 
     private (IStoreInstaller, Game)? Installer(string gameId) =>
         gameId.Length <= ProtocolInfo.MaxIdLength && library.Find(gameId) is { } game && library.StoreOf(game) is IStoreInstaller installer

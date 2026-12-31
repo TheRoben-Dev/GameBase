@@ -610,6 +610,33 @@ public sealed class Script
         Expect("back goes one step back", () => setup.Current?.Id == "welcome");
         Tap(() => _accept = true, 0.5);
         Tap(() => _accept = true, 0.6);
+        var sessionAsked = false;
+        Do(() =>
+        {
+            if (setup.Current?.Id != "session") { GD.Print("setup: the choice between the full session and safe mode is not open here, so it is not asked"); return; }
+            sessionAsked = true;
+            RenderingServer.RenderLoopEnabled = true;
+        });
+        Pause(4 / 60.0);
+        Do(() =>
+        {
+            if (!sessionAsked) return;
+            if (_shots is not null) _main.SaveShot(Path.Combine(_shots, "02b-session.png"));
+            RenderingServer.RenderLoopEnabled = !_fast;
+            _vertical = 1;
+        });
+        Pause(0.1);
+        Do(() => _vertical = 0);
+        Pause(0.3);
+        Expect("safe mode can be chosen as well", () => !sessionAsked || setup.Option == 1);
+        Do(() => { if (sessionAsked) _vertical = -1; });
+        Pause(0.1);
+        Do(() => _vertical = 0);
+        Pause(0.3);
+        Do(() => { if (sessionAsked) _accept = true; });
+        Expect("the answer about the session reaches the Host and is said to hold from the next start",
+            () => !sessionAsked || (setup.Current?.Id != "session" && !_main.SessionUndecided && _main.Toasted.Contains("next start")), realSeconds: 5);
+        Pause(0.5);
         Do(() =>
         {
             if (setup.Current?.Id != "updates") { GD.Print("setup: this host cannot update itself, so the question is not asked"); return; }

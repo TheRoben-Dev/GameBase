@@ -86,5 +86,7 @@ jobs:
           "$HOME/.dotnet/tools/vpk" upload github -o artifacts/release -c "$channel" --repoUrl "https://github.com/$GITHUB_REPOSITORY" \
             --token "$GH_TOKEN" --tag "$tag" --targetCommitish "$COMMIT" --releaseName "$name" "${pre[@]}"
           gh release upload "$tag" artifacts/demo/*.zip --repo "$GITHUB_REPOSITORY"
+          # The portable package belongs to every release. vpk uploads it with the rest; this makes sure of it.
+          gh release upload "$tag" artifacts/release/*-Portable.zip --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "docs/releases/$tag.md" --draft=false
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json url,isPrerelease,assets -q '.url, .isPrerelease, (.assets[] | "\(.name)  \(.size)")'

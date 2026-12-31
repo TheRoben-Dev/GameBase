@@ -90,6 +90,12 @@ public partial class SetupScreen : Screen
                 Context.ChooseUpdates(id == "updatesOn");
                 Go(_step + 1);
                 break;
+            case "sessionFull" or "sessionSafe":
+                Context.ChooseSession(id == "sessionFull");
+                // Asked by itself, of someone who went through the setup before, it is also the last step.
+                if (_step + 1 < _steps.Count) Go(_step + 1);
+                else _finished();
+                break;
             case "steamKey":
                 var at = _step;
                 _write("Your Steam Web API key", "", key =>

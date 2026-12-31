@@ -238,7 +238,8 @@ public sealed record FriendsData(IReadOnlyList<FriendDto> Friends, string? Probl
 /// <param name="Status">offline, online, busy, away, snooze, lookingToTrade or lookingToPlay.</param>
 public sealed record FriendDto(string Store, string Id, string Name, string Status, string? GameTitle, string? GameId, string? AvatarUrl, DateTimeOffset? LastSeen);
 /// <summary>A reply to getSettings and setSetting: the settings as they are stored now.</summary>
-public sealed record SettingsData(IReadOnlyList<SettingDto> Settings) : HostMessage;
+/// <param name="SessionUndecided">Nobody has chosen yet between the full session and safe mode. Until then sessions run in safe mode, and the setup asks.</param>
+public sealed record SettingsData(IReadOnlyList<SettingDto> Settings, bool SessionUndecided = false) : HostMessage;
 /// <param name="Name">The flag's name in config.json.</param>
 /// <param name="Allowed">The values the Host takes for it from the UI.</param>
 public sealed record SettingDto(string Name, string Value, IReadOnlyList<string> Allowed);

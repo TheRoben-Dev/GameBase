@@ -162,7 +162,7 @@ jobs:
           # Every screen of the full UI, each step checked by the script itself, and a first start with its setup.
           run screens screens
           grep -q "screens: every step did its job" screens.txt
-          run setup setup --sim-update --sim-steam
+          run setup setup --sim-update --sim-steam --sim-session-choice
           grep -q "setup: every step did its job" setup.txt
           # One game in several stores: the store picker, corrections, and a program from the Start menu as a game.
           run stores stores
@@ -178,7 +178,7 @@ jobs:
           next="${version%.*}.$(( ${version##*.} + 1 ))"
           mkdir -p ~/feed && cp -r artifacts/release ~/feed/release
           OUT=~/feed tools/package.sh "$next" windows
-          rm -f ~/feed/release/*-Setup.exe ~/feed/release/*-"$version"-*full.nupkg
+          rm -f ~/feed/release/*-Setup.exe ~/feed/release/*-Portable.zip ~/feed/release/*-"$version"-*full.nupkg
           ls -la ~/feed/release && cat ~/feed/release/releases.*.json
       - uses: actions/upload-artifact@v7
         with:

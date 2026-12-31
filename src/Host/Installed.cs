@@ -74,10 +74,16 @@ internal static class Installed
         {
             // The installer ends our processes first. If a session was running, this puts the desktop back.
             var store = new SnapshotStore(paths.Snapshot);
-            if (store.Exists && HostPlatform.Create(paths) is { } os)
-                SystemRestorer.RestoreAndClear(store, os.Shell, os.Display, os.Power, NullLog.Instance);
+            if (HostPlatform.Create(paths) is { } os)
+            {
+                var owed = store.Exists;
+                if (owed) SystemRestorer.RestoreAndClear(store, os.Shell, os.Display, os.Power, NullLog.Instance);
+                // The copy of a power plan that the processor limit works on. Windows would go on listing it.
+                new App.Core.Session.SessionPower(os.Power, NullLog.Instance).CleanUp(restoreOwed: false);
+            }
         }
         catch (Exception e) when (e is not OutOfMemoryException) { }
+        EndOwnTools(paths.Tools);
         paths.RemoveOwned();
         // The UI's own folder, where Godot keeps compiled shaders.
         try
@@ -89,6 +95,32 @@ internal static class Installed
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         RemoveInstallerLogLater();
+    }
+
+    /// <summary>
+    /// A program that was started out of our own tools folder (PresentMon, measuring a game that is still running)
+    /// would keep that folder from being removed. Only programs whose file lies in that folder are ended.
+    /// </summary>
+    private static void EndOwnTools(string tools)
+    {
+        if (!Directory.Exists(tools)) return;
+        var folder = Path.TrimEndingDirectorySeparator(Path.GetFullPath(tools)) + Path.DirectorySeparatorChar;
+        foreach (var file in Directory.EnumerateFiles(tools, "*.exe"))
+        {
+            foreach (var process in System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(file)))
+            {
+                try
+                {
+                    if (process.MainModule?.FileName is { } path && Path.GetFullPath(path).StartsWith(folder, StringComparison.OrdinalIgnoreCase))
+                    {
+                        process.Kill();
+                        process.WaitForExit(3000);
+                    }
+                }
+                catch (Exception e) when (e is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+                finally { process.Dispose(); }
+            }
+        }
     }
 
     /// <summary>

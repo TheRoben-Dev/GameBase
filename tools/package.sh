@@ -68,7 +68,7 @@ if [ "$only" = all ] || [ "$only" = windows ]; then
   # vpk keeps earlier packages in the output folder to make small update packages from them.
   "$vpk" "[win]" pack --packId "$product.App" --packVersion "$version" --packDir "$app" --mainExe "$product.Host.exe" \
     --packTitle "$product" --packAuthors "$product" --icon assets/icon.ico --shortcuts StartMenuRoot \
-    --runtime win-x64 --channel "$channel" --noPortable --outputDir "$out/release"
+    --runtime win-x64 --channel "$channel" --outputDir "$out/release"
 fi
 
 demo() { # name, runtime, Godot preset, UI file inside ui/

@@ -19,6 +19,9 @@ public static class AppInfo
     public static string UpdateSource { get; } =
         typeof(AppInfo).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().FirstOrDefault(a => a.Key == "UpdateSource")?.Value ?? "";
 
+    /// <summary>The environment variable that moves all data, and that a portable copy hands to the programs it starts.</summary>
+    public static string HomeVariable => Name.ToUpperInvariant() + "_HOME";
+
     /// <summary>Per-user pipe name. Kept short because macOS limits Unix socket paths to 104 bytes.</summary>
     public static string PipeName(string instance = "host") => $"{Name}.{instance}";
 }
@@ -81,11 +84,47 @@ public sealed class AppPaths(string root)
         return left;
     }
 
-    public static AppPaths Default()
+    public static AppPaths Default() => Default(AppContext.BaseDirectory);
+
+    /// <summary>
+    /// Where this copy keeps its data: where {PRODUCT}_HOME says, or next to the program for a portable copy,
+    /// or else in the product's folder in the user's local application data.
+    /// </summary>
+    public static AppPaths Default(string programFolder)
     {
-        var overridden = Environment.GetEnvironmentVariable(AppInfo.Name.ToUpperInvariant() + "_HOME");
+        var overridden = Environment.GetEnvironmentVariable(AppInfo.HomeVariable);
         if (!string.IsNullOrWhiteSpace(overridden)) return new(Path.GetFullPath(overridden));
+        if (PortableData(programFolder) is { } beside && Writable(beside)) return new(beside);
         var local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData, Environment.SpecialFolderOption.Create);
         return new(Path.Combine(local, AppInfo.Name));
+    }
+
+    /// <summary>
+    /// The data folder of a portable copy, or null for any other. The portable package is a folder with the
+    /// installer tool's marker file ".portable" in it and the program in "current" under it; its data goes into
+    /// "data" beside them, so that the folder can be moved or deleted as a whole.
+    /// </summary>
+    public static string? PortableData(string programFolder)
+    {
+        try
+        {
+            var parent = Path.GetDirectoryName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(programFolder)));
+            return parent is not null && File.Exists(Path.Combine(parent, ".portable")) ? Path.Combine(parent, "data") : null;
+        }
+        catch (Exception e) when (e is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException) { return null; }
+    }
+
+    /// <summary>A portable copy unpacked where the user may not write (under Program Files, on a read-only drive) keeps its data in the user's folder after all.</summary>
+    private static bool Writable(string folder)
+    {
+        try
+        {
+            Directory.CreateDirectory(folder);
+            var probe = Path.Combine(folder, $".write-{Environment.ProcessId}");
+            File.WriteAllBytes(probe, []);
+            File.Delete(probe);
+            return true;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
     }
 }

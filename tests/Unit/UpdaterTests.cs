@@ -234,4 +234,27 @@ public class ConfigFileTests : IDisposable
             .Select(p => (string)p.GetValue(paths)!);
         Assert.All(named, path => Assert.Contains(path, paths.Owned));
     }
+
+    [Fact]
+    public void A_portable_copy_keeps_its_data_beside_itself_and_any_other_copy_does_not()
+    {
+        // The portable package: a folder with the marker file in it and the program in "current" under it.
+        var program = Path.Combine(_folder, "Portable", "current");
+        Directory.CreateDirectory(program);
+        Assert.Null(AppPaths.PortableData(program));
+        File.WriteAllText(Path.Combine(_folder, "Portable", ".portable"), "");
+        var beside = Path.Combine(_folder, "Portable", "data");
+        Assert.Equal(beside, AppPaths.PortableData(program));
+        Assert.Equal(beside, AppPaths.PortableData(program + Path.DirectorySeparatorChar));
+        // The UI's own folder lies one level deeper and is told by the Host instead.
+        Assert.Null(AppPaths.PortableData(Path.Combine(program, "ui")));
+
+        Assert.SkipWhen(Environment.GetEnvironmentVariable(AppInfo.HomeVariable) is { Length: > 0 }, $"{AppInfo.HomeVariable} is set here and wins over everything");
+        Assert.Equal(beside, AppPaths.Default(program).Root);
+        Assert.True(Directory.Exists(beside));
+        var installed = Path.Combine(_folder, "Installed", "current");
+        Directory.CreateDirectory(installed);
+        Assert.EndsWith(AppInfo.Name, AppPaths.Default(installed).Root);
+        Assert.DoesNotContain("Installed", AppPaths.Default(installed).Root);
+    }
 }

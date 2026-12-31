@@ -50,7 +50,7 @@ public sealed class IpcTests : IAsyncLifetime
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
             () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"),
             platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; },
-            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display, quick: platform.Quick, plans: new(platform.Power, NullLog.Instance), processorLimit: true, processes: platform.Processes);
+            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display, quick: platform.Quick, plans: new(platform.Power, NullLog.Instance), processorLimit: true, processes: platform.Processes, askSessionInSimulator: true);
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -364,6 +364,23 @@ public sealed class IpcTests : IAsyncLifetime
         var platform = (SimPlatform)SimPlatform.Create(new SimWorld(TimeProvider.System)).Power;
         new PowerRequests(platform, () => { }, NullLog.Instance).CarryOut(desktopBack: true);
         Assert.Null(platform.LastPowerAction);
+    }
+
+    [Fact]
+    public async Task The_choice_between_the_full_session_and_safe_mode_is_open_until_it_is_made()
+    {
+        await using var client = await Connect();
+        var before = Assert.IsType<SettingsData>(await client.SendAsync(new GetSettings(), Ct));
+        Assert.True(before.SessionUndecided);
+        // Another setting does not answer it.
+        Assert.True(Assert.IsType<SettingsData>(await client.SendAsync(new SetSetting("focus.guard", "off"), Ct)).SessionUndecided);
+        // Either answer does, safe mode as much as the full session.
+        var safe = Assert.IsType<SettingsData>(await client.SendAsync(new SetSetting("session.safeMode", "on"), Ct));
+        Assert.False(safe.SessionUndecided);
+        Assert.Equal("on", safe.Settings.Single(s => s.Name == "session.safeMode").Value);
+        var full = Assert.IsType<SettingsData>(await client.SendAsync(new SetSetting("session.safeMode", "off"), Ct));
+        Assert.Equal((false, "off"), (full.SessionUndecided, full.Settings.Single(s => s.Name == "session.safeMode").Value));
+        Assert.True(App.Core.Config.UserSettings.SessionDecided(Path.Combine(_home, "config.json")));
     }
 
     [Fact]
