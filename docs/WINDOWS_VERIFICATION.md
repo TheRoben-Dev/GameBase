@@ -61,6 +61,11 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | The controller pointer's output moves the pointer by exact pixels, clicks a button and sends Enter | VERIFIED-CI | `LauncherTests` (no controller on the runner; the output path is driven directly) |
 | The system summary names Windows build, processor, memory and graphics card | VERIFIED-CI | `ServiceTests.System_summary_describes_this_windows` |
 | A diagnostics export holds no user name, PC name or stored secret, and includes a log that is still open | VERIFIED-CI | `ServiceTests`, `DiagnosticsTests` |
+| Installing over the first preview under its former name (GameMode 0.1.0, the real installer): its settings are taken over and the former program is removed | VERIFIED-CI | `tools/test-installed.ps1` |
+| Controller buttons sent through the engine's input path do their jobs in the installed UI: D-pad, A, B, Start (no controller on the runner; a real one is WV-031) | VERIFIED-CI | `tools/test-installed.ps1` (script `pad`) |
+| The installed UI walks through every screen against the simulator's store: library with filters, sorting and search, a game's page, collections, friends, downloads, settings, button capture, the menu from home | VERIFIED-CI | `tools/test-installed.ps1` (script `screens`, 24 screenshots) |
+| A first start of the installed demo shows the setup, takes the answers on updates and the Steam key, and does not show it again | VERIFIED-CI | `tools/test-installed.ps1` (script `setup`) |
+| On a PC without a sound device the volume answers "none" and refuses to be set, without an error (the runner has no device; with one it is WV-054) | VERIFIED-CI | `ServiceTests.The_volume_is_read_and_setting_it_to_itself_changes_nothing` |
 
 ## Desktop recovery
 
@@ -419,7 +424,7 @@ If it fails: Say at which step it stopped. Ctrl+Alt+Backspace leaves from anywhe
 Code:        src/Ui/SetupScreen.cs, src/Ui.Logic/SetupModel.cs
 
 ### WV-054: The volume in the quick menu is the PC's volume
-Status:      UNVERIFIED-LIVE (the interop is generated from Microsoft's metadata and compiled; whether it ran against a real sound device is in the CI report of `ServiceTests.The_volume_is_read_and_setting_it_to_itself_changes_nothing`)
+Status:      UNVERIFIED-LIVE (the interop is generated from Microsoft's metadata; on Windows CI it asked for the playback device and got "none", because the runner has no sound device. Reading and setting a real device's volume has never run)
 Risk:        Medium
 Steps:       1. On the home screen press Start, or in a game hold Back+Start for 0.6 s. 2. On Volume press right and left. 3. Compare with the volume in the taskbar after leaving. 4. Mute the PC with the keyboard, open the menu again, press right. 5. Plug in a headset and repeat step 2.
 Expected:    2. It moves in steps of 5 and the sound changes with it. 3. The same value. 4. "Muted", then the mute is off. 5. It changes the headset's volume, the device that plays now
