@@ -110,7 +110,27 @@ public sealed class GameChoices
     }
 
     /// <summary>Keeps this entry apart from the games its title would put it with, or (with false) lets the title decide again.</summary>
-    public bool SetSeparate(string gameId, bool on) => Change(gameId, game => { game.Separate = on; if (on) game.SameAs = null; });
+    public bool SetSeparate(string gameId, bool on)
+    {
+        if (gameId.Length is 0 or > MaxGameIdLength) return false;
+        lock (_gate)
+        {
+            var game = _games.GetValueOrDefault(gameId) ?? new Entry();
+            game.Separate = on;
+            if (on)
+            {
+                game.SameAs = null;
+                // What was joined to this entry by hand is taken apart with it, or the join would hold it there.
+                foreach (var (id, other) in _games.Where(g => g.Value.SameAs == gameId).ToList())
+                {
+                    other.SameAs = null;
+                    Put(id, other);
+                }
+            }
+            Put(gameId, game);
+            return Save();
+        }
+    }
 
     /// <summary>Makes this copy the one that is shown, and no other of <paramref name="copies"/>.</summary>
     public bool SetPreferred(string gameId, IEnumerable<string> copies)

@@ -936,3 +936,88 @@ public class LauncherStoreTests
         Assert.Null((await ToolRunner.RunAsync("/nonexistent/program", [], null, TimeSpan.FromSeconds(1), Ct)).ExitCode);
     }
 }
+
+public class MergedLibraryTests
+{
+    private static App.Library.LibraryGame Copy(string store, string id, string title, bool installed = false, int minutes = 0, int? playedDaysAgo = null, string? cover = null, string? hero = null) =>
+        new(new()
+        {
+            Store = store, StoreGameId = id, Title = title, Installed = installed, PlaytimeMinutes = minutes,
+            LastPlayed = playedDaysAgo is { } days ? new DateTimeOffset(2026, 6, 1, 0, 0, 0, TimeSpan.Zero).AddDays(-days) : null,
+        }, new(cover, hero, null, null), true);
+
+    [Fact]
+    public void Copies_of_one_game_become_one_entry_that_adds_up_what_they_know()
+    {
+        App.Library.LibraryGame[] games =
+        [
+            Copy("steam", "1", "Hollow Harbor", minutes: 120, playedDaysAgo: 9, cover: "steam-cover"), Copy("gog", "2", "Hollow Harbor™", installed: true, minutes: 30, playedDaysAgo: 2, hero: "gog-hero"),
+            Copy("epic", "3", "hollow harbor"), Copy("steam", "4", "Iron Circuit", installed: true, minutes: 5),
+        ];
+        var choices = new Dictionary<string, GameChoice> { ["steam:1"] = new(["Racing"], false), ["epic:3"] = new(["Favorites", "racing"], true) };
+        var merged = App.Library.MergedLibrary.Build(games, id => choices.GetValueOrDefault(id, GameChoice.None));
+
+        Assert.Equal(2, merged.Count);
+        var harbor = merged.Single(g => g.Copies.Count == 3);
+        // The installed copy is the one to start. Stores come in their fixed order.
+        Assert.Equal("gog:2", harbor.Id);
+        Assert.Equal(["steam:1", "gog:2", "epic:3"], harbor.Copies.Select(c => c.Id));
+        Assert.Equal(150, harbor.PlaytimeMinutes);
+        Assert.Equal(new DateTimeOffset(2026, 5, 30, 0, 0, 0, TimeSpan.Zero), harbor.LastPlayed);
+        // Pictures come from the shown copy first, then from any other.
+        Assert.Equal(("steam-cover", "gog-hero"), (harbor.Cover, harbor.Hero));
+        Assert.Equal(["Favorites", "Racing"], harbor.Collections);
+        Assert.Equal("steam:4", merged.Single(g => g.Copies.Count == 1).Id);
+        Assert.Equal(["steam:1", "gog:2", "epic:3"], App.Library.MergedLibrary.CopiesOf(games, id => choices.GetValueOrDefault(id, GameChoice.None), "epic:3").Select(c => c.Id));
+        Assert.Empty(App.Library.MergedLibrary.CopiesOf(games, _ => GameChoice.None, "epic:99"));
+    }
+
+    [Fact]
+    public void The_users_choice_of_copy_and_their_corrections_win()
+    {
+        App.Library.LibraryGame[] games = [Copy("steam", "1", "Hollow Harbor"), Copy("gog", "2", "Hollow Harbor", installed: true), Copy("epic", "3", "Harbor (2019)")];
+        var choices = new Dictionary<string, GameChoice> { ["steam:1"] = new([], false, Preferred: true) };
+        Assert.Equal("steam:1", App.Library.MergedLibrary.Build(games, id => choices.GetValueOrDefault(id, GameChoice.None)).Single(g => g.Copies.Count == 2).Id);
+
+        choices = new() { ["gog:2"] = new([], false, Separate: true), ["epic:3"] = new([], false, SameAs: "steam:1") };
+        var merged = App.Library.MergedLibrary.Build(games, id => choices.GetValueOrDefault(id, GameChoice.None));
+        Assert.Equal(2, merged.Count);
+        Assert.Equal(["steam:1", "epic:3"], merged.Single(g => g.Copies.Count == 2).Copies.Select(c => c.Id));
+        Assert.Equal("gog:2", merged.Single(g => g.Copies.Count == 1).Id);
+    }
+
+    [Fact]
+    public void Taking_a_game_apart_also_undoes_what_was_joined_to_it_by_hand()
+    {
+        using var folder = new TempFolder();
+        var choices = new GameChoices(Path.Combine(folder.Path, "games.json"));
+        Assert.True(choices.SetSameAs("epic:3", "steam:1"));
+        Assert.True(choices.SetSeparate("steam:1", true));
+        Assert.Null(choices.For("epic:3").SameAs);
+        // Joining it again by hand takes the separation back.
+        Assert.True(choices.SetSameAs("steam:1", "epic:3"));
+        Assert.False(choices.For("steam:1").Separate);
+    }
+
+    [Fact]
+    public void Playtime_is_measured_from_the_games_first_window_to_its_end()
+    {
+        var clock = new App.Library.PlayClock();
+        var start = new DateTimeOffset(2026, 6, 1, 20, 0, 0, TimeSpan.Zero);
+        Assert.Null(clock.Observe(null, false, start));
+        // The launcher's five minutes before the game shows are not play.
+        Assert.Null(clock.Observe("gog:2", false, start));
+        Assert.Null(clock.Observe("gog:2", true, start.AddMinutes(5)));
+        Assert.Null(clock.Observe("gog:2", true, start.AddMinutes(30)));
+        Assert.Null(clock.Observe("gog:2", false, start.AddMinutes(47)));
+        Assert.Equal(("gog:2", 42), clock.Observe(null, false, start.AddMinutes(47).AddSeconds(20)));
+        Assert.Null(clock.Observe(null, false, start.AddMinutes(50)));
+
+        // A game that never showed a window was not played, and one game following another ends the first.
+        Assert.Null(clock.Observe("epic:3", false, start.AddHours(1)));
+        Assert.Null(clock.Observe(null, false, start.AddHours(2)));
+        Assert.Null(clock.Observe("epic:3", true, start.AddHours(3)));
+        Assert.Equal(("epic:3", 10), clock.Observe("steam:1", true, start.AddHours(3).AddMinutes(10)));
+        Assert.Equal(("steam:1", 0), clock.Observe(null, false, start.AddHours(3).AddMinutes(10).AddSeconds(20)));
+    }
+}

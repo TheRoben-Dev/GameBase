@@ -35,6 +35,15 @@ public interface IStoreRemovable
     bool Remove(Game game);
 }
 
+/// <summary>For the store that holds what the user added themselves.</summary>
+public interface IStoreUserList : IStoreRemovable
+{
+    /// <summary>The id the program has, or would have, as a game of this store.</summary>
+    string IdFor(StartMenuProgram program);
+    /// <returns>The new game's id in this store, or null when it could not be added.</returns>
+    string? Add(StartMenuProgram program);
+}
+
 /// <summary>One entry of Windows' list of installed programs.</summary>
 /// <param name="Key">The name of its registry key, which several launchers build from their own game ids.</param>
 public sealed record InstalledProgram(string Key, string Name, string? Publisher, string? InstallLocation, string? UninstallString);

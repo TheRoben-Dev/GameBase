@@ -13,7 +13,7 @@ namespace App.Stores.Steam;
 /// of the Steam client, which keeps doing all the work it always did.
 /// </summary>
 public sealed class SteamStore(ISteamRuntime steam, SteamWebApi api, SteamArt art, FeatureFlags flags, ILog log, SteamKeySignIn? keys = null) :
-    IStoreProvider, IStoreInstaller, IStoreAchievements, IStoreFriends, IStoreArt, IStoreSignIn
+    IStoreProvider, IStoreClient, IStoreInstaller, IStoreAchievements, IStoreFriends, IStoreArt, IStoreSignIn
 {
     public const string StoreId = "steam";
 

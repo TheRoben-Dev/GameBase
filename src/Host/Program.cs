@@ -2,12 +2,14 @@ using App.Core;
 using App.Core.Config;
 using App.Core.Diagnostics;
 using App.Core.Focus;
+using App.Core.Games;
 using App.Core.Platform;
 using App.Core.Safety;
 using App.Core.Session;
 using App.Core.Stores;
 using App.Core.Updates;
 using App.Host;
+using App.Library;
 using App.Platform.Sim;
 using App.Protocol;
 using System.Runtime.InteropServices;
@@ -193,7 +195,11 @@ if (world is not null && args.Contains("--sim-steam"))
         simSteam.AddApp(id, name, flag, toDownload: flag == 4 ? 0 : 4000, downloaded: flag == 4 ? 0 : 1500);
     simSteam.SetLocalPlay(new Dictionary<uint, (int, long)> { [620] = (754, DateTimeOffset.UtcNow.AddDays(-1).ToUnixTimeSeconds()), [440] = (60, DateTimeOffset.UtcNow.AddDays(-9).ToUnixTimeSeconds()) });
 }
-using var hostLibrary = new HostLibrary(os, flags, paths, log, world is null ? null : simEmpty || simSteam is not null ? [] : [new SimStore(world)], withSteam: world is null || simSteam is not null);
+// The plain simulator has a main store and smaller ones beside it, so that one game in several stores can be seen.
+var simUserStore = world is null || simEmpty || simSteam is not null ? null : new SimUserStore(world);
+using var hostLibrary = new HostLibrary(os, flags, paths, log,
+    world is null ? null : simUserStore is null ? [] : [new SimStore(world), .. SimSideStore.ForDemo(world), simUserStore],
+    withSteam: world is null || simSteam is not null, withOthers: world is null);
 var library = hostLibrary.Library;
 if (StoreCommand.Wanted(args))
     return await StoreCommand.RunAsync(args, library.Stores.OfType<IStoreSignIn>().FirstOrDefault(s => ((IStoreProvider)s).Id == "steam"), Console.In, Console.Out, CancellationToken.None);
@@ -240,7 +246,7 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     flags.Get(FeatureFlags.ReportedPads) == "on" ? os.Input.Report : null,
     // The simulator has settings of its own, so that trying them in the demo changes nothing about the real thing.
     world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask,
-    new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")));
+    new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore);
 
 var entered = false;
 engine.Changed += view =>
@@ -265,6 +271,19 @@ engine.Changed += view =>
     var running = view.GameId is not null;
     if (Volatile.Read(ref gameWasRunning) && !running) hostLibrary.RefreshSoon();
     Volatile.Write(ref gameWasRunning, running);
+};
+// Steam counts playtime by itself. For the other stores this program measures it, from the game's first window on.
+var playClock = new PlayClock();
+var countPlay = flags.Get(FeatureFlags.PlaytimeCount);
+engine.Changed += view =>
+{
+    var now = DateTimeOffset.UtcNow;
+    if (playClock.Observe(view.GameId, view.Phase is GamePhase.Running or GamePhase.ExitPending, now) is not var (played, minutes)) return;
+    var store = library.Find(played)?.Game.Store;
+    if (store is null || countPlay == "off" || (countPlay != "all" && store is StoreIds.Steam or "sim")) return;
+    log.Info("library.played", ("game", played), ("minutes", minutes));
+    // Saved off this thread, which has the session to look after.
+    _ = Task.Run(() => library.AddPlay(played, minutes, now));
 };
 var libraryTask = hostLibrary.RunAsync(() => engine.View.GameId is not null, () => os.Network.IsOnline, stop.Token);
 Console.WriteLine($"{(simulate ? "Simulator host" : "Host")} ready on pipe '{pipeName}'. Press Ctrl+C to stop.");

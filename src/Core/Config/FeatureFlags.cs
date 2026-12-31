@@ -86,6 +86,8 @@ public sealed class FeatureFlags
         "The full path of legendary.exe, if it is not found by itself. Legendary lists the Epic games an account owns.");
     public static readonly FlagDefinition XboxFind = new("xbox.find", "auto",
         "How installed Xbox app games are found: 'registry' reads Windows' list of the user's packages, 'folders' looks into the XboxGames folder of each drive, 'auto' does both.", "auto", "registry", "folders");
+    public static readonly FlagDefinition PlaytimeCount = new("playtime.count", "auto",
+        "Whether this program measures how long a game ran: 'auto' does for every store except Steam, which counts by itself; 'all' also for Steam; 'off' never.", "auto", "all", "off");
     public static readonly FlagDefinition SteamArtDownload = new("steam.artDownload", "on",
         "Fetch cover and background pictures from Steam's public image servers when Steam's own files don't have them.", "on", "off");
     public static readonly FlagDefinition SteamCallsPerDay = new("steam.callsPerDay", "10000",
@@ -97,7 +99,7 @@ public sealed class FeatureFlags
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
          SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, ReportedPads, UpdateCheck, UpdateSource,
          SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay,
-         StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind];
+         StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind, PlaytimeCount];
 
     private readonly Dictionary<string, string> _values;
 

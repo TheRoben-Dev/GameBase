@@ -9,7 +9,7 @@ namespace App.Stores.Manual;
 /// The games the user added themselves: programs picked from the Start menu, and the files in the folders of
 /// emulators. Each is started directly, as a job of this program, which is the best case for following it.
 /// </summary>
-public sealed class ManualStore(ManualList list, StorePlaces places) : IStoreProvider, IStoreRemovable
+public sealed class ManualStore(ManualList list, StorePlaces places) : IStoreProvider, IStoreUserList
 {
     public string Id => StoreIds.Manual;
     public StoreFeatures Features => StoreFeatures.None;
@@ -42,6 +42,10 @@ public sealed class ManualStore(ManualList list, StorePlaces places) : IStorePro
         var folder = Path.GetDirectoryName(launch.FileName);
         return Task.FromResult(new LaunchSession { Game = game, Root = root, JobId = job, InstallDirs = folder is null ? [] : [folder] });
     }
+
+    public string IdFor(StartMenuProgram program) => ManualList.IdFor(program.Target, program.Arguments);
+
+    public string? Add(StartMenuProgram program) => list.Add(program.Name, program.Target, program.Arguments, program.WorkingDirectory)?.Id;
 
     /// <summary>Takes a program off the list. Game files of emulators are not on it; they go when the file goes.</summary>
     public bool Remove(Game game) => game.Store == Id && list.Remove(game.StoreGameId);

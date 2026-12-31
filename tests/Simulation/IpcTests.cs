@@ -40,7 +40,8 @@ public sealed class IpcTests : IAsyncLifetime
             new(WindowClassifier.BuiltInRules()), TimeProvider.System, NullLog.Instance);
         _steam = new SimSteam(world, _home);
         _steam.AddApp(620, "Portal 2");
-        _library = new HostLibrary(platform, new(), new(_home), _log, [new SimStore(world)], withSteam: true, _web);
+        var own = new SimUserStore(world);
+        _library = new HostLibrary(platform, new(), new(_home), _log, [new SimStore(world), .. SimSideStore.ForDemo(world), own], withSteam: true, _web);
         var server = new HostServer(_pipe, "test", platform.Name, engine, _library.Library, _log, _ =>
         {
             var ui = world.StartProcess("ui");
@@ -49,7 +50,7 @@ public sealed class IpcTests : IAsyncLifetime
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
             () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"),
             platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; },
-            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")));
+            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own);
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -102,6 +103,107 @@ public sealed class IpcTests : IAsyncLifetime
 
         Assert.IsType<Ack>(await client.SendAsync(new SetGameCollection("sim:5001", "co-op NIGHTS", false), Ct));
         Assert.Null(Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct)).Games.Single(g => g.Id == "sim:5001").Collections);
+    }
+
+    private async Task<LibraryData> Library(HostClient client) => Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
+
+    private static Task<ProtocolException> Refused(HostClient client, Request request) => Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(request, Ct));
+
+    [Fact]
+    public async Task A_game_that_several_stores_have_is_one_entry_and_the_user_picks_the_copy()
+    {
+        await using var client = await Connect();
+        Assert.Contains("copies", client.Welcome.Features);
+        var library = await Library(client);
+        // Three stores have this game. Two have it installed, and of those the better known store is shown.
+        var game = library.Games.Single(g => g.Title == SimStore.Library[2].Title);
+        Assert.Equal("gog:7001", game.Id);
+        Assert.Equal([("gog:7001", "gog", true), ("epic:7101", "epic", false), ("sim:5002", "sim", true)], game.Copies!.Select(c => (c.Id, c.Store, c.Installed)));
+        Assert.Equal(SimStore.Library[2].PlaytimeMinutes, game.PlaytimeMinutes);
+        Assert.Equal(SimStore.Library[2].LastPlayed, game.LastPlayed);
+        // A trademark sign in one store's title does not make it another game, and the installed copy is the one shown.
+        var marked = library.Games.Single(g => g.Copies?.Any(c => c.Id == "gog:7003") == true);
+        Assert.Equal(("sim:5005", SimStore.Library[5].Title), (marked.Id, marked.Title));
+        Assert.Null(library.Games.Single(g => g.Id == "sim:5000").Copies);
+        Assert.DoesNotContain(library.Games, g => g.Id is "sim:5002" or "epic:7101" or "gog:7003");
+
+        Assert.IsType<Ack>(await client.SendAsync(new ChooseCopy("sim:5002"), Ct));
+        game = (await Library(client)).Games.Single(g => g.Title == SimStore.Library[2].Title);
+        Assert.Equal(("sim:5002", "sim", 3), (game.Id, game.Store, game.Copies!.Count));
+        // A collection belongs to the game, whichever copy it was said about, and leaves all copies together.
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameCollection("gog:7001", "Racing", true), Ct));
+        Assert.Equal(["Racing"], (await Library(client)).Games.Single(g => g.Id == "sim:5002").Collections);
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameCollection("sim:5002", "Racing", false), Ct));
+        Assert.Null((await Library(client)).Games.Single(g => g.Id == "sim:5002").Collections);
+
+        Assert.StartsWith("not-found", (await Refused(client, new ChooseCopy("sim:5000"))).Message);
+        Assert.StartsWith("not-found", (await Refused(client, new ChooseCopy("gog:1"))).Message);
+        Assert.StartsWith("not-found", (await Refused(client, new ChooseCopy(new string('x', 500)))).Message);
+    }
+
+    [Fact]
+    public async Task A_wrong_match_is_taken_apart_and_a_missed_one_is_joined_by_hand()
+    {
+        await using var client = await Connect();
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameMatch("gog:7001", null, true), Ct));
+        var library = await Library(client);
+        Assert.Null(library.Games.Single(g => g.Id == "gog:7001").Copies);
+        Assert.Equal(["epic:7101", "sim:5002"], library.Games.Single(g => g.Id == "sim:5002").Copies!.Select(c => c.Id));
+
+        // Two titles no rule would put together.
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameMatch("gog:7004", "epic:7102", false), Ct));
+        library = await Library(client);
+        Assert.Equal(["gog:7004", "epic:7102"], library.Games.Single(g => g.Id == "gog:7004").Copies!.Select(c => c.Id));
+        Assert.DoesNotContain(library.Games, g => g.Id == "epic:7102");
+        // And back to what the titles say.
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameMatch("gog:7004", null, false), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameMatch("gog:7001", null, false), Ct));
+        library = await Library(client);
+        Assert.Null(library.Games.Single(g => g.Id == "gog:7004").Copies);
+        Assert.Equal(3, library.Games.Single(g => g.Id == "gog:7001").Copies!.Count);
+
+        foreach (var request in new[]
+                 {
+                     // Two entries of one store, a game with itself, an unknown game, and both things at once.
+                     new SetGameMatch("gog:7004", "gog:7005", false), new SetGameMatch("gog:7004", "sim:5002", false), new SetGameMatch("gog:7004", "gog:7004", false),
+                     new SetGameMatch("gog:7004", "epic:1", false), new SetGameMatch("gog:7004", "epic:7102", true), new SetGameMatch("gog:7004", new string('x', 500), false),
+                 })
+            Assert.StartsWith("invalid", (await Refused(client, request)).Message);
+        Assert.StartsWith("not-found", (await Refused(client, new SetGameMatch("gog:1", null, true))).Message);
+    }
+
+    [Fact]
+    public async Task A_program_from_the_start_menu_becomes_a_game_and_can_be_taken_off_again()
+    {
+        await using var client = await Connect();
+        Assert.Contains("programs", client.Welcome.Features);
+        var programs = Assert.IsType<ProgramsData>(await client.SendAsync(new GetPrograms(), Ct)).Programs;
+        Assert.Equal(10, programs.Count);
+        Assert.Equal(("8001", "Pixel Kart Classic", "manual:8001", true), (programs[0].Id, programs[0].Name, programs[0].GameId, programs[0].Added));
+        Assert.All(programs.Skip(1), p => Assert.False(p.Added));
+        Assert.Contains("userList", (await Library(client)).Stores!.Single(s => s.Id == "manual").Features);
+
+        var asked = _refreshAsked;
+        Assert.Equal("manual:8003", Assert.IsType<GameAdded>(await client.SendAsync(new AddProgram("8003"), Ct)).GameId);
+        Assert.Equal(asked + 1, _refreshAsked);
+        await _library.Library.RefreshInstalledAsync(Ct);
+        var added = (await Library(client)).Games.Single(g => g.Id == "manual:8003");
+        Assert.Equal(("Dungeon Tiles", "manual", true), (added.Title, added.Store, added.Installed));
+        Assert.True(Assert.IsType<ProgramsData>(await client.SendAsync(new GetPrograms(), Ct)).Programs.Single(p => p.Id == "8003").Added);
+
+        // Only what the list holds is taken: never a path, and nothing that is not there.
+        foreach (var id in new[] { @"C:\Windows\System32\cmd.exe", "9999", "", new string('8', 500) })
+            Assert.StartsWith("not-found", (await Refused(client, new AddProgram(id))).Message);
+
+        Assert.IsType<Ack>(await client.SendAsync(new SetGameCollection("manual:8003", "Racing", true), Ct));
+        Assert.IsType<Ack>(await client.SendAsync(new RemoveGame("manual:8003"), Ct));
+        await _library.Library.RefreshInstalledAsync(Ct);
+        var library = await Library(client);
+        Assert.DoesNotContain(library.Games, g => g.Id == "manual:8003");
+        Assert.DoesNotContain(library.Games, g => g.Collections?.Contains("Racing") == true);
+        // Games of a store are not the user's to take off a list.
+        foreach (var id in new[] { "sim:5001", "gog:7001", "manual:8003", "manual:1", new string('x', 500) })
+            Assert.StartsWith("not-found", (await Refused(client, new RemoveGame(id))).Message);
     }
 
     [Fact]
@@ -210,7 +312,7 @@ public sealed class IpcTests : IAsyncLifetime
             lock (seen) seen.Add(u);
             if (u.Ready) ready.TrySetResult();
         });
-        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system", "choices"], client.Welcome.Features);
+        Assert.Equal(["demo", "updates", "stores", "pads", "settings", "system", "choices", "copies", "programs"], client.Welcome.Features);
         var before = Assert.IsType<UpdatesChanged>(await client.SendAsync(new GetUpdates(), Ct));
         Assert.Equal(("ask", "1.4.2", null, false), (before.Choice, before.Current, before.Available, before.Ready));
         // Nothing was asked of anyone yet. Give it time to prove that.
@@ -432,7 +534,7 @@ public sealed class IpcTests : IAsyncLifetime
         });
         Assert.Equal((AppInfo.Name, "simulator"), (client.Welcome.Product, client.Welcome.Platform));
         var library = Assert.IsType<LibraryData>(await client.SendAsync(new GetLibrary(), Ct));
-        Assert.Equal(240, library.Games.Count(g => g.Store == "sim"));
+        Assert.Equal(240, library.Games.Count(g => g.Store == "sim" || g.Copies?.Any(c => c.Store == "sim") == true));
         await client.SendAsync(new EnterSession(), Ct);
         await client.SendAsync(new LaunchGame(library.Games.First(g => g.Store == "sim").Id), Ct);
         await inGame.Task.WaitAsync(TimeSpan.FromSeconds(20), Ct);

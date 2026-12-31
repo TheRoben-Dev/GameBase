@@ -17,13 +17,15 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     Action<Core.Input.InputSignal>? simulateSignal = null, DiagnosticsExport? diagnostics = null,
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
     Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
-    Core.Config.GameChoices? choices = null)
+    Core.Config.GameChoices? choices = null, IProgramList? programs = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
     private readonly List<Channel<HostMessage>> _clients = [];
     private CancellationToken _stop;
     private long _libraryDue;
+    private IReadOnlyList<StartMenuProgram> _programs = [];
+    private long? _programsAt;
 
     public async Task RunAsync(CancellationToken ct)
     {
@@ -239,7 +241,43 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 if (collection.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(collection.GameId) is null) return new Failure("not-found", "Unknown game");
                 if (collection.Collection.Length > 200 || !choices.SetCollection(collection.GameId, collection.Collection, collection.Member))
                     return new Failure("invalid", "Not a name for a collection, or no room for another one");
+                // The game is out of a collection only when none of its copies is in it.
+                if (!collection.Member)
+                    foreach (var copy in Copies(collection.GameId).Where(c => c.Id != collection.GameId)) choices.SetCollection(copy.Id, collection.Collection, false);
                 Send(ToMessage(library));
+                return new Ack();
+            case ChooseCopy copy:
+                if (choices is null) return new Failure("unsupported", "No choices in this host");
+                if (copy.GameId.Length > ProtocolInfo.MaxIdLength || Copies(copy.GameId) is not { Count: > 1 } siblings) return new Failure("not-found", "Unknown game, or one that only one store has");
+                if (!choices.SetPreferred(copy.GameId, siblings.Select(c => c.Id))) return new Failure("failed", "The choice could not be saved");
+                Send(ToMessage(library));
+                return new Ack();
+            case SetGameMatch match:
+                if (choices is null) return new Failure("unsupported", "No choices in this host");
+                if (match.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(match.GameId) is not { } matched) return new Failure("not-found", "Unknown game");
+                if (match.SameAs is { } other)
+                {
+                    if (match.Separate || other.Length > ProtocolInfo.MaxIdLength || other == match.GameId || library.Find(other) is null) return new Failure("invalid", "Not a game this one can be the same as");
+                    // A game has one copy per store. Two entries of one store stay two games.
+                    var mine = Copies(match.GameId);
+                    if (mine.All(c => c.Id != other) && Copies(other).Any(c => mine.Any(m => m.Game.Store == c.Game.Store)))
+                        return new Failure("invalid", "Both have a copy from the same store");
+                }
+                var saved = match.Separate ? choices.SetSeparate(match.GameId, true)
+                    : match.SameAs is not null ? choices.SetSameAs(match.GameId, match.SameAs)
+                    : choices.SetSeparate(match.GameId, false) && choices.SetSameAs(match.GameId, null);
+                if (!saved) return new Failure("failed", "The choice could not be saved");
+                log.Info("library.match-corrected", ("game", matched.Id), ("sameAs", match.SameAs), ("separate", match.Separate));
+                Send(ToMessage(library));
+                return new Ack();
+            case RemoveGame remove:
+                if (remove.GameId.Length > ProtocolInfo.MaxIdLength || library.Find(remove.GameId) is not { } listed || library.StoreOf(listed) is not IStoreRemovable list)
+                    return new Failure("not-found", "Unknown game, or not one the user added");
+                if (engine.View.GameId == remove.GameId) return new Failure("invalid", "The game is running");
+                if (!list.Remove(listed.Game)) return new Failure("failed", "It could not be taken off the list");
+                choices?.Forget(listed.Id);
+                log.Info("library.removed", ("game", listed.Id));
+                refreshLibrary?.Invoke();
                 return new Ack();
             case SetGameOption option:
                 if (choices is null) return new Failure("unsupported", "No game settings in this host");
@@ -290,6 +328,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     {
         GetAchievements r when r.GameId.Length <= ProtocolInfo.MaxIdLength => AchievementsAsync(r.GameId),
         GetFriends => FriendsAsync(),
+        GetPrograms => Task.Run(Programs),
+        AddProgram r => Task.Run(() => AddProgram(r)),
         SignInStore r => SignInAsync(r),
         _ => null,
     };
@@ -329,6 +369,46 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         refreshLibrary?.Invoke();
         return new SignedIn(request.Store, answer.Value ?? "");
     }
+
+    private IStoreUserList? UserList => library.Stores.OfType<IStoreUserList>().FirstOrDefault();
+
+    /// <summary>The Start menu as it is now. Reading it opens a few hundred small files, so one reading serves a minute.</summary>
+    private IReadOnlyList<StartMenuProgram> StartMenu()
+    {
+        lock (_gate)
+            if (_programsAt is { } at && Environment.TickCount64 - at < 60_000) return _programs;
+        var list = programs!.StartMenu();
+        lock (_gate)
+        {
+            _programs = list;
+            _programsAt = Environment.TickCount64;
+        }
+        return list;
+    }
+
+    private HostMessage Programs()
+    {
+        if (programs is null || UserList is not { } list) return new Failure("unsupported", "No programs to add in this host");
+        var store = ((IStoreProvider)list).Id;
+        return new ProgramsData([.. StartMenu().Select(p => (Program: p, Id: list.IdFor(p))).DistinctBy(p => p.Id, StringComparer.Ordinal).Take(2000)
+            .Select(p => new ProgramDto(p.Id, p.Program.Name, $"{store}:{p.Id}", library.Find($"{store}:{p.Id}") is not null))]);
+    }
+
+    private HostMessage AddProgram(AddProgram request)
+    {
+        if (programs is null || UserList is not { } list) return new Failure("unsupported", "No programs to add in this host");
+        // Only what the Start menu holds right now can be added. The UI names it; it never sends a path.
+        if (request.ProgramId.Length > ProtocolInfo.MaxIdLength || StartMenu().FirstOrDefault(p => list.IdFor(p) == request.ProgramId) is not { } program)
+            return new Failure("not-found", "Not a program in the Start menu");
+        if (list.Add(program) is not { } id) return new Failure("failed", "It could not be added");
+        log.Info("library.added", ("program", program.Name));
+        refreshLibrary?.Invoke();
+        return new GameAdded($"{((IStoreProvider)list).Id}:{id}");
+    }
+
+    private IReadOnlyList<App.Library.LibraryGame> Copies(string gameId) => App.Library.MergedLibrary.CopiesOf(library.Games, Choice, gameId);
+
+    private Core.Config.GameChoice Choice(string gameId) => choices?.For(gameId) ?? Core.Config.GameChoice.None;
 
     private SystemData System()
     {
@@ -389,18 +469,22 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     }
 
     private LibraryData ToMessage(App.Library.LibraryService library) => new(
-        [.. library.Games.OrderByDescending(g => g.Game.LastPlayed ?? DateTimeOffset.MinValue).ThenBy(g => g.Game.Title, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Id, StringComparer.Ordinal)
-            .Select(g => new GameDto(g.Game.Id, g.Game.Store, g.Game.Title, g.Game.Installed, g.Game.PlaytimeMinutes, g.Game.LastPlayed,
-            Camel(g.Game.State), g.Game.Progress, g.Owned, g.Game.SizeBytes, g.Art.Cover ?? g.Art.Header, g.Art.Hero,
-            choices?.For(g.Game.Id) is { Collections.Count: > 0 } chosen ? chosen.Collections : null, choices?.For(g.Game.Id).KeepShell ?? false))],
-        [.. library.Stores.Select(s => new StoreDto(s.Id, [.. Enum.GetValues<StoreFeatures>().Where(f => f != StoreFeatures.None && s.Features.HasFlag(f)).Select(Camel)],
-            s is not App.Stores.Steam.SteamStore steam || steam.ClientInstalled, s is not IStoreSignIn account || account.SignedIn,
+        [.. App.Library.MergedLibrary.Build(library.Games, Choice)
+            .OrderByDescending(g => g.LastPlayed ?? DateTimeOffset.MinValue).ThenBy(g => g.Shown.Game.Title, StringComparer.OrdinalIgnoreCase).ThenBy(g => g.Id, StringComparer.Ordinal)
+            .Select(g => new GameDto(g.Id, g.Shown.Game.Store, g.Shown.Game.Title, g.Shown.Game.Installed, g.PlaytimeMinutes, g.LastPlayed,
+                Camel(g.Shown.Game.State), g.Shown.Game.Progress, g.Shown.Owned, g.Shown.Game.SizeBytes, g.Cover, g.Hero,
+                g.Collections.Count > 0 ? g.Collections : null, Choice(g.Id).KeepShell,
+                g.Copies.Count > 1 ? [.. g.Copies.Select(c => new CopyDto(c.Id, c.Game.Store, c.Game.Installed, Camel(c.Game.State)))] : null))],
+        [.. library.Stores.Select(s => new StoreDto(s.Id,
+            [.. Enum.GetValues<StoreFeatures>().Where(f => f != StoreFeatures.None && s.Features.HasFlag(f)).Select(Camel), .. s is IStoreUserList ? ["userList"] : Array.Empty<string>()],
+            s is not IStoreClient client || client.ClientInstalled, s is not IStoreSignIn account || account.SignedIn,
             library.Problems.TryGetValue(s.Id, out var problem) ? Name(problem) : null))]);
 
     private static string? Name(StoreProblem problem) => problem == StoreProblem.None ? null : Camel(problem);
 
     private string[] Features => [.. new[] { startDemo is not null ? "demo" : null, updater is { Status.Supported: true } ? "updates" : null, "stores",
-        reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null, "system", choices is not null ? "choices" : null }.OfType<string>()];
+        reportPad is not null ? "pads" : null, settingsFile is not null ? "settings" : null, "system", choices is not null ? "choices" : null, choices is not null ? "copies" : null,
+        programs is not null && library.Stores.OfType<IStoreUserList>().Any() ? "programs" : null }.OfType<string>()];
 
     private void BroadcastUpdates(Core.Updates.UpdateStatus status) => Send(ToMessage(status));
 

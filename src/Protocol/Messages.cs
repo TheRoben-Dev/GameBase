@@ -44,6 +44,11 @@ public static class ProtocolInfo
 [JsonDerivedType(typeof(SetSetting), "setSetting")]
 [JsonDerivedType(typeof(SetGameCollection), "setGameCollection")]
 [JsonDerivedType(typeof(SetGameOption), "setGameOption")]
+[JsonDerivedType(typeof(ChooseCopy), "chooseCopy")]
+[JsonDerivedType(typeof(SetGameMatch), "setGameMatch")]
+[JsonDerivedType(typeof(GetPrograms), "getPrograms")]
+[JsonDerivedType(typeof(AddProgram), "addProgram")]
+[JsonDerivedType(typeof(RemoveGame), "removeGame")]
 [JsonDerivedType(typeof(GetSystem), "getSystem")]
 [JsonDerivedType(typeof(SetVolume), "setVolume")]
 [JsonDerivedType(typeof(PowerOff), "powerOff")]
@@ -109,6 +114,21 @@ public sealed record SetGameCollection(string GameId, string Collection, bool Me
 /// <summary>Changes one of a game's own settings.</summary>
 /// <param name="Option">keepShell: keep the Windows shell running while this game runs.</param>
 public sealed record SetGameOption(string GameId, string Option, bool On) : Request;
+/// <summary>
+/// Of a game that several stores have, makes this copy the one that is shown and started. The library follows
+/// as an event. Only where welcome lists the feature "copies".
+/// </summary>
+public sealed record ChooseCopy(string GameId) : Request;
+/// <summary>Corrects which entries are the same game. Titles decide until the user says otherwise.</summary>
+/// <param name="SameAs">The id of another store's entry that is the same game as this one; null to say nothing.</param>
+/// <param name="Separate">True takes this copy out of the game it was put together with.</param>
+public sealed record SetGameMatch(string GameId, string? SameAs, bool Separate) : Request;
+/// <summary>Asks for the programs in the Start menu, to add one as a game. Only where welcome lists the feature "programs".</summary>
+public sealed record GetPrograms : Request;
+/// <summary>Adds one of them to the user's own games. Only ids from the list are taken; a path is never sent.</summary>
+public sealed record AddProgram(string ProgramId) : Request;
+/// <summary>Takes a game off the user's own list. Nothing on the PC is removed.</summary>
+public sealed record RemoveGame(string GameId) : Request;
 /// <summary>Asks for what the quick menu shows about the PC. Only where welcome lists the feature "system".</summary>
 public sealed record GetSystem : Request;
 /// <summary>Sets the volume of the device that plays sound by default.</summary>
@@ -135,6 +155,8 @@ public sealed record SimControl(string? Scenario, string? Signal = null) : Reque
 [JsonDerivedType(typeof(SignedIn), "signedIn")]
 [JsonDerivedType(typeof(SettingsData), "settings")]
 [JsonDerivedType(typeof(SystemData), "system")]
+[JsonDerivedType(typeof(ProgramsData), "programs")]
+[JsonDerivedType(typeof(GameAdded), "gameAdded")]
 public abstract record HostMessage
 {
     public int Seq { get; init; }
@@ -153,10 +175,14 @@ public sealed record LibraryData(IReadOnlyList<GameDto> Games, IReadOnlyList<Sto
 /// <param name="Owned">The signed-in account owns it. False for installed games the account does not list.</param>
 /// <param name="Cover">A picture file on this PC, upright (2:3); null when there is none yet.</param>
 /// <param name="Hero">A wide background picture file on this PC; null when there is none yet.</param>
+/// <param name="PlaytimeMinutes">Played in all copies together.</param>
+/// <param name="Copies">Every store's copy of this game, when more than one store has it; null otherwise. The entry itself describes the copy that is shown.</param>
 public sealed record GameDto(string Id, string Store, string Title, bool Installed, int PlaytimeMinutes, DateTimeOffset? LastPlayed,
     string State = "ready", double? Progress = null, bool Owned = false, long SizeBytes = 0, string? Cover = null, string? Hero = null,
-    IReadOnlyList<string>? Collections = null, bool KeepShell = false);
-/// <param name="Features">ownedGames, install, playtime, achievements, friends.</param>
+    IReadOnlyList<string>? Collections = null, bool KeepShell = false, IReadOnlyList<CopyDto>? Copies = null);
+/// <summary>One store's copy of a game. Its id is a game id for every request that takes one.</summary>
+public sealed record CopyDto(string Id, string Store, bool Installed, string State);
+/// <param name="Features">ownedGames, install, playtime, achievements, friends, and userList for the store that holds what the user added.</param>
 /// <param name="ClientInstalled">The store's own program is on this PC.</param>
 /// <param name="Problem">Why account data could not be fetched last time: notSignedIn, keyRefused, private, offline, busy, dailyLimit or failed. Null when all is well.</param>
 public sealed record StoreDto(string Id, IReadOnlyList<string> Features, bool ClientInstalled, bool SignedIn, string? Problem);
@@ -174,6 +200,14 @@ public sealed record SettingDto(string Name, string Value, IReadOnlyList<string>
 /// <summary>The store accepted what the user entered.</summary>
 /// <param name="Account">The account's display name, as the store gave it.</param>
 public sealed record SignedIn(string Store, string Account) : HostMessage;
+/// <summary>A reply to getPrograms.</summary>
+public sealed record ProgramsData(IReadOnlyList<ProgramDto> Programs) : HostMessage;
+/// <param name="Id">What addProgram takes. It stays the same for as long as the program is where it is.</param>
+/// <param name="GameId">The id the program has as a game once it is added.</param>
+/// <param name="Added">It is among the user's own games already.</param>
+public sealed record ProgramDto(string Id, string Name, string GameId, bool Added);
+/// <summary>A reply to addProgram.</summary>
+public sealed record GameAdded(string GameId) : HostMessage;
 /// <param name="Volume">0 to 1, or null when there is no device that plays sound.</param>
 /// <param name="Power">The power actions this Host can carry out: sleep, restart, shutDown.</param>
 public sealed record SystemData(double? Volume, bool Muted, IReadOnlyList<string> Power) : HostMessage;

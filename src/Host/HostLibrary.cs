@@ -6,7 +6,14 @@ using App.Core.Diagnostics;
 using App.Core.Platform;
 using App.Core.Stores;
 using App.Library;
+using App.Stores.BattleNet;
+using App.Stores.Ea;
+using App.Stores.Epic;
+using App.Stores.Gog;
+using App.Stores.Manual;
 using App.Stores.Steam;
+using App.Stores.Ubisoft;
+using App.Stores.Xbox;
 
 namespace App.Host;
 
@@ -24,8 +31,9 @@ public sealed class HostLibrary : IDisposable
 
     /// <param name="simulated">The simulator's own stores. Null for a real Host, whose stores are the real ones.</param>
     /// <param name="withSteam">Adds the real Steam store, reading whatever Steam installation the platform reports.</param>
+    /// <param name="withOthers">Adds the other real stores, reading this PC's registry and files.</param>
     /// <param name="web">Answers web requests instead of the network. Tests use it.</param>
-    public HostLibrary(PlatformServices os, FeatureFlags flags, AppPaths paths, ILog log, IReadOnlyList<IStoreProvider>? simulated, bool withSteam, HttpMessageHandler? web = null)
+    public HostLibrary(PlatformServices os, FeatureFlags flags, AppPaths paths, ILog log, IReadOnlyList<IStoreProvider>? simulated, bool withSteam, HttpMessageHandler? web = null, bool withOthers = false)
     {
         _log = log;
         // The simulator remembers nothing between starts, so that every demo begins the same.
@@ -39,7 +47,8 @@ public sealed class HostLibrary : IDisposable
         _http.DefaultRequestHeaders.UserAgent.ParseAdd($"{AppInfo.Name}/{AppInfo.Version}");
 
         var stores = new List<IStoreProvider>(simulated ?? []);
-        if (withSteam)
+        var off = flags.GetList(FeatureFlags.StoresOff).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (withSteam && !off.Contains(StoreIds.Steam))
         {
             var keys = new SteamKeySignIn(os.Secrets);
             var budget = new SteamCallBudget(flags.GetInt(FeatureFlags.SteamCallsPerDay), TimeProvider.System,
@@ -49,6 +58,19 @@ public sealed class HostLibrary : IDisposable
             Steam = new SteamStore(os.Steam, new SteamWebApi(_http, keys, budget, log), art, flags, log, keys);
             stores.Add(Steam);
         }
+        if (withOthers)
+        {
+            var places = new StorePlaces(os.Registry, os.Processes, flags, log);
+            var pictures = new ArtCache(Path.Combine(paths.Cache, "art"), _http, log, TimeProvider.System);
+            IStoreProvider[] others =
+            [
+                new GogStore(places, pictures, Path.Combine(paths.Cache, "gog")), new EpicStore(places, pictures),
+                new XboxStore(places, os.Apps), new EaStore(places), new UbisoftStore(places), new BattleNetStore(places),
+                new ManualStore(new ManualList(paths.ManualGames), places),
+            ];
+            stores.AddRange(others.Where(s => !off.Contains(s.Id)));
+        }
+        if (off.Count > 0) log.Info("stores.left-out", ("stores", string.Join(',', off.Order(StringComparer.Ordinal))));
         Library = new LibraryService(_db, stores, log, TimeProvider.System);
     }
 

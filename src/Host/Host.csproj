@@ -16,6 +16,13 @@
     <ProjectReference Include="../Platform.Sim/Platform.Sim.csproj" />
     <ProjectReference Include="../Library/Library.csproj" />
     <ProjectReference Include="../Stores/Steam/Stores.Steam.csproj" />
+    <ProjectReference Include="../Stores/Gog/Stores.Gog.csproj" />
+    <ProjectReference Include="../Stores/Epic/Stores.Epic.csproj" />
+    <ProjectReference Include="../Stores/Manual/Stores.Manual.csproj" />
+    <ProjectReference Include="../Stores/Xbox/Stores.Xbox.csproj" />
+    <ProjectReference Include="../Stores/Ea/Stores.Ea.csproj" />
+    <ProjectReference Include="../Stores/Ubisoft/Stores.Ubisoft.csproj" />
+    <ProjectReference Include="../Stores/BattleNet/Stores.BattleNet.csproj" />
     <ProjectReference Include="../Platform.Windows/Platform.Windows.csproj" Condition="'$(TargetFramework)' == '$(WindowsTfm)'" />
     <!-- Puts the Watchdog next to the Host, where the Host looks for it. -->
     <ProjectReference Include="../Watchdog/Watchdog.csproj" Condition="'$(TargetFramework)' == '$(WindowsTfm)'" ReferenceOutputAssembly="false" OutputItemType="None" CopyToOutputDirectory="PreserveNewest" />

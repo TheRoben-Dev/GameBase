@@ -67,6 +67,38 @@ public sealed class LibraryTests : IDisposable
     private LibraryService Service(LibraryDb db, params IStoreProvider[] stores) => new(db, stores, NullLog.Instance, _time) { StoreTimeout = TimeSpan.FromSeconds(3) };
 
     [Fact]
+    public async Task Time_this_program_measured_stays_and_is_not_counted_twice_when_the_store_reports_it_too()
+    {
+        var gog = new FakeStore("gog") { Installed = [G("gog", "1", "Lanterns")], OwnedGames = [G("gog", "1", "Lanterns", minutes: 100)] };
+        var when = DateTimeOffset.FromUnixTimeSeconds(1_800_000_000);
+        using (var db = new LibraryDb(DbPath))
+        {
+            var library = Service(db, gog);
+            await library.RefreshInstalledAsync(Ct);
+            await library.RefreshOwnedAsync(Ct);
+            var changes = 0;
+            library.Changed += () => changes++;
+            library.AddPlay("gog:1", 25, when);
+            library.AddPlay("gog:404", 25, when);
+            Assert.Equal(1, changes);
+            Assert.Equal((125, when), (library.Find("gog:1")!.Game.PlaytimeMinutes, library.Find("gog:1")!.Game.LastPlayed));
+            // The store's files know nothing of it yet. Looking again loses nothing.
+            await library.RefreshInstalledAsync(Ct);
+            await library.RefreshOwnedAsync(Ct);
+            Assert.Equal(125, library.Find("gog:1")!.Game.PlaytimeMinutes);
+            // Then the store has counted the same session itself: the number stays, it does not double.
+            gog.OwnedGames = [G("gog", "1", "Lanterns", minutes: 126)];
+            await library.RefreshOwnedAsync(Ct);
+            Assert.Equal(126, library.Find("gog:1")!.Game.PlaytimeMinutes);
+        }
+        // And it is still there after a restart.
+        using var again = new LibraryDb(DbPath);
+        var reloaded = Service(again, gog);
+        reloaded.Load();
+        Assert.Equal((126, when), (reloaded.Find("gog:1")!.Game.PlaytimeMinutes, reloaded.Find("gog:1")!.Game.LastPlayed));
+    }
+
+    [Fact]
     public async Task Installed_and_owned_games_merge_and_neither_refresh_loses_what_the_other_found()
     {
         using var db = new LibraryDb(DbPath);

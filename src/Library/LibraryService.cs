@@ -193,6 +193,26 @@ public sealed class LibraryService(LibraryDb db, IReadOnlyList<IStoreProvider> s
         return (all, worst, fresh);
     }
 
+    /// <summary>
+    /// Adds time that this program measured itself, for a store that does not count it. What the store reports
+    /// later is compared with this and the larger number stays, so nothing is counted twice.
+    /// </summary>
+    public void AddPlay(string gameId, int minutes, DateTimeOffset when)
+    {
+        string store;
+        lock (_gate)
+        {
+            if (!_games.TryGetValue(gameId, out var game)) return;
+            store = game.Game.Store;
+            _games = _games.SetItem(gameId, game with
+            {
+                Game = game.Game with { PlaytimeMinutes = (int)Math.Min(int.MaxValue, (long)game.Game.PlaytimeMinutes + Math.Max(0, minutes)), LastPlayed = when },
+            });
+        }
+        Save(store);
+        Changed?.Invoke();
+    }
+
     private void Save(string store)
     {
         try { db.SaveStore(store, [.. _games.Values.Where(g => g.Game.Store == store)]); }
