@@ -8,6 +8,8 @@ public enum PadButtons : ushort
     DpadUp = 0x0001, DpadDown = 0x0002, DpadLeft = 0x0004, DpadRight = 0x0008,
     Start = 0x0010, Back = 0x0020, LeftThumb = 0x0040, RightThumb = 0x0080,
     LeftShoulder = 0x0100, RightShoulder = 0x0200,
+    /// <summary>The button in the middle with the maker's sign. XInput's documented state never has it; only the UI reports it.</summary>
+    Guide = 0x0400,
     A = 0x1000, B = 0x2000, X = 0x4000, Y = 0x8000,
 }
 
@@ -66,7 +68,8 @@ public sealed record Shortcut(KeyModifiers Modifiers, int VirtualKey)
         var buttons = PadButtons.None;
         foreach (var part in text.Split('+', StringSplitOptions.TrimEntries))
         {
-            if (!Enum.TryParse<PadButtons>(part, ignoreCase: true, out var button) || button == PadButtons.None || int.TryParse(part, out _)) return null;
+            // Guide is no part of a combination: the Host cannot read it from an XInput controller by itself.
+            if (!Enum.TryParse<PadButtons>(part, ignoreCase: true, out var button) || button is PadButtons.None or PadButtons.Guide || int.TryParse(part, out _)) return null;
             buttons |= button;
         }
         return buttons == PadButtons.None ? null : buttons;
@@ -75,14 +78,24 @@ public sealed record Shortcut(KeyModifiers Modifiers, int VirtualKey)
 
 /// <summary>
 /// Turns "these buttons are held on one controller" into signals: the menu after a short hold, the exit when the
-/// hold goes on. Each fires once per press.
+/// hold goes on. Each fires once per press. With <paramref name="guide"/>, a press of the Guide button is the menu
+/// signal too, at once.
 /// </summary>
-public sealed class HoldDetector(PadButtons combo, TimeSpan menuHold, TimeSpan exitHold)
+public sealed class HoldDetector(PadButtons combo, TimeSpan menuHold, TimeSpan exitHold, bool guide = false)
 {
     private DateTimeOffset? _since;
-    private bool _menuFired, _exitFired;
+    private bool _menuFired, _exitFired, _guideDown;
 
     public InputSignal? Update(PadButtons held, DateTimeOffset now)
+    {
+        var guideDown = guide && (held & PadButtons.Guide) != 0;
+        InputSignal? pressed = guideDown && !_guideDown ? InputSignal.Menu : null;
+        _guideDown = guideDown;
+        // The combination comes first: the way out must never wait behind anything.
+        return Combination(held, now) ?? pressed;
+    }
+
+    private InputSignal? Combination(PadButtons held, DateTimeOffset now)
     {
         if (combo == PadButtons.None || (held & combo) != combo)
         {
@@ -157,7 +170,7 @@ public sealed class ReportedPad(Func<long>? clockMs = null)
 {
     public static readonly TimeSpan GoodFor = TimeSpan.FromMilliseconds(400);
     public const PadButtons Known = PadButtons.DpadUp | PadButtons.DpadDown | PadButtons.DpadLeft | PadButtons.DpadRight | PadButtons.Start | PadButtons.Back
-        | PadButtons.LeftThumb | PadButtons.RightThumb | PadButtons.LeftShoulder | PadButtons.RightShoulder | PadButtons.A | PadButtons.B | PadButtons.X | PadButtons.Y;
+        | PadButtons.LeftThumb | PadButtons.RightThumb | PadButtons.LeftShoulder | PadButtons.RightShoulder | PadButtons.Guide | PadButtons.A | PadButtons.B | PadButtons.X | PadButtons.Y;
 
     private readonly Func<long> _clock = clockMs ?? (() => Environment.TickCount64);
     private readonly Lock _lock = new();
@@ -188,8 +201,9 @@ public sealed class ReportedPad(Func<long>? clockMs = null)
 
 /// <param name="BlockSystemKeys">Keep the Windows key, Alt+Tab, Alt+Esc and Ctrl+Esc away from Windows.</param>
 /// <param name="PointerCombo">Pressed together, these raise the Pointer signal. None turns that off.</param>
+/// <param name="GuideMenu">A press of a controller's Guide button, as the UI reports it, opens or closes the quick menu.</param>
 public sealed record InputGuardOptions(bool BlockSystemKeys, PadButtons Combo, TimeSpan MenuHold, TimeSpan ExitHold, Shortcut? ExitShortcut,
-    PadButtons PointerCombo = PadButtons.None, string PointerMove = "cursor");
+    PadButtons PointerCombo = PadButtons.None, string PointerMove = "cursor", bool GuideMenu = true);
 
 /// <summary>
 /// The Host's own reserved input. It works whatever has focus and whatever state the UI is in, which is what

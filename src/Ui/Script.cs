@@ -128,6 +128,11 @@ public sealed class Script
         Expect("the hints still name controller buttons", () => _main.LastWasPad);
         Press(JoyButton.B, "closes the menu", () => !_main.HomeMenuOpen);
         Never("and asks nothing about leaving", () => _main.ConfirmingLeave, 0.6);
+        Press(JoyButton.Guide, "the Guide button opens the menu from home", () => _main.HomeMenuOpen);
+        // Let go for a moment, as a thumb does: a release and a press in one frame are no new press.
+        Pause(0.3);
+        Press(JoyButton.Guide, "and closes it", () => !_main.HomeMenuOpen);
+        Pause(0.5);
         // A key that a person pressed is still a key.
         KeyTap(Key.Tab);
         Expect("the Tab key alone opens the menu", () => _main.HomeMenuOpen);
@@ -160,6 +165,17 @@ public sealed class Script
                 Input.ParseInputEvent(new InputEventJoypadButton { Device = PadDevice, ButtonIndex = button, Pressed = false });
         });
         Pause(0.6);
+        // Over a game the Guide button is the Host's: it hears of it through the controller reports.
+        void Guide(string then, Func<bool> expected)
+        {
+            Do(() => Input.ParseInputEvent(new InputEventJoypadButton { Device = PadDevice, ButtonIndex = JoyButton.Guide, Pressed = true }));
+            Pause(0.1);
+            Do(() => Input.ParseInputEvent(new InputEventJoypadButton { Device = PadDevice, ButtonIndex = JoyButton.Guide, Pressed = false }));
+            Expect(then, () => !_relayed || expected(), realSeconds: 3);
+            Pause(0.6);
+        }
+        Guide("the Guide button reaches the Host, which opens the quick menu over the game", () => _main.Stage == Stage.QuickMenu);
+        Guide("and closes it again", () => _main.Stage == Stage.InGame);
         Press(JoyButton.Start, "opens the quick menu again", () => _main.Stage == Stage.QuickMenu);
         Pause(0.6);
         Press(JoyButton.DpadRight, "moves along the quick menu's bar", () => _main.Quick.FocusedTile?.Id != "game");

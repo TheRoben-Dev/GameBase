@@ -8,6 +8,7 @@ Most of these work only in a full session, not in safe mode, because safe mode l
 
 **Start** on the home screen, or the menu button during a game, opens the quick menu: a bar of tiles along the bottom of the screen, over the dimmed game or home screen.
 
+- The **Guide** button, the one in the middle of the controller, opens and closes it too, on the home screen and over a game. Two other programs may answer the same button. Windows opens its Game Bar: Settings, Gaming, Game Bar, "Allow your controller to open Game Bar" turns that off. Steam, while it runs, opens its own overlay or Big Picture: Steam, Settings, Controller, the Guide button options. GameBase changes neither setting for you. Settings, Controller, "Quick menu on the Guide button" turns our use of the button off. Holding Back and Start for a moment opens the menu in any case.
 - **Left and right** walk the bar. Under the tile with the focus stand its name and what it says at a glance, such as the volume.
 - **A**, or **up**, opens the tile's panel above it. In the panel, up and down choose a row, left and right adjust a level, A presses a row.
 - **B** closes the panel, and from the bar the menu. Start closes the menu from anywhere.

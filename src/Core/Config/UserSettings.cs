@@ -25,6 +25,7 @@ public static class UserSettings
         new(FeatureFlags.PointerAuto, OnOff),
         new(FeatureFlags.ReportedPads, OnOff),
         new(FeatureFlags.MenuHoldMs, "0", "400", "600", "1000"),
+        new(FeatureFlags.GuideMenu, OnOff),
         // No "off" here: the settings screen must not be able to take away a controller's way out of a frozen game.
         new(FeatureFlags.ExitHoldMs, "2000", "3000", "5000"),
         new(FeatureFlags.SteamStartSilently, OnOff),

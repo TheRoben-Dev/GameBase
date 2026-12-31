@@ -710,7 +710,7 @@ public sealed class IpcTests : IAsyncLifetime
         Assert.Contains("pads", client.Welcome.Features);
         Assert.IsType<Ack>(await client.SendAsync(new ReportPad(0x0030, 0.25, -1, 0, 1), Ct));
         Assert.Equal((PadButtons.Back | PadButtons.Start, 0.25f, -1f), (_world.ReportedPad!.Value.Buttons, _world.ReportedPad.Value.LeftX, _world.ReportedPad.Value.LeftY));
-        foreach (var nonsense in new[] { new ReportPad(0x0400, 0, 0, 0, 0), new ReportPad(-1, 0, 0, 0, 0), new ReportPad(0, 2, 0, 0, 0), new ReportPad(0, 0, double.MaxValue, 0, 0) })
+        foreach (var nonsense in new[] { new ReportPad(0x0800, 0, 0, 0, 0), new ReportPad(-1, 0, 0, 0, 0), new ReportPad(0, 2, 0, 0, 0), new ReportPad(0, 0, double.MaxValue, 0, 0) })
             Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(nonsense, Ct))).Message);
         Assert.Equal(PadButtons.Back | PadButtons.Start, _world.ReportedPad!.Value.Buttons);
     }
