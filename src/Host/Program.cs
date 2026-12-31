@@ -248,18 +248,12 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask,
     new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore);
 
-var entered = false;
-engine.Changed += view =>
-{
-    if (view.State != SessionState.Desktop && !Volatile.Read(ref entered))
-    {
-        Volatile.Write(ref entered, true);
-        // Steam is wanted in the background for as long as the session lasts, without its window.
-        hostLibrary.Steam?.EnsureClient();
-    }
-    // A real session is over when the desktop is back. The Host then ends, and the UI closes with it.
-    else if (world is null && Volatile.Read(ref entered)) stop.CancelAfter(TimeSpan.FromSeconds(1));
-};
+// A real session is over when the desktop is back. The Host then ends, and the UI closes with it.
+var lifetime = new SessionLifetime(
+    // Steam is wanted in the background for as long as the session lasts, without its window.
+    began: () => hostLibrary.Steam?.EnsureClient(),
+    over: () => { if (world is null) stop.CancelAfter(TimeSpan.FromSeconds(1)); });
+engine.Changed += view => lifetime.Observe(view.State);
 
 log.Info("host.started", ("version", AppInfo.Version), ("platform", os.Name), ("elevated", os.Elevated));
 // The library is there at once from what it remembers. Everything fresh follows in the background.
@@ -299,7 +293,7 @@ if (uiCommand is not null)
     {
         // Until a session began, a UI that closed without an error simply had nothing to do. After that it is
         // needed for as long as the desktop is away.
-        var end = await supervisor.RunAsync(code => Volatile.Read(ref entered) ? engine.View.State != SessionState.Desktop : code != 0, stop.Token);
+        var end = await supervisor.RunAsync(code => lifetime.Entered ? engine.View.State != SessionState.Desktop : code != 0, stop.Token);
         if (end == UiEnd.GaveUp)
         {
             // A session nobody can see must not go on. The desktop comes back, and the reason is said out loud.

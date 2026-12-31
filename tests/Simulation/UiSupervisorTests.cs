@@ -1,6 +1,7 @@
 using App.Core.Diagnostics;
 using App.Core.Session;
 using App.Host;
+using App.Platform.Sim;
 
 namespace App.Tests.Simulation;
 
@@ -85,5 +86,56 @@ public class UiSupervisorTests
             Assert.Equal(program, UiCommand.Installed(folder, "Product")?.Program);
         }
         finally { Directory.Delete(folder, recursive: true); }
+    }
+}
+
+/// <summary>
+/// When the Host takes a session to be over. Versions 0.2.0 to 0.3.0 took the first change after its beginning for
+/// the end, so a real session ended a second after a game was started.
+/// </summary>
+public class SessionLifetimeTests
+{
+    [Fact]
+    public void A_session_is_over_when_the_desktop_is_back_and_not_before()
+    {
+        using var rig = new SimRig(enter: false);
+        var (began, over) = (0, 0);
+        var lifetime = new SessionLifetime(() => began++, () => over++);
+        rig.Engine.Changed += view => lifetime.Observe(view.State);
+        Assert.False(lifetime.Entered);
+
+        rig.Engine.Enter();
+        rig.Run(100);
+        Assert.Equal((true, 1, 0), (lifetime.Entered, began, over));
+
+        // A game starts, shows a launcher, runs, gets the menu over it, and ends. All of it is the session going on.
+        rig.Launch(SimScenarios.Handoff);
+        rig.Run(20_000);
+        Assert.Equal(SessionState.InGame, rig.View.State);
+        rig.Engine.OpenUi();
+        rig.Run(500);
+        rig.Engine.ReturnToGame();
+        rig.Run(500);
+        rig.Engine.CloseGame(force: true);
+        rig.Run(10_000);
+        Assert.Equal(SessionState.Home, rig.View.State);
+        Assert.True(rig.History.Count > 4, "The session should have gone through several states.");
+        Assert.Equal((1, 0), (began, over));
+
+        rig.Engine.Exit("test");
+        rig.Run(100);
+        Assert.Equal(SessionState.Desktop, rig.View.State);
+        Assert.Equal(1, began);
+        Assert.True(over >= 1);
+    }
+
+    [Fact]
+    public void A_host_that_never_entered_a_session_has_none_to_end()
+    {
+        var over = 0;
+        var lifetime = new SessionLifetime(() => { }, () => over++);
+        lifetime.Observe(SessionState.Desktop);
+        lifetime.Observe(SessionState.Desktop);
+        Assert.Equal((false, 0), (lifetime.Entered, over));
     }
 }
