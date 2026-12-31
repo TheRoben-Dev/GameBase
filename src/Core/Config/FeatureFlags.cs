@@ -92,6 +92,10 @@ public sealed class FeatureFlags
         "How installed Xbox app games are found: 'registry' reads Windows' list of the user's packages, 'folders' looks into the XboxGames folder of each drive, 'auto' does both.", "auto", "registry", "folders");
     public static readonly FlagDefinition PlaytimeCount = new("playtime.count", "auto",
         "Whether this program measures how long a game ran: 'auto' does for every store except Steam, which counts by itself; 'all' also for Steam; 'off' never.", "auto", "all", "off");
+    public static readonly FlagDefinition FrameRate = new("perf.frameRate", "auto",
+        "Show the running game's frame rate in the quick menu, measured by PresentMon from outside the game: 'auto' does when PresentMon is found, 'off' never.", "auto", "off");
+    public static readonly FlagDefinition PresentMonPath = new("perf.presentMonPath", "",
+        "The full path of PresentMon's console program (PresentMon-2.x-x64.exe), if it is not in this program's own tools folder.");
     public static readonly FlagDefinition QuickBrightness = new("quick.brightness", "auto",
         "How the quick menu sets the screen's brightness: 'auto' asks a built-in panel through WMI and, without one, the monitor over DDC/CI; 'wmi' or 'ddc' use only that; 'off' hides the row.",
         "auto", "wmi", "ddc", "off");
@@ -108,7 +112,7 @@ public sealed class FeatureFlags
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
          SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, ReportedPads, UpdateCheck, UpdateSource,
          SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay,
-         StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind, PlaytimeCount, QuickBrightness, QuickRadios];
+         StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind, PlaytimeCount, QuickBrightness, QuickRadios, FrameRate, PresentMonPath];
 
     private readonly Dictionary<string, string> _values;
 

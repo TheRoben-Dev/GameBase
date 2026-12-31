@@ -241,8 +241,10 @@ public sealed record GameAdded(string GameId) : HostMessage;
 /// <param name="Wifi">On or off; null where there is none to switch.</param>
 /// <param name="Plans">The PC's power plans, when there is more than one and the session puts the old one back at its end; null otherwise.</param>
 /// <param name="Plan">The id of the plan that is active.</param>
+/// <param name="Fps">The running game's frames per second, where the Host can measure them; null otherwise.</param>
+/// <param name="LowFps">The rate of the slowest hundredth of the last seconds' frames.</param>
 public sealed record SystemData(double? Volume, bool Muted, IReadOnlyList<string> Power, double? Brightness = null, bool? Wifi = null, bool? Bluetooth = null,
-    IReadOnlyList<PowerPlanDto>? Plans = null, string? Plan = null) : HostMessage;
+    IReadOnlyList<PowerPlanDto>? Plans = null, string? Plan = null, double? Fps = null, double? LowFps = null) : HostMessage;
 public sealed record PowerPlanDto(string Id, string Name);
 /// <param name="State">desktop, entering, home, launching, inGame, overlay or exiting.</param>
 /// <param name="Phase">starting, running, exitPending or exited; null without a game.</param>

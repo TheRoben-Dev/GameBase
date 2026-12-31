@@ -18,7 +18,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
     Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
     Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false, IDisplayController? display = null,
-    IQuickSettings? quick = null, IPowerController? plans = null)
+    IQuickSettings? quick = null, IPowerController? plans = null, IFrameMeter? frames = null)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -480,8 +480,12 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         var facts = Quick();
         // One plan is nothing to choose from, and outside a guarded session nothing would put the old one back.
         var offered = engine.View.Guarded ? Plans() : [];
+        FrameStats? rate = null;
+        try { rate = frames?.Read(); }
+        catch (Exception e) { log.Warn("system.frames-failed", ("error", e.Message)); }
         return new(level?.Level, level?.Muted ?? false, power is null ? [] : ["sleep", "restart", "shutDown"], facts.Brightness, facts.Wifi, facts.Bluetooth,
-            offered.Count > 1 ? [.. offered.Select(p => new PowerPlanDto(p.Id.ToString(), p.Name))] : null, offered.Count > 1 ? plans?.ActivePlan?.ToString() : null);
+            offered.Count > 1 ? [.. offered.Select(p => new PowerPlanDto(p.Id.ToString(), p.Name))] : null, offered.Count > 1 ? plans?.ActivePlan?.ToString() : null,
+            rate?.Fps, rate?.LowFps);
     }
 
     private QuickFacts Quick()

@@ -331,6 +331,9 @@ public sealed record PlatformServices(
     /// <summary>Null where the system's volume can't be reached.</summary>
     public IAudioControl? Audio { get; init; }
 
+    /// <summary>Frame rates of the running game. Null where nothing can measure them.</summary>
+    public IFrameMeter? Frames { get; init; }
+
     /// <summary>Brightness and radios for the quick menu. Null where this platform has none to offer.</summary>
     public IQuickSettings? Quick { get; init; }
 

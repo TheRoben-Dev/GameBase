@@ -6,11 +6,13 @@ installs into the current user's folders and really removes the program's data a
   -Packages   folder with release\<product>.App-<channel>-Setup.exe (made by tools/package.sh)
   -Feed       folder with a release list and packages of a HIGHER version, to update to
   -Shots      folder for the screenshots the UI takes on the way
+  -PresentMon PresentMon's console program, when there is one: the frame rate readout is then tried on the UI itself
 #>
 param([Parameter(Mandatory)] [string] $Packages, [Parameter(Mandatory)] [string] $Feed, [Parameter(Mandatory)] [string] $Shots,
     # The installer of the first preview, which was published as "GameMode". When given, it is installed first, and
     # installing this version must take over its settings and remove it.
-    [string] $Former = '')
+    [string] $Former = '',
+    [string] $PresentMon = '')
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 
@@ -173,7 +175,26 @@ Check ($pad.Code -eq 0 -and (Test-Path (Join-Path $Shots 'pad\pad-passed.txt')))
 Say "Installed copy: controller buttons sent through the engine's input path did their jobs (D-pad, A, B, Start)"
 
 # ---------------------------------------------------------------- every screen, and a first start
+# While the UI walks through its screens, a second copy of the Host measures the UI's frame rate with PresentMon,
+# found where a user would put it. Nothing here fails if it can't be measured: what happened is written down.
+$frames = $null
+$framesOut = Join-Path $env:TEMP 'gm-frames.txt'
+if ($PresentMon) {
+    $tools = New-Item -ItemType Directory -Force (Join-Path $data 'tools')
+    Copy-Item $PresentMon $tools.FullName
+    $frames = Start-Process -FilePath $program -ArgumentList @('--frames', "$product.Ui.exe", '--for', '12') -PassThru -RedirectStandardOutput $framesOut -RedirectStandardError "$framesOut.err"
+    $null = $frames.Handle
+}
 $screens = RunHost (@('--demo') + (UiArgs 'screens' 'screens')) 420
+if ($frames) {
+    if (-not $frames.WaitForExit(90000)) { Stop-Process -Id $frames.Id -Force }
+    $said = @(Get-Content $framesOut -ErrorAction SilentlyContinue)
+    $said | Select-Object -Last 14 | Write-Host
+    $measured = @($said | Where-Object { $_ -match '^frames: [0-9.]+ fps' })
+    if ($measured.Count -gt 0) { Say "Installed copy: PresentMon, found in the tools folder, measured the running UI: $($measured[-1]) (in $($measured.Count) of 12 seconds, exit code $($frames.ExitCode))" }
+    else { Say "Installed copy: the frame rate of the UI was NOT measured here: $(if ($said.Count) { $said[-1] } else { 'no output' })" }
+    Remove-Item (Join-Path $data 'tools') -Recurse -Force -ErrorAction SilentlyContinue
+}
 Write-Host $screens.Text
 Check ($screens.Code -eq 0 -and (Test-Path (Join-Path $Shots 'screens\screens-passed.txt'))) "the library, a game's page, collections, friends, downloads, settings and the menu from home each did their job (code $($screens.Code))"
 Say "Installed copy: the scripted walk through every screen passed all its checks, with $(@(Pictures 'screens').Count) screenshots"

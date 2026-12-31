@@ -35,6 +35,8 @@ public sealed class AppPaths(string root)
     public string InstanceLock => Path.Combine(Root, "host.lock");
     public string Logs => Path.Combine(Root, "logs");
     public string Cache => Path.Combine(Root, "cache");
+    /// <summary>Programs of others that the user put here for this one to run, such as PresentMon.</summary>
+    public string Tools => Path.Combine(Root, "tools");
     /// <summary>The library's memory between starts. Everything in it can be fetched again.</summary>
     public string Library => Path.Combine(Root, "library");
 
@@ -50,14 +52,15 @@ public sealed class AppPaths(string root)
     /// <summary>
     /// Everything this program ever writes into its data folder. An uninstall removes exactly these, and the
     /// folder itself only when nothing else is left in it, so that a data folder someone pointed at a shared
-    /// place loses nothing that isn't ours.
+    /// place loses nothing that isn't ours. The tools folder is on the list: what is in it was put there only
+    /// for this program to run.
     /// </summary>
     public IReadOnlyList<string> Owned =>
     [
-        Config, Config + ".new", WindowRules, Snapshot, SimSnapshot, InstanceLock, InstanceLock + ".sim", UiSettings, UiSettings + ".new",
+        Config, Config + ".new", WindowRules, Snapshot, SimSnapshot, InstanceLock, InstanceLock + ".sim", InstanceLock + ".door", UiSettings, UiSettings + ".new",
         GameChoices, GameChoices + ".new", ManualGames, ManualGames + ".new",
         Path.Combine(Root, "self-test-snapshot.json"), Path.Combine(Root, "self-test.tmp"),
-        Logs, Cache, Library, Path.Combine(Root, "exports"), Path.Combine(Root, "secrets"),
+        Logs, Cache, Library, Tools, Path.Combine(Root, "exports"), Path.Combine(Root, "secrets"),
     ];
 
     /// <summary>Removes what <see cref="Owned"/> lists. Returns what could not be removed.</summary>

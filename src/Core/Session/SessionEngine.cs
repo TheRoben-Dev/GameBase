@@ -48,6 +48,7 @@ public sealed class SessionEngine : IDisposable
     private readonly SessionOptions _options;
     private readonly string _closeMethod;
     private DisplayState? _displayBeforeGame;
+    private int? _framesPid;
     private readonly int _recloseLimit;
     private readonly FocusPolicy _policy;
     private readonly string[] _takeMethods;
@@ -399,6 +400,7 @@ public sealed class SessionEngine : IDisposable
         Guarded("launch", UpdateLaunch);
         Guarded("focus", CheckFocus);
         Guarded("safety", CheckSafety);
+        Guarded("frames", WatchFrames);
         Publish();
     }
 
@@ -721,6 +723,15 @@ public sealed class SessionEngine : IDisposable
         }
         else if (front != _lastForeground || (front == _uiWindow && _state == SessionState.InGame && GameWindow() is not null))
             HandleForeground(front, Now);
+    }
+
+    /// <summary>The frame meter follows the game's window: its process is measured while the game is on, and nothing otherwise.</summary>
+    private void WatchFrames()
+    {
+        if (_os.Frames is not { } frames) return;
+        var pid = _state is SessionState.InGame or SessionState.Overlay && _launch is { Lifetime.Phase: GamePhase.Running, Window: { } game } ? game.Pid : (int?)null;
+        if (pid == _framesPid) return;
+        frames.Watch(_framesPid = pid);
     }
 
     private WindowInfo? GameWindow() =>

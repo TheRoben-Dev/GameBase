@@ -20,6 +20,7 @@ This program is built with the work of others. The full license texts are in the
 |---|---|---|
 | [Playnite's library extensions](https://github.com/JosefNemec/PlayniteExtensions) (GOG, Epic, Xbox, EA, Ubisoft Connect, Battle.net) | Reference for where each store keeps its installed games and how a game is started. The rules were written anew in `src/Stores`; the table of Battle.net product codes in `src/Stores/BattleNet/BattleNetStore.cs` is taken from it | MIT, Copyright (c) 2020 Josef Nemec (`licenses/playnite-extensions-LICENSE.txt`) |
 | [Legendary](https://github.com/derrod/legendary) | Not shipped. If the user has installed it, it is run as a separate program to list the Epic games their account owns | GPL-3.0 |
+| [PresentMon](https://github.com/GameTechDev/PresentMon) | Not shipped. If the user has put its console program into the tools folder, it is run as a separate program to measure the running game's frame rate. The automated checks download it to try that | MIT |
 | [heroic-gogdl](https://github.com/Heroic-Games-Launcher/heroic-gogdl) | Checked as the spec asks, and not used: GOG Galaxy's own files are read instead (D-058 in `docs/DECISIONS.md`) | GPL-3.0 |
 
 Steam, GOG, GOG Galaxy, Epic Games, Xbox, EA, Ubisoft Connect and Battle.net are names of their owners. GameBase is not affiliated with any of them; it reads what their programs leave on the PC and asks those programs to start games.

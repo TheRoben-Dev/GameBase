@@ -23,6 +23,8 @@ string Usage = """
       --restore      Put the desktop back as it was before the last session, then exit.
       --self-test    Check each system feature and print pass, fail or skipped. Changes nothing.
                      Add --with-explorer to also close and restore Explorer once.
+      --frames NAME|PID [--for SECONDS]
+                     Measure a running program's frame rate with PresentMon and print it.
       --export-diagnostics [FILE]
                      Write one zip file with logs, settings and a system summary, with names and secrets removed,
                      and list what is in it. Nothing is sent anywhere.
@@ -110,7 +112,39 @@ if (os is null)
     Console.Error.WriteLine("Real sessions need Windows. On this system, use --simulate.");
     return 2;
 }
-if (world is null) os = os with { Quick = HostPlatform.QuickSettings(flags, log) };
+if (world is null) os = os with { Quick = HostPlatform.QuickSettings(flags, log), Frames = HostPlatform.FrameMeter(flags, paths, log) };
+using var frameMeter = os.Frames as IDisposable;
+if (Option("--frames") is { } measured)
+{
+    // Measures one program's frame rate for a while and prints it: to see whether PresentMon works on this PC.
+    if (os.Frames is not { } meter) { Console.WriteLine("frames: switched off, or not available on this system"); return 2; }
+    if (meter.Problem == "no-tool") { Console.WriteLine($"frames: PresentMon was not found. Put its console program (PresentMon-2.x-x64.exe) into {paths.Tools}"); return 2; }
+    var seconds = int.TryParse(Option("--for"), out var asked) ? Math.Clamp(asked, 2, 120) : 10;
+    int? target = int.TryParse(measured, out var number) ? number : null;
+    // A program named instead of numbered may still be starting.
+    for (var waited = 0; target is null && waited < 120; waited++)
+    {
+        var found = System.Diagnostics.Process.GetProcessesByName(Path.GetFileNameWithoutExtension(measured));
+        target = found.OrderBy(p => p.Id).FirstOrDefault()?.Id;
+        foreach (var p in found) p.Dispose();
+        if (target is null) Thread.Sleep(500);
+    }
+    if (target is null) { Console.WriteLine($"frames: no program named {measured} is running"); return 2; }
+    meter.Watch(target);
+    var readings = 0;
+    for (var second = 0; second < seconds; second++)
+    {
+        Thread.Sleep(1000);
+        if (meter.Read() is { } rate) { readings++; Console.WriteLine($"frames: {rate.Fps:0.0} fps, lows {rate.LowFps:0.0}"); }
+        else Console.WriteLine($"frames: none seen{(meter.Problem is { } problem ? $" ({problem})" : "")}");
+    }
+    meter.Watch(null);
+    (meter as IDisposable)?.Dispose();
+    Console.WriteLine(readings > 0 ? $"frames: measured in {readings} of {seconds} seconds" : meter.Problem == "no-access"
+        ? "frames: Windows did not let PresentMon listen. Add your account to the group \"Performance Log Users\", then sign out and in again."
+        : "frames: nothing was measured");
+    return readings > 0 ? 0 : 6;
+}
 var diagnostics = new DiagnosticsExport(paths, os, flags, TimeProvider.System);
 if (args.Contains("--export-diagnostics"))
 {
@@ -291,7 +325,7 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     // The simulator has settings of its own, so that trying them in the demo changes nothing about the real thing.
     world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask,
     new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore,
-    strictDesktop: os.SessionDesktop, display: os.Display, quick: os.Quick, plans: os.Power);
+    strictDesktop: os.SessionDesktop, display: os.Display, quick: os.Quick, plans: os.Power, frames: os.Frames);
 // Asked once now, so that the quick menu has brightness and radios when it is first opened.
 _ = os.Quick?.Read();
 

@@ -14,8 +14,17 @@ internal static class HostPlatform
     /// <summary>Brightness and radios need the flags and a log, which the platform itself is made without.</summary>
     public static IQuickSettings QuickSettings(App.Core.Config.FeatureFlags flags, App.Core.Diagnostics.ILog log) =>
         new App.Platform.Windows.QuickSettings(flags.Get(App.Core.Config.FeatureFlags.QuickBrightness), flags.Get(App.Core.Config.FeatureFlags.QuickRadios) == "on", log);
+
+    /// <summary>PresentMon, where the user has it. Null when frame rates are switched off.</summary>
+    public static IFrameMeter? FrameMeter(App.Core.Config.FeatureFlags flags, AppPaths paths, App.Core.Diagnostics.ILog log)
+    {
+        if (flags.Get(App.Core.Config.FeatureFlags.FrameRate) == "off") return null;
+        var path = flags.Get(App.Core.Config.FeatureFlags.PresentMonPath);
+        return new App.Platform.Windows.PresentMonMeter(App.Platform.Windows.PresentMonMeter.Find(path.Length > 0 ? path : "auto", paths.Tools), log);
+    }
 #else
     public static IQuickSettings? QuickSettings(App.Core.Config.FeatureFlags flags, App.Core.Diagnostics.ILog log) => null;
+    public static IFrameMeter? FrameMeter(App.Core.Config.FeatureFlags flags, AppPaths paths, App.Core.Diagnostics.ILog log) => null;
     public static PlatformServices? Create(AppPaths paths) => null;
 #endif
 

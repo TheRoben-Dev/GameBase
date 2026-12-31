@@ -5,8 +5,16 @@ namespace App.Platform.Sim;
 
 /// <summary>The platform interfaces on top of a <see cref="SimWorld"/>.</summary>
 public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTracker, ISteamRuntime, IShellController,
-    IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard, ISystemInfo, IAudioControl, IQuickSettings
+    IDisplayController, IPowerController, ISecretStore, INetworkStatus, IInputGuard, ISystemInfo, IAudioControl, IQuickSettings, IFrameMeter
 {
+    // The simulated game runs at a steady rate with a small wobble, so that the menu has something to show.
+    private int? _measured;
+    public void Watch(int? pid) => _measured = pid;
+    FrameStats? IFrameMeter.Read() => _measured is null || world.FrameRate is not { } rate ? null : new(rate, Math.Round(rate * 0.82, 1));
+    public string? Problem => world.FrameRate is null ? "no-tool" : null;
+    /// <summary>The process whose frames are measured right now.</summary>
+    public int? Measured => _measured;
+
     private readonly Dictionary<string, string> _secrets = [];
     private DisplayState _display = new("SIM-1", 1920, 1080, 60, false, Primary: true);
     /// <summary>How the simulated display is set right now, and every change that was made to it, in order.</summary>
@@ -17,7 +25,7 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     public static PlatformServices Create(SimWorld world)
     {
         var p = new SimPlatform(world);
-        return new("simulator", p, p, p, p, p, p, p, p, p, p) { Audio = p, Quick = p };
+        return new("simulator", p, p, p, p, p, p, p, p, p, p) { Audio = p, Quick = p, Frames = p };
     }
 
     public event Action<WindowEvent>? WindowChanged

@@ -668,6 +668,15 @@ Assumption:  PowerEnumerate lists the same plans as powercfg, and the session's 
 If it fails: `powercfg /setactive SCHEME_BALANCED` puts the usual plan back
 Code:        src/Platform.Windows/SmallServices.cs (PowerController.Plans), src/Host/HostServer.cs (SetPowerPlan)
 
+### WV-089: The frame rate of a running game in the quick menu
+Status:      UNVERIFIED-LIVE (reading PresentMon's lines and following the game's process are VERIFIED-LOCAL; no real game was ever measured)
+Risk:        Low
+Steps:       1. Download PresentMon's console program (`PresentMon-2.x-x64.exe`) from its releases page and put it into `%LOCALAPPDATA%\GameBase\tools` (make the folder). 2. Start a game from GameBase and open the quick menu. 3. If there is no "Frame rate" row, run `GameBase.Host.exe --frames NAME-OF-THE-GAME.exe` from a terminal while the game runs. 4. Leave the game and look in Task Manager for PresentMon.
+Expected:    2. A row "Frame rate" with a number close to what the game's own counter shows, and "lows" under it or beside it. 3. Either readings every second, or the reason: PresentMon not found, or Windows did not let it listen (then add your account to the group "Performance Log Users" and sign out and in). 4. PresentMon is gone a few seconds after the game
+Assumption:  PresentMon sees the game's frames without administrator rights when the account is in "Performance Log Users"; games protected by anti-cheat do not mind a program that only listens to Windows' own events
+If it fails: Set `perf.frameRate` to `off` in config.json. If PresentMon keeps running, end it in Task Manager; `logman stop GameBase.Frames -ets` ends its trace session
+Code:        src/Platform.Windows/PresentMonMeter.cs, src/Core/Platform/Frames.cs, src/Core/Session/SessionEngine.cs (WatchFrames)
+
 ## Everything else
 
 ### WV-005: Sleep, restart and shut down

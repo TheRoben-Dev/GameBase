@@ -56,6 +56,22 @@ jobs:
           $uac = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System').EnableLUA
           "UAC on this runner (EnableLUA): $uac" | Tee-Object -FilePath $env:CI_REPORT -Append
           if ($signature.Status -eq 'Valid') { "CI_SIGNED_HELPER=$($helper.FullName)" >> $env:GITHUB_ENV }
+      # PresentMon is Intel's program (MIT license) for measuring frame rates from outside a game. It is fetched here
+      # only to check this program's use of it against the real thing. It is not part of any package.
+      - name: Fetch PresentMon for the frame rate check
+        if: success() || failure()
+        continue-on-error: true
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'presentmon'
+          gh release download v2.6.1 --repo GameTechDev/PresentMon --pattern 'PresentMon-*-x64.exe' --dir $folder
+          $tool = Get-ChildItem $folder -Filter 'PresentMon-*-x64.exe' | Sort-Object Name | Select-Object -Last 1
+          if (-not $tool) { throw 'No PresentMon console program among the release files' }
+          $signature = Get-AuthenticodeSignature $tool.FullName
+          "PresentMon for the frame rate check: $($tool.Name), signature $($signature.Status) ($($signature.SignerCertificate.Subject))" | Tee-Object -FilePath $env:CI_REPORT -Append
+          if ($signature.Status -eq 'Valid') { "PRESENTMON_EXE=$($tool.FullName)" >> $env:GITHUB_ENV }
       - name: Windows integration tests
         if: success() || failure()
         run: dotnet test --project tests/Windows.Integration --no-build --output Detailed --filter-not-trait "Category=Shell"
@@ -204,7 +220,16 @@ jobs:
           # The first preview went out as "GameMode". Whoever has it installs this one over it, so that path is tested with the real thing.
           $former = Join-Path $env:RUNNER_TEMP 'former'
           gh release download v0.1.0 --repo $env:GITHUB_REPOSITORY --pattern 'GameMode.App-win-Setup.exe' --dir $former
-          tools/test-installed.ps1 -Packages (Join-Path $env:RUNNER_TEMP 'packages') -Feed (Join-Path $env:RUNNER_TEMP 'feed') -Shots (Join-Path $env:RUNNER_TEMP 'shots') -Former (Join-Path $former 'GameMode.App-win-Setup.exe')
+          # PresentMon (Intel, MIT license), only to check the frame rate readout against the real thing. Not part of any package.
+          $presentMon = ''
+          try {
+              $folder = Join-Path $env:RUNNER_TEMP 'presentmon'
+              gh release download v2.6.1 --repo GameTechDev/PresentMon --pattern 'PresentMon-*-x64.exe' --dir $folder
+              $tool = Get-ChildItem $folder -Filter 'PresentMon-*-x64.exe' | Sort-Object Name | Select-Object -Last 1
+              if ($tool -and (Get-AuthenticodeSignature $tool.FullName).Status -eq 'Valid') { $presentMon = $tool.FullName }
+          } catch { Write-Host "PresentMon was not fetched: $_" }
+          $global:LASTEXITCODE = 0
+          tools/test-installed.ps1 -Packages (Join-Path $env:RUNNER_TEMP 'packages') -Feed (Join-Path $env:RUNNER_TEMP 'feed') -Shots (Join-Path $env:RUNNER_TEMP 'shots') -Former (Join-Path $former 'GameMode.App-win-Setup.exe') -PresentMon $presentMon
       - name: What the installed program did on this Windows
         if: success() || failure()
         shell: bash

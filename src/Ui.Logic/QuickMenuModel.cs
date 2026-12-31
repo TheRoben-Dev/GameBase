@@ -5,7 +5,7 @@ namespace App.Ui.Logic;
 /// <summary>Volume and Brightness are rows that left and right adjust.</summary>
 public enum QuickKind { Action, Volume, Info, Brightness }
 
-/// <param name="Id">back, close, volume, brightness, show:ID, network, wifi, bluetooth, plans, plan:ID, leave, power, sleep, restart, shutDown, yes, no.</param>
+/// <param name="Id">back, close, frames, volume, brightness, show:ID, network, wifi, bluetooth, plans, plan:ID, leave, power, sleep, restart, shutDown, yes, no.</param>
 public sealed record QuickItem(string Id, string Label, string Value = "", QuickKind Kind = QuickKind.Action);
 
 public sealed record QuickAttention(string Id, string Title, string Process);
@@ -17,7 +17,8 @@ public sealed record QuickAttention(string Id, string Title, string Process);
 /// <param name="Wifi">On or off, or null where there is none to switch.</param>
 /// <param name="Plans">The PC's power plans as id and name, one line each; empty where there is nothing to choose.</param>
 public sealed record QuickState(bool InGame, double? Volume, bool Muted, bool Online, IReadOnlyList<QuickAttention> Attention, IReadOnlyList<string> Power,
-    double? Brightness = null, bool? Wifi = null, bool? Bluetooth = null, IReadOnlyList<(string Id, string Name)>? Plans = null, string? Plan = null);
+    double? Brightness = null, bool? Wifi = null, bool? Bluetooth = null, IReadOnlyList<(string Id, string Name)>? Plans = null, string? Plan = null,
+    double? Fps = null, double? LowFps = null);
 
 /// <summary>
 /// The quick menu's rows and what pressing them means. It shows only what this PC and this moment offer: no
@@ -118,6 +119,9 @@ public sealed class QuickMenuModel
             }
             foreach (var window in _state.Attention)
                 items.Add(new("show:" + window.Id, "Show: " + (window.Title.Length > 0 ? window.Title : window.Process), window.Title.Length > 0 ? window.Process : "", QuickKind.Action));
+            // Only over a game, and only where something measures it.
+            if (_state is { InGame: true, Fps: { } fps })
+                items.Add(new("frames", "Frame rate", string.Create(CultureInfo.InvariantCulture, $"{Math.Round(fps):0} fps") + (_state.LowFps is { } low ? string.Create(CultureInfo.InvariantCulture, $"  ·  lows {Math.Round(low):0}") : ""), QuickKind.Info));
             if (_state.Volume is { } volume)
                 items.Add(new("volume", "Volume", _state.Muted ? "Muted" : Percent(volume), QuickKind.Volume));
             if (_state.Brightness is { } brightness)

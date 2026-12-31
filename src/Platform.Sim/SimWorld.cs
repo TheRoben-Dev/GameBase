@@ -48,6 +48,8 @@ public sealed class SimWorld(TimeProvider time)
     public bool TaskbarVisible { get; set; } = true;
     /// <summary>Brightness, Wi-Fi and Bluetooth as the quick menu sees them. Null parts are what a PC without them has.</summary>
     public QuickFacts Quick { get; set; } = new(0.6, true, true);
+    /// <summary>What the frame meter says about a running game. Null is a PC where nothing can measure it.</summary>
+    public double? FrameRate { get; set; } = 118;
     /// <summary>A PC with a single power plan, as most have now: nothing to choose.</summary>
     public bool OnePowerPlan { get; set; }
     /// <summary>The display takes no change, as a driver does that refuses a mode.</summary>

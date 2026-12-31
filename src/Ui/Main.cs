@@ -743,7 +743,8 @@ public partial class Main : Control
     /// <summary>What the quick menu is made from: the session, and the PC as the Host last described it.</summary>
     private QuickState MenuState(bool inGame) => new(inGame, _system?.Volume, _system?.Muted ?? false, _session?.Online ?? true,
         [.. (_session?.Attention ?? []).Select(a => new QuickAttention(a.Id, a.Title, a.Process))], _system?.Power ?? [],
-        _system?.Brightness, _system?.Wifi, _system?.Bluetooth, _system?.Plans is { } plans ? [.. plans.Select(p => (p.Id, p.Name))] : null, _system?.Plan);
+        _system?.Brightness, _system?.Wifi, _system?.Bluetooth, _system?.Plans is { } plans ? [.. plans.Select(p => (p.Id, p.Name))] : null, _system?.Plan,
+        _system?.Fps, _system?.LowFps);
 
     private void AskSystem()
     {
