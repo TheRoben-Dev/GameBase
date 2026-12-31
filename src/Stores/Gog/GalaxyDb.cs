@@ -21,27 +21,35 @@ public static class GalaxyDb
     /// <param name="original">Galaxy's own file. It is never opened, only copied.</param>
     /// <param name="copy">Where the copy is kept between looks.</param>
     /// <returns>Null when there is no such file, or it is not what Galaxy 2 writes.</returns>
-    public static IReadOnlyList<GalaxyGame>? Read(string original, string copy)
+    /// <param name="failed">Told why the file could not be read, for the log.</param>
+    public static IReadOnlyList<GalaxyGame>? Read(string original, string copy, Action<Exception>? failed = null)
     {
         try
         {
-            var source = new FileInfo(original);
-            if (!source.Exists) return null;
-            // Copied only when Galaxy changed it. A library of thousands of games is tens of megabytes.
-            var have = new FileInfo(copy);
-            if (!have.Exists || have.Length != source.Length || have.LastWriteTimeUtc != source.LastWriteTimeUtc)
+            if (!File.Exists(original)) return null;
+            // Copied only when Galaxy changed it. A library of thousands of games is tens of megabytes. Galaxy
+            // writes its latest changes into the files beside the database first, so all three are looked at.
+            string[] suffixes = ["", "-wal", "-shm"];
+            var stamp = string.Join('|', suffixes.Select(suffix => new FileInfo(original + suffix)).Select(f => f.Exists ? $"{f.Length}:{f.LastWriteTimeUtc.Ticks}" : "-"));
+            var stampFile = copy + ".stamp";
+            if (!File.Exists(copy) || !File.Exists(stampFile) || File.ReadAllText(stampFile) != stamp)
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(copy))!);
-                foreach (var suffix in new[] { "", "-wal", "-shm" })
+                File.Delete(stampFile);
+                foreach (var suffix in suffixes)
                 {
                     if (File.Exists(original + suffix)) Copy(original + suffix, copy + suffix);
                     else File.Delete(copy + suffix);
                 }
-                File.SetLastWriteTimeUtc(copy, source.LastWriteTimeUtc);
+                File.WriteAllText(stampFile, stamp);
             }
             return ReadCopy(copy);
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException or NotSupportedException) { return null; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or SqliteException or NotSupportedException)
+        {
+            failed?.Invoke(e);
+            return null;
+        }
     }
 
     // Galaxy has the file open while it runs, so the copy must not ask for it exclusively.

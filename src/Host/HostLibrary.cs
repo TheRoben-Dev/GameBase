@@ -64,7 +64,7 @@ public sealed class HostLibrary : IDisposable
             var pictures = new ArtCache(Path.Combine(paths.Cache, "art"), _http, log, TimeProvider.System);
             IStoreProvider[] others =
             [
-                new GogStore(places, pictures, Path.Combine(paths.Cache, "gog")), new EpicStore(places, pictures),
+                new GogStore(places, pictures, paths.Cache), new EpicStore(places, pictures),
                 new XboxStore(places, os.Apps), new EaStore(places), new UbisoftStore(places), new BattleNetStore(places),
                 new ManualStore(new ManualList(paths.ManualGames), places),
             ];

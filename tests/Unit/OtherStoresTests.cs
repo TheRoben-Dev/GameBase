@@ -22,7 +22,8 @@ internal sealed class TempFolder : IDisposable
     public string Path { get; } = Directory.CreateTempSubdirectory("gamebase-test-").FullName;
     public string File(string relative, string content = "")
     {
-        var file = System.IO.Path.Combine(Path, relative.Replace('\\', System.IO.Path.DirectorySeparatorChar));
+        // The full path, so that on Windows it is spelled with the slashes Windows itself uses.
+        var file = System.IO.Path.GetFullPath(System.IO.Path.Combine(Path, relative.Replace('\\', System.IO.Path.DirectorySeparatorChar)));
         Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file)!);
         System.IO.File.WriteAllText(file, content);
         return file;
@@ -438,6 +439,20 @@ public class GogStoreTests
         Assert.Equal("Only an original title", games[1].Title);
         // Galaxy's own file was only copied.
         Assert.Equal(before, File.GetLastWriteTimeUtc(original));
+
+        // An unchanged file is not copied again. A change that Galaxy has only written beside its database so far is noticed.
+        var copy = Path.Combine(folder.Path, "copy", "galaxy.db");
+        var copied = File.GetLastWriteTimeUtc(copy + ".stamp");
+        Assert.Equal(2, GalaxyDb.Read(original, copy)!.Count);
+        Assert.Equal(copied, File.GetLastWriteTimeUtc(copy + ".stamp"));
+        File.WriteAllBytes(original + "-wal", []);
+        Assert.Equal(2, GalaxyDb.Read(original, copy)!.Count);
+        Assert.NotEqual("-", File.ReadAllText(copy + ".stamp").Split('|')[1]);
+        // And a file that cannot be read says why.
+        Exception? why = null;
+        File.WriteAllText(original, "no longer a database, but long enough to be taken for one at first sight");
+        Assert.Null(GalaxyDb.Read(original, copy, e => why = e));
+        Assert.NotNull(why);
     }
 
     [Fact]

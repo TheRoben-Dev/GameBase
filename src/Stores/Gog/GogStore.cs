@@ -58,7 +58,7 @@ public sealed class GogStore(StorePlaces places, ArtCache art, string cacheFolde
 
     public async IAsyncEnumerable<Game> GetOwnedAsync([EnumeratorCancellation] CancellationToken ct)
     {
-        var games = await Task.Run(() => GalaxyDb.Read(GalaxyFile, Path.Combine(cacheFolder, "gog", "galaxy.db")), ct).ConfigureAwait(false);
+        var games = await Task.Run(() => GalaxyDb.Read(GalaxyFile, Path.Combine(cacheFolder, "gog", "galaxy.db"), e => places.Log.Warn("gog.galaxy-db", ("error", e))), ct).ConfigureAwait(false);
         // No Galaxy, or a Galaxy nobody signed in to yet: the account is not known on this PC.
         if (games is null) throw new StoreUnavailableException(StoreProblem.NotSignedIn);
         _galaxy = games.ToDictionary(g => g.Id, StringComparer.Ordinal);

@@ -150,13 +150,16 @@ public sealed class StartMenuList(IReadOnlyList<string> folders, string? windows
                 if (IsHousekeeping(name) || ShortcutFile.Read(file) is not { } target) continue;
                 if (!target.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || !File.Exists(target.Path)) continue;
                 // Windows' own tools are in every Start menu and are never what someone wants on a games list.
-                if (!string.IsNullOrEmpty(windowsFolder) && target.Path.StartsWith(windowsFolder.TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                if (!string.IsNullOrEmpty(windowsFolder) && Slashes(target.Path).StartsWith(Slashes(windowsFolder).TrimEnd('\\') + '\\', StringComparison.OrdinalIgnoreCase)) continue;
                 // The user's own entry wins over the one for all users, and the first shortcut to a program over later ones.
                 found.TryAdd(target.Path + "\n" + target.Arguments, new(Titles.Clean(name), file, target.Path, target.Arguments, target.WorkingDirectory));
             }
         }
         return [.. found.Values.OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ThenBy(p => p.Target, StringComparer.OrdinalIgnoreCase)];
     }
+
+    /// <summary>Windows takes both kinds of slash in a path, so a comparison must not depend on which one was written.</summary>
+    private static string Slashes(string path) => path.Replace('/', '\\');
 
     private static bool IsHousekeeping(string name) =>
         new[] { "uninstall", "deinstall", "readme", "manual", "license", "website", "help", "documentation" }.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase));
