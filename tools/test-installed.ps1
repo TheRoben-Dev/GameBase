@@ -178,6 +178,11 @@ Write-Host $screens.Text
 Check ($screens.Code -eq 0 -and (Test-Path (Join-Path $Shots 'screens\screens-passed.txt'))) "the library, a game's page, collections, friends, downloads, settings and the menu from home each did their job (code $($screens.Code))"
 Say "Installed copy: the scripted walk through every screen passed all its checks, with $(@(Pictures 'screens').Count) screenshots"
 
+$stores = RunHost (@('--demo') + (UiArgs 'stores' 'stores')) 300
+Write-Host $stores.Text
+Check ($stores.Code -eq 0 -and (Test-Path (Join-Path $Shots 'stores\stores-passed.txt'))) "the store picker, match corrections, an added program and the stores' rows in Settings each did their job (code $($stores.Code))"
+Say "Installed copy: the scripted walk through several stores passed all its checks, with $(@(Pictures 'stores').Count) screenshots"
+
 $setup = RunHost (@('--demo', '--sim-update', '--sim-steam') + (UiArgs 'setup' 'setup')) 300
 Write-Host $setup.Text
 Check ($setup.Code -eq 0 -and (Test-Path (Join-Path $Shots 'setup\setup-passed.txt'))) "a first start shows the setup, takes the answers and does not show it again (code $($setup.Code))"

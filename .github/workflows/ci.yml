@@ -148,6 +148,9 @@ jobs:
           grep -q "screens: every step did its job" screens.txt
           run setup setup --sim-update --sim-steam
           grep -q "setup: every step did its job" setup.txt
+          # One game in several stores: the store picker, corrections, and a program from the Start menu as a game.
+          run stores stores
+          grep -q "stores: every step did its job" stores.txt
       - name: Build a second, higher version to update to
         run: |
           # The same code as the next patch version, packed into a copy of the release folder, so that the update
