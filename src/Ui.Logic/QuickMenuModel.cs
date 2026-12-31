@@ -2,10 +2,10 @@ using System.Globalization;
 
 namespace App.Ui.Logic;
 
-/// <summary>Volume and Brightness are rows that left and right adjust.</summary>
-public enum QuickKind { Action, Volume, Info, Brightness }
+/// <summary>Volume, Brightness and Limit are rows that left and right adjust.</summary>
+public enum QuickKind { Action, Volume, Info, Brightness, Limit }
 
-/// <param name="Id">back, close, frames, volume, brightness, show:ID, network, wifi, bluetooth, plans, plan:ID, leave, power, sleep, restart, shutDown, yes, no.</param>
+/// <param name="Id">back, close, frames, volume, brightness, limit, show:ID, network, wifi, bluetooth, plans, plan:ID, leave, power, sleep, restart, shutDown, yes, no.</param>
 public sealed record QuickItem(string Id, string Label, string Value = "", QuickKind Kind = QuickKind.Action);
 
 public sealed record QuickAttention(string Id, string Title, string Process);
@@ -18,7 +18,7 @@ public sealed record QuickAttention(string Id, string Title, string Process);
 /// <param name="Plans">The PC's power plans as id and name, one line each; empty where there is nothing to choose.</param>
 public sealed record QuickState(bool InGame, double? Volume, bool Muted, bool Online, IReadOnlyList<QuickAttention> Attention, IReadOnlyList<string> Power,
     double? Brightness = null, bool? Wifi = null, bool? Bluetooth = null, IReadOnlyList<(string Id, string Name)>? Plans = null, string? Plan = null,
-    double? Fps = null, double? LowFps = null);
+    double? Fps = null, double? LowFps = null, int? ProcessorLimit = null);
 
 /// <summary>
 /// The quick menu's rows and what pressing them means. It shows only what this PC and this moment offer: no
@@ -128,6 +128,8 @@ public sealed class QuickMenuModel
                 items.Add(new("brightness", "Brightness", Percent(brightness), QuickKind.Brightness));
             // With a radio to switch the row opens them; without one it only says how things are.
             items.Add(new("network", "Network", _state.Online ? "Connected" : "No connection", _state is { Wifi: null, Bluetooth: null } ? QuickKind.Info : QuickKind.Action));
+            if (_state.ProcessorLimit is { } limit)
+                items.Add(new("limit", "Processor limit", limit >= 100 ? "Off" : string.Create(CultureInfo.InvariantCulture, $"{limit} %"), QuickKind.Limit));
             if (_state.Plans is { Count: > 1 } plans)
                 items.Add(new("plans", "Power plan", plans.FirstOrDefault(p => string.Equals(p.Id, _state.Plan, StringComparison.OrdinalIgnoreCase)).Name ?? ""));
             items.Add(new("leave", "Leave to the desktop", _state.InGame ? "The game keeps running" : ""));
@@ -150,16 +152,18 @@ public sealed class QuickMenuModel
     /// <returns>The level to ask the Host for, or null when this row has nothing to adjust or is at its end.</returns>
     public double? Adjust(int direction)
     {
-        var (level, step) = Focused?.Kind switch
+        var (level, step, least) = Focused?.Kind switch
         {
-            QuickKind.Volume => (_state.Volume, VolumeStep),
-            QuickKind.Brightness => (_state.Brightness, BrightnessStep),
-            _ => (null, 0),
+            QuickKind.Volume => (_state.Volume, VolumeStep, 0.0),
+            QuickKind.Brightness => (_state.Brightness, BrightnessStep, 0.0),
+            // Half speed is the lowest the Host takes.
+            QuickKind.Limit => (_state.ProcessorLimit / 100.0, 0.1, 0.5),
+            _ => (null, 0, 0),
         };
         if (level is not { } now || direction == 0) return null;
         // Whole steps, so that 62 % goes to 65 % and then on in fives, as the volume keys of a TV do.
         var steps = now / step;
-        var next = Math.Clamp((direction > 0 ? Math.Floor(steps + 1e-6) + 1 : Math.Ceiling(steps - 1e-6) - 1) * step, 0, 1);
+        var next = Math.Clamp((direction > 0 ? Math.Floor(steps + 1e-6) + 1 : Math.Ceiling(steps - 1e-6) - 1) * step, least, 1);
         next = Math.Round(next, 2);
         if (Math.Abs(next - now) < 1e-6 && !(Focused?.Kind == QuickKind.Volume && _state.Muted && direction > 0)) return null;
         return next;

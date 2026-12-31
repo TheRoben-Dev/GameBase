@@ -579,6 +579,29 @@ public class QuickMenuModelTests
     }
 
     [Fact]
+    public void The_processor_limit_is_a_row_only_where_the_host_offers_it_and_moves_in_tens_down_to_half()
+    {
+        Assert.DoesNotContain(Pc().Items, i => i.Id == "limit");
+        var menu = new QuickMenuModel();
+        menu.Reset();
+        void Show(int limit) => menu.Update(new(false, 0.6, false, true, [], AllPower, ProcessorLimit: limit));
+        Show(100);
+        Focus(menu, "limit");
+        Assert.Equal(("Off", QuickKind.Limit), (menu.Focused!.Value, menu.Focused.Kind));
+        Assert.Null(menu.Adjust(1));
+        Assert.Equal(0.9, menu.Adjust(-1)!.Value, 6);
+        Show(60);
+        Assert.Equal("60 %", menu.Focused!.Value);
+        Assert.Equal(0.5, menu.Adjust(-1)!.Value, 6);
+        Assert.Equal(0.7, menu.Adjust(1)!.Value, 6);
+        Show(50);
+        // Half speed is the end.
+        Assert.Null(menu.Adjust(-1));
+        // Pressing the row does nothing: it is adjusted, not chosen.
+        Assert.Null(menu.Press(out _));
+    }
+
+    [Fact]
     public void Wifi_switches_at_once_and_bluetooth_asks_before_it_goes_off()
     {
         var menu = Pc();

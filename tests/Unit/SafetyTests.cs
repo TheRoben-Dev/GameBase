@@ -34,6 +34,8 @@ public sealed class FakeSystem : IShellController, IDisplayController, IPowerCon
     public IReadOnlyList<DisplayState> Capture() => ThrowOnDisplay ? throw new InvalidOperationException("driver") : [.. Displays];
     public IReadOnlyList<DisplayMode> Modes(string device) => [];
     public IReadOnlyList<PowerPlan> Plans() => [];
+    public bool ActivateLimited(Guid basePlan, int maxProcessorPercent) => false;
+    public void RemoveLimited() { }
     public bool Apply(DisplayState state)
     {
         Calls.Add("display " + state.Device);

@@ -50,7 +50,7 @@ public sealed class IpcTests : IAsyncLifetime
             _updater = new(_updates, () => _saved ?? App.Core.Updates.UpdateChoice.Ask, choice => _saved = choice, NullLog.Instance),
             () => _demoAsked = true, () => _refreshAsked++, platform.Input.Report, Path.Combine(_home, "config.json"),
             platform.Audio, action => { lock (_powerAsked) _powerAsked.Add(action); return true; },
-            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display, quick: platform.Quick, plans: platform.Power);
+            new App.Core.Config.GameChoices(Path.Combine(_home, "games.json")), own, display: platform.Display, quick: platform.Quick, plans: new(platform.Power, NullLog.Instance), processorLimit: true);
         await _library.Library.RefreshInstalledAsync(_stop.Token);
         await _library.Library.RefreshOwnedAsync(_stop.Token);
         _host = Task.WhenAll(server.RunAsync(_stop.Token), SessionLoop.RunAsync(engine, world.Step, _stop.Token));
@@ -294,6 +294,35 @@ public sealed class IpcTests : IAsyncLifetime
         foreach (var id in new[] { "381b4222-f694-41f0-9685-ff5bb260df2e", "High performance", "", "51000000-0000-4000-8000-000000000002 /f" })
             Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetPowerPlan(id), Ct))).Message);
         Assert.Equal("51000000-0000-4000-8000-000000000002", Assert.IsType<SystemData>(await client.SendAsync(new GetSystem(), Ct)).Plan);
+    }
+
+    [Fact]
+    public async Task The_processor_limit_takes_six_steps_in_a_session_and_nothing_outside_one()
+    {
+        await using var client = await Connect();
+        var before = Assert.IsType<SystemData>(await client.SendAsync(new GetSystem(), Ct));
+        // No session: nothing would take the limit away again, so it is not offered.
+        Assert.Null(before.ProcessorLimit);
+        Assert.StartsWith("unsupported", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetProcessorLimit(70), Ct))).Message);
+
+        await client.SendAsync(new EnterSession(), Ct);
+        SystemData? inSession = null;
+        for (var i = 0; i < 200 && inSession?.ProcessorLimit is null; i++)
+        {
+            await Task.Delay(25, Ct);
+            inSession = Assert.IsType<SystemData>(await client.SendAsync(new GetSystem(), Ct));
+        }
+        Assert.Equal(100, inSession!.ProcessorLimit);
+        foreach (var percent in new[] { 0, 49, 75, 101, -70, int.MinValue })
+            Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetProcessorLimit(percent), Ct))).Message);
+
+        var limited = Assert.IsType<SystemData>(await client.SendAsync(new SetProcessorLimit(70), Ct));
+        Assert.Equal(70, limited.ProcessorLimit);
+        // The user's plan is still the one shown, and the copy is not among the plans to choose.
+        Assert.Equal("51000000-0000-4000-8000-000000000001", limited.Plan);
+        Assert.Equal(3, limited.Plans!.Count);
+        Assert.StartsWith("invalid", (await Assert.ThrowsAsync<ProtocolException>(() => client.SendAsync(new SetPowerPlan(App.Core.Platform.PowerLimit.Plan.ToString()), Ct))).Message);
+        Assert.Equal(100, Assert.IsType<SystemData>(await client.SendAsync(new SetProcessorLimit(100), Ct)).ProcessorLimit);
     }
 
     [Fact]

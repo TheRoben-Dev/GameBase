@@ -130,6 +130,41 @@ public sealed class PowerController : IPowerController
 
     public bool SetActivePlan(Guid plan) => PInvoke.PowerSetActiveScheme(null, plan) == WIN32_ERROR.ERROR_SUCCESS;
 
+    /// <summary>
+    /// PowerDuplicateScheme copies the plan under our own id, PowerWriteACValueIndex and PowerWriteDCValueIndex set
+    /// "maximum processor state" (a percentage) in the copy, and the copy becomes the active plan. The plan it was
+    /// copied from is not changed.
+    /// </summary>
+    public unsafe bool ActivateLimited(Guid basePlan, int maxProcessorPercent)
+    {
+        if (basePlan == PowerLimit.Plan || maxProcessorPercent is < PowerLimit.Least or > 100) return false;
+        // The copy can't be replaced while it is the active plan.
+        if (ActivePlan == PowerLimit.Plan && !SetActivePlan(basePlan)) return false;
+        PInvoke.PowerDeleteScheme(null, PowerLimit.Plan);
+        var id = PowerLimit.Plan;
+        var target = &id;
+        if (PInvoke.PowerDuplicateScheme(null, basePlan, ref target) != WIN32_ERROR.ERROR_SUCCESS) return false;
+        var name = System.Text.Encoding.Unicode.GetBytes($"{App.Core.AppInfo.Name}: processor limited to {maxProcessorPercent} %\0");
+        PInvoke.PowerWriteFriendlyName(null, PowerLimit.Plan, null, null, name);
+        var percent = (uint)maxProcessorPercent;
+        // Both answer zero for success; the metadata gives one of them as a plain number.
+        var written = (uint)PInvoke.PowerWriteACValueIndex(null, PowerLimit.Plan, PInvoke.GUID_PROCESSOR_SETTINGS_SUBGROUP, PInvoke.GUID_PROCESSOR_THROTTLE_MAXIMUM, percent) == 0
+            && (uint)PInvoke.PowerWriteDCValueIndex(null, PowerLimit.Plan, PInvoke.GUID_PROCESSOR_SETTINGS_SUBGROUP, PInvoke.GUID_PROCESSOR_THROTTLE_MAXIMUM, percent) == 0;
+        if (written && SetActivePlan(PowerLimit.Plan)) return true;
+        // Half done is not left behind.
+        PInvoke.PowerDeleteScheme(null, PowerLimit.Plan);
+        return false;
+    }
+
+    public void RemoveLimited()
+    {
+        if (ActivePlan != PowerLimit.Plan) PInvoke.PowerDeleteScheme(null, PowerLimit.Plan);
+    }
+
+    /// <summary>The "maximum processor state" of a plan on mains power, in percent. For checks.</summary>
+    public static uint? MaxProcessorPercent(Guid plan) =>
+        PInvoke.PowerReadACValueIndex(null, plan, PInvoke.GUID_PROCESSOR_SETTINGS_SUBGROUP, PInvoke.GUID_PROCESSOR_THROTTLE_MAXIMUM, out var percent) == WIN32_ERROR.ERROR_SUCCESS ? percent : null;
+
     /// <summary>PowerEnumerate with ACCESS_SCHEME lists the plans one index at a time; PowerReadFriendlyName gives each its name as Windows shows it.</summary>
     public IReadOnlyList<PowerPlan> Plans()
     {

@@ -79,6 +79,9 @@ no Steam, no real games and no controller. Keys are injected, not typed. Each it
 | Strict mode: with the Host of the session killed during a game, the Watchdog shows the user's desktop again and the copy at the door closes the game that was left on the session desktop | VERIFIED-CI | `SafetyProcessTests.Killing_the_host_of_a_strict_session_shows_the_users_desktop_again_and_closes_what_was_left_there` |
 | The self-test makes a second desktop, shows it and comes back (`--self-test --with-explorer`) | VERIFIED-CI | `SelfTest` ("Strict mode's own desktop") |
 | The main display is found, lists its modes (13 on the runner) and the one that is set is among them | VERIFIED-CI | `ServiceTests.The_main_display_lists_its_modes_and_the_one_that_is_set_is_among_them` |
+| The PC's power plans are listed by name, the active one among them (3 on the runner: Balanced, High performance, Power saver) | VERIFIED-CI | `ServiceTests.The_power_plans_of_this_pc_are_listed_by_name_and_the_active_one_is_among_them` |
+| Asking for brightness, Wi-Fi and Bluetooth does no harm on a PC that has none of them, and none is offered (the runner has no panel, no monitor that answers and no radio; with them it is WV-086 and WV-087) | VERIFIED-CI | `ServiceTests.Brightness_and_radios_are_asked_without_harm_and_only_what_is_there_is_offered` |
+| PresentMon 2.6.1 (fetched from its releases, Intel's signature valid) is started for a process and ended again when the meter lets go, with no access problem on the runner's administrator account. It reported no frames for the plain test window, so a reading is not proven by this | VERIFIED-CI | `FrameMeterTests.The_real_PresentMon_is_started_read_and_ended_again` |
 | Another listed mode is set temporarily and the one from before comes back (1024x768 to 1152x864 and back on the runner's virtual display) | VERIFIED-CI | `ServiceTests.Another_listed_mode_can_be_set_and_the_one_before_comes_back` |
 
 ## Desktop recovery
@@ -676,6 +679,15 @@ Expected:    2. A row "Frame rate" with a number close to what the game's own co
 Assumption:  PresentMon sees the game's frames without administrator rights when the account is in "Performance Log Users"; games protected by anti-cheat do not mind a program that only listens to Windows' own events
 If it fails: Set `perf.frameRate` to `off` in config.json. If PresentMon keeps running, end it in Task Manager; `logman stop GameBase.Frames -ets` ends its trace session
 Code:        src/Platform.Windows/PresentMonMeter.cs, src/Core/Platform/Frames.cs, src/Core/Session/SessionEngine.cs (WatchFrames)
+
+### WV-090: The processor limit for handhelds and laptops
+Status:      UNVERIFIED-LIVE (the limit, a plan change under it, taking it off and the cleanup are VERIFIED-LOCAL in the simulator; nothing was ever measured on a handheld)
+Risk:        Medium
+Steps:       1. Settings, Performance, switch "Processor limit in the quick menu" on, and start the app again in a full session (not safe mode), from a normal account without administrator rights. 2. Open the quick menu, go to "Processor limit" and press left until it says 70 %. 3. From a remote shell run `powercfg /list` and `powercfg /query 8dddab0c-5a2c-4794-943a-37b7050e3444 SUB_PROCESSOR PROCTHROTTLEMAX`; in a game, watch the processor's clock speed or the device's power draw. 4. Leave to the desktop and run `powercfg /list` again.
+Expected:    2. The row shows 70 %, the "Power plan" row still names your own plan. 3. A plan "GameBase: processor limited to 70 %" is the active one and its value is 70 on mains and battery; the processor stays clearly below its usual speed and the device draws less. 4. Your plan from before is active and the limited one is no longer listed
+Assumption:  A normal account may copy, change and delete power plans (the test machine's account is an administrator); the processor honours "maximum processor state" on mains as well as on battery; a limit of 50 to 90 % is enough to be useful on a handheld
+If it fails: `powercfg /setactive SCHEME_BALANCED`, then `powercfg /delete 8dddab0c-5a2c-4794-943a-37b7050e3444`. Switch the setting off again; it is off by default
+Code:        src/Core/Session/SessionPower.cs, src/Platform.Windows/SmallServices.cs (PowerController.ActivateLimited), src/Host/HostServer.cs (SetProcessorLimit)
 
 ## Everything else
 

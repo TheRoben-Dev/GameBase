@@ -744,7 +744,7 @@ public partial class Main : Control
     private QuickState MenuState(bool inGame) => new(inGame, _system?.Volume, _system?.Muted ?? false, _session?.Online ?? true,
         [.. (_session?.Attention ?? []).Select(a => new QuickAttention(a.Id, a.Title, a.Process))], _system?.Power ?? [],
         _system?.Brightness, _system?.Wifi, _system?.Bluetooth, _system?.Plans is { } plans ? [.. plans.Select(p => (p.Id, p.Name))] : null, _system?.Plan,
-        _system?.Fps, _system?.LowFps);
+        _system?.Fps, _system?.LowFps, _system?.ProcessorLimit);
 
     private void AskSystem()
     {
@@ -765,12 +765,20 @@ public partial class Main : Control
         var turns = _volumeNav.Update(pressed.Horizontal, dt);
         for (var i = 0; i < turns; i++)
         {
-            var brightness = model.Focused is { Kind: QuickKind.Brightness };
-            if (model.Adjust(pressed.Horizontal) is not { } level) { if (model.Focused is { Kind: QuickKind.Volume or QuickKind.Brightness }) Play(UiSound.Edge); break; }
+            var kind = model.Focused?.Kind;
+            if (model.Adjust(pressed.Horizontal) is not { } level) { if (kind is QuickKind.Volume or QuickKind.Brightness or QuickKind.Limit) Play(UiSound.Edge); break; }
             // Shown at once, and put right by the Host's answer if the device took another value.
-            _system = brightness ? _system! with { Brightness = level } : _system! with { Volume = level, Muted = _system.Muted && level <= 0 };
+            var percent = (int)Math.Round(level * 100);
+            _system = kind switch
+            {
+                QuickKind.Brightness => _system! with { Brightness = level },
+                QuickKind.Limit => _system! with { ProcessorLimit = percent },
+                _ => _system! with { Volume = level, Muted = _system.Muted && level <= 0 },
+            };
             _systemAskedAt = _clock;
-            _link.Send(brightness ? new SetBrightness(level) : new SetVolume(level), reply => { if (reply is SystemData data) (_system, _menuDirty) = (data, true); }, _ => AskSystem());
+            Request change = kind switch { QuickKind.Brightness => new SetBrightness(level), QuickKind.Limit => new SetProcessorLimit(percent), _ => new SetVolume(level) };
+            _link.Send(change, reply => { if (reply is SystemData data) (_system, _menuDirty) = (data, true); },
+                _ => { if (kind == QuickKind.Limit) _hud.Toast("Windows did not take that limit."); AskSystem(); });
             model.Update(MenuState(inGame));
             _menuDirty = false;
             Play(UiSound.Move);

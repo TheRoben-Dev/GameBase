@@ -50,6 +50,8 @@ public sealed class SimWorld(TimeProvider time)
     public QuickFacts Quick { get; set; } = new(0.6, true, true);
     /// <summary>What the frame meter says about a running game. Null is a PC where nothing can measure it.</summary>
     public double? FrameRate { get; set; } = 118;
+    /// <summary>Windows takes no limited power plan, as where a policy forbids it.</summary>
+    public bool PowerRefuses { get; set; }
     /// <summary>A PC with a single power plan, as most have now: nothing to choose.</summary>
     public bool OnePowerPlan { get; set; }
     /// <summary>The display takes no change, as a driver does that refuses a mode.</summary>

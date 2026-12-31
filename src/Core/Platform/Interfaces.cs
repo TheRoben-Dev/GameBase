@@ -182,12 +182,28 @@ public enum PowerAction { Sleep, Restart, ShutDown }
 
 public sealed record PowerPlan(Guid Id, string Name);
 
+public static class PowerLimit
+{
+    /// <summary>The one power plan this program ever makes: the limited copy. Its id is ours, so a leftover is always found.</summary>
+    public static readonly Guid Plan = new("8dddab0c-5a2c-4794-943a-37b7050e3444");
+    /// <summary>Windows' own Balanced plan, the same on every PC.</summary>
+    public static readonly Guid Balanced = new("381b4222-f694-41f0-9685-ff5bb260df2e");
+    public const int Least = 50;
+}
+
 public interface IPowerController
 {
     Guid? ActivePlan { get; }
     bool SetActivePlan(Guid plan);
     /// <summary>The power plans this PC has. Many PCs have a single one, and then there is nothing to choose.</summary>
     IReadOnlyList<PowerPlan> Plans();
+    /// <summary>
+    /// Makes <see cref="PowerLimit.Plan"/> a copy of the given plan in which the processor may run at no more than
+    /// the given percent of its speed, on mains and on battery, and makes that copy the active plan.
+    /// </summary>
+    bool ActivateLimited(Guid basePlan, int maxProcessorPercent);
+    /// <summary>Removes that copy, unless it is the active plan.</summary>
+    void RemoveLimited();
     void Perform(PowerAction action);
 }
 

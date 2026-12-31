@@ -132,3 +132,13 @@ GetMonitorCapabilities
 MonitorFromPoint
 PowerEnumerate
 PowerReadFriendlyName
+PowerDuplicateScheme
+PowerDeleteScheme
+PowerWriteACValueIndex
+PowerWriteDCValueIndex
+PowerReadACValueIndex
+PowerReadDCValueIndex
+PowerWriteFriendlyName
+GUID_PROCESSOR_SETTINGS_SUBGROUP
+GUID_PROCESSOR_THROTTLE_MAXIMUM
+GetSystemPowerStatus

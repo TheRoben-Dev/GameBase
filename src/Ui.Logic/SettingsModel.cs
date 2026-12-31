@@ -109,6 +109,11 @@ public static class SettingsModel
         }
         if (stores.Count > 0) groups.Add(new("stores", "Stores and accounts", stores));
 
+        var performance = new List<SettingItem>();
+        Host(performance, state, "perf.frameRate", "Frame rate in the quick menu", v => v == "off" ? "Off" : "On", $"Shows the running game's frames per second in the quick menu. This needs Intel's PresentMon, which {state.Product} does not bring along: put its program into the tools folder of {state.Product}'s data. Without it the row stays away.");
+        Host(performance, state, "perf.processorLimit", "Processor limit in the quick menu", OnOffName, "For handhelds and laptops on battery. The quick menu gets a row that holds the processor to 90 down to 50 percent of its speed for the session, which saves power and heat and costs frames. It works through a copy of your power plan; your own plans are not changed, and the plan from before is back when you leave. Only outside safe mode.");
+        if (performance.Count > 0) groups.Add(new("performance", "Performance", performance));
+
         var safety = new List<SettingItem>
         {
             new("safety.exit", "Always back to the desktop", "", "Ctrl+Alt+Backspace, or holding Back and Start, ends the session from anywhere. If the screen ever stays empty: Ctrl+Shift+Esc, Run new task, explorer.exe.", SettingKind.Info),

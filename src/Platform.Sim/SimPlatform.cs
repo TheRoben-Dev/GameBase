@@ -125,7 +125,17 @@ public sealed class SimPlatform(SimWorld world) : IForegroundGuard, IProcessTrac
     // Not the ID of any real Windows power plan.
     public Guid? ActivePlan { get; private set; } = new Guid("51000000-0000-4000-8000-000000000001");
     public bool SetActivePlan(Guid plan) { ActivePlan = plan; return true; }
-    public IReadOnlyList<PowerPlan> Plans() => world.OnePowerPlan ? [SimPlans[0]] : SimPlans;
+    public IReadOnlyList<PowerPlan> Plans() => [.. world.OnePowerPlan ? [SimPlans[0]] : SimPlans, .. LimitedTo is null ? Array.Empty<PowerPlan>() : [new PowerPlan(PowerLimit.Plan, "Limited")]];
+    /// <summary>The limited copy of a plan, while there is one: what it was copied from and how far the processor may go.</summary>
+    public (Guid From, int Percent)? LimitedTo { get; private set; }
+    public bool ActivateLimited(Guid basePlan, int maxProcessorPercent)
+    {
+        if (world.PowerRefuses || basePlan == PowerLimit.Plan || maxProcessorPercent is < PowerLimit.Least or > 100) return false;
+        LimitedTo = (basePlan, maxProcessorPercent);
+        ActivePlan = PowerLimit.Plan;
+        return true;
+    }
+    public void RemoveLimited() { if (ActivePlan != PowerLimit.Plan) LimitedTo = null; }
     private static readonly PowerPlan[] SimPlans =
         [new(new("51000000-0000-4000-8000-000000000001"), "Balanced"), new(new("51000000-0000-4000-8000-000000000002"), "High performance"), new(new("51000000-0000-4000-8000-000000000003"), "Power saver")];
 

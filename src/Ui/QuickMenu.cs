@@ -98,7 +98,7 @@ public partial class QuickMenu : Control
             _shownSelected = selected;
             for (var i = 0; i < count; i++)
             {
-                var text = _shown[i].Kind is QuickKind.Volume or QuickKind.Brightness && i == selected ? $"<  {_shown[i].Value}  >" : _shown[i].Value;
+                var text = _shown[i].Kind is QuickKind.Volume or QuickKind.Brightness or QuickKind.Limit && i == selected ? $"<  {_shown[i].Value}  >" : _shown[i].Value;
                 if (_rows[i].Value.Text != text) _rows[i].Value.Text = text;
             }
         }

@@ -31,6 +31,8 @@ public static class UserSettings
         new(FeatureFlags.SteamArtDownload, OnOff),
         new(FeatureFlags.StoreArtDownload, OnOff),
         new(FeatureFlags.GogLaunch, "direct", "galaxy"),
+        new(FeatureFlags.FrameRate, "auto", "off"),
+        new(FeatureFlags.ProcessorLimit, OnOff),
     ];
 
     /// <summary>The settings as config.json has them now, which is what the next start will use.</summary>

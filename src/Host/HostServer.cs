@@ -18,7 +18,7 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
     Core.Updates.Updater? updater = null, Action? startDemo = null, Action? refreshLibrary = null,
     Action<Core.Input.PadState>? reportPad = null, string? settingsFile = null, IAudioControl? audio = null, Func<PowerAction, bool>? power = null,
     Core.Config.GameChoices? choices = null, IProgramList? programs = null, bool strictDesktop = false, IDisplayController? display = null,
-    IQuickSettings? quick = null, IPowerController? plans = null, IFrameMeter? frames = null)
+    IQuickSettings? quick = null, SessionPower? plans = null, IFrameMeter? frames = null, bool processorLimit = false)
 {
     private const int MaxClients = 4;
     private readonly Lock _gate = new();
@@ -361,8 +361,11 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
                 // Only inside a guarded session, whose snapshot holds the plan from before and puts it back.
                 if (plans is null || !engine.View.Guarded) return new Failure("unsupported", "No power plans in this host");
                 if (!Guid.TryParse(plan.Id, out var planId) || !Plans().Any(p => p.Id == planId)) return new Failure("invalid", "Not one of this PC's power plans");
-                log.Info("system.plan-asked", ("plan", planId));
-                return plans.SetActivePlan(planId) ? System() : new Failure("failed", "Windows did not take that power plan");
+                return plans.Choose(planId) ? System() : new Failure("failed", "Windows did not take that power plan");
+            case SetProcessorLimit limit:
+                if (plans is null || !processorLimit || !engine.View.Guarded) return new Failure("unsupported", "No processor limit in this host");
+                if (!SessionPower.Limits.Contains(limit.Percent)) return new Failure("invalid", "The limit is 100, 90, 80, 70, 60 or 50");
+                return plans.SetLimit(limit.Percent) ? System() : new Failure("failed", "Windows did not take that limit");
             case PowerOff off:
                 PowerAction? action = off.Action switch { "sleep" => PowerAction.Sleep, "restart" => PowerAction.Restart, "shutDown" => PowerAction.ShutDown, _ => null };
                 if (action is null) return new Failure("invalid", "Unknown power action");
@@ -484,8 +487,8 @@ public sealed class HostServer(string pipeName, string sessionId, string platfor
         try { rate = frames?.Read(); }
         catch (Exception e) { log.Warn("system.frames-failed", ("error", e.Message)); }
         return new(level?.Level, level?.Muted ?? false, power is null ? [] : ["sleep", "restart", "shutDown"], facts.Brightness, facts.Wifi, facts.Bluetooth,
-            offered.Count > 1 ? [.. offered.Select(p => new PowerPlanDto(p.Id.ToString(), p.Name))] : null, offered.Count > 1 ? plans?.ActivePlan?.ToString() : null,
-            rate?.Fps, rate?.LowFps);
+            offered.Count > 1 ? [.. offered.Select(p => new PowerPlanDto(p.Id.ToString(), p.Name))] : null, offered.Count > 1 ? plans?.Plan?.ToString() : null,
+            rate?.Fps, rate?.LowFps, processorLimit && plans is not null && engine.View.Guarded ? plans.Limit : null);
     }
 
     private QuickFacts Quick()

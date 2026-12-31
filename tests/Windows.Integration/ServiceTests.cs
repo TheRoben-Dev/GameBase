@@ -72,6 +72,51 @@ public class ServiceTests
     }
 
     /// <summary>
+    /// The processor limit: a copy of the plan in use, with Windows' "maximum processor state" lowered, becomes the
+    /// active plan, the plan it was copied from stays as it was, and afterwards nothing of it is left.
+    /// </summary>
+    [Fact]
+    public void A_limited_copy_of_the_plan_in_use_is_made_used_and_removed_again()
+    {
+        var power = new PowerController();
+        Assert.SkipWhen(power.ActivePlan is null, "The runner has no active power plan");
+        var before = power.ActivePlan!.Value;
+        var own = PowerController.MaxProcessorPercent(before);
+        var count = power.Plans().Count;
+        try
+        {
+            var made = power.ActivateLimited(before, 70);
+            var copy = power.Plans().FirstOrDefault(p => p.Id == App.Core.Platform.PowerLimit.Plan);
+            Support.Report($"Processor limit: copy of the plan in use made and activated: {made}; its maximum processor state: {PowerController.MaxProcessorPercent(App.Core.Platform.PowerLimit.Plan)} % (the plan itself: {own} %); listed as '{copy?.Name}'");
+            Assert.True(made);
+            Assert.Equal(App.Core.Platform.PowerLimit.Plan, power.ActivePlan);
+            Assert.Equal(70u, PowerController.MaxProcessorPercent(App.Core.Platform.PowerLimit.Plan));
+            Assert.Equal(own, PowerController.MaxProcessorPercent(before));
+            Assert.StartsWith(App.Core.AppInfo.Name, copy!.Name);
+
+            // Another limit replaces the copy while it is in use.
+            Assert.True(power.ActivateLimited(before, 50));
+            Assert.Equal(50u, PowerController.MaxProcessorPercent(App.Core.Platform.PowerLimit.Plan));
+            Assert.Equal(count + 1, power.Plans().Count);
+            // Below half and above the whole nothing is made.
+            Assert.False(power.ActivateLimited(before, 40));
+            Assert.False(power.ActivateLimited(App.Core.Platform.PowerLimit.Plan, 70));
+            // While in use it is not removed.
+            power.RemoveLimited();
+            Assert.Equal(App.Core.Platform.PowerLimit.Plan, power.ActivePlan);
+        }
+        finally
+        {
+            power.SetActivePlan(before);
+            power.RemoveLimited();
+        }
+        Assert.Equal(before, power.ActivePlan);
+        Assert.DoesNotContain(power.Plans(), p => p.Id == App.Core.Platform.PowerLimit.Plan);
+        Assert.Equal(own, PowerController.MaxProcessorPercent(before));
+        Support.Report("Processor limit: afterwards the plan from before is active again, unchanged, and the copy is gone");
+    }
+
+    /// <summary>
     /// A PC without a built-in panel, a monitor that answers, or a radio is the usual test machine. What is proven
     /// there is that asking does no harm and that nothing is offered which is not there.
     /// </summary>

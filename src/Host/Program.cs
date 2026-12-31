@@ -238,6 +238,9 @@ if (store.Exists)
     log.Warn("startup.leftover-snapshot");
     SystemRestorer.RestoreAndClear(store, os.Shell, os.Display, os.Power, log);
 }
+// A limited copy of a power plan that an earlier run left behind is of no use to anyone.
+var sessionPower = new SessionPower(os.Power, log);
+sessionPower.CleanUp(restoreOwed: store.Exists);
 
 if (args.Contains("--self-test"))
 {
@@ -325,7 +328,9 @@ var server = new HostServer(pipeName, sessionId, os.Name, engine, library, log, 
     // The simulator has settings of its own, so that trying them in the demo changes nothing about the real thing.
     world is null ? paths.Config : Path.Combine(paths.Cache, "sim-config.json"), os.Audio, powerRequests.Ask,
     new GameChoices(world is null ? paths.GameChoices : Path.Combine(paths.Cache, "sim-games.json")), world is null ? os.Programs : simUserStore,
-    strictDesktop: os.SessionDesktop, display: os.Display, quick: os.Quick, plans: os.Power, frames: os.Frames);
+    strictDesktop: os.SessionDesktop, display: os.Display, quick: os.Quick, plans: sessionPower, frames: os.Frames,
+    // The simulator has it on, so that the demo and the scripted runs show the row.
+    processorLimit: world is not null || flags.IsOn(FeatureFlags.ProcessorLimit));
 // Asked once now, so that the quick menu has brightness and radios when it is first opened.
 _ = os.Quick?.Read();
 
@@ -333,7 +338,12 @@ _ = os.Quick?.Read();
 var lifetime = new SessionLifetime(
     // Steam is wanted in the background for as long as the session lasts, without its window.
     began: () => hostLibrary.Steam?.EnsureClient(),
-    over: () => { if (world is null) stop.CancelAfter(TimeSpan.FromSeconds(1)); });
+    over: () =>
+    {
+        // The snapshot has put the power plan from before back by now. The limited copy goes.
+        sessionPower.SessionEnded();
+        if (world is null) stop.CancelAfter(TimeSpan.FromSeconds(1));
+    });
 engine.Changed += view => lifetime.Observe(view.State);
 
 log.Info("host.started", ("version", AppInfo.Version), ("platform", os.Name), ("elevated", os.Elevated));

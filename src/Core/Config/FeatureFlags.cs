@@ -96,6 +96,9 @@ public sealed class FeatureFlags
         "Show the running game's frame rate in the quick menu, measured by PresentMon from outside the game: 'auto' does when PresentMon is found, 'off' never.", "auto", "off");
     public static readonly FlagDefinition PresentMonPath = new("perf.presentMonPath", "",
         "The full path of PresentMon's console program (PresentMon-2.x-x64.exe), if it is not in this program's own tools folder.");
+    public static readonly FlagDefinition ProcessorLimit = new("perf.processorLimit", "off",
+        "Offer a processor limit in the quick menu, for handhelds and laptops on battery: the session runs on a copy of the power plan whose 'maximum processor state' is lowered, down to 50 %. The plan from before is back when the session ends.",
+        "on", "off");
     public static readonly FlagDefinition QuickBrightness = new("quick.brightness", "auto",
         "How the quick menu sets the screen's brightness: 'auto' asks a built-in panel through WMI and, without one, the monitor over DDC/CI; 'wmi' or 'ddc' use only that; 'off' hides the row.",
         "auto", "wmi", "ddc", "off");
@@ -112,7 +115,7 @@ public sealed class FeatureFlags
          AdoptFullscreen, FocusPollMs, PadCombo, MenuHoldMs, ExitHoldMs, ExitShortcut,
          SurfaceWindows, SurfaceAfterMs, PointerCombo, PointerAuto, PointerMove, ReportedPads, UpdateCheck, UpdateSource,
          SteamLinkMethod, SteamStartSilently, SteamHiddenApps, SteamArtDownload, SteamCallsPerDay,
-         StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind, PlaytimeCount, QuickBrightness, QuickRadios, FrameRate, PresentMonPath];
+         StoresOff, StoreArtDownload, GogLaunch, EpicLegendaryPath, XboxFind, PlaytimeCount, QuickBrightness, QuickRadios, FrameRate, PresentMonPath, ProcessorLimit];
 
     private readonly Dictionary<string, string> _values;
 
